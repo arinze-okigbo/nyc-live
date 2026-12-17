@@ -46,6 +46,28 @@ class Settings(BaseSettings):
     citibike_gbfs_root: str = Field(
         default="https://gbfs.citibikenyc.com/gbfs/gbfs.json", alias="NYC_LIVE_CITIBIKE_GBFS_ROOT"
     )
+    # --- contracts 0.2.0 upstreams (all verified live 2026-12-17) ---
+    # LIRR / Metro-North realtime and alerts live under mta_gtfs_base as the slugs
+    # lirr%2Fgtfs-lirr, mnr%2Fgtfs-mnr, camsys%2Flirr-alerts, camsys%2Fmnr-alerts.
+    lirr_static_gtfs_url: str = Field(
+        default="https://rrgtfsfeeds.s3.amazonaws.com/gtfslirr.zip",
+        alias="NYC_LIVE_LIRR_STATIC_GTFS_URL",
+        description="LIRR static GTFS (stops, routes, trips) for joining realtime to names.",
+    )
+    mnr_static_gtfs_url: str = Field(
+        default="https://rrgtfsfeeds.s3.amazonaws.com/gtfsmnr.zip",
+        alias="NYC_LIVE_MNR_STATIC_GTFS_URL",
+        description="Metro-North static GTFS (stops, routes, trips).",
+    )
+    nyc_ferry_gtfs_rt_base: str = Field(
+        default="https://nycferry.connexionz.net/rtt/public/utility/gtfsrealtime.aspx",
+        alias="NYC_LIVE_NYC_FERRY_GTFS_RT_BASE",
+        description="NYC Ferry GTFS-rt; append /tripupdate or /vehicleposition.",
+    )
+    nyc_ferry_static_gtfs_url: str = Field(
+        default="https://nycferry.connexionz.net/rtt/public/resource/gtfs.zip",
+        alias="NYC_LIVE_NYC_FERRY_STATIC_GTFS_URL",
+    )
     ny511_events_url: str = Field(
         default="https://511ny.org/api/getevents",
         alias="NYC_LIVE_NY511_EVENTS_URL",
