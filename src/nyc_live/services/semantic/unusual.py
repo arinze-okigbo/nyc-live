@@ -72,6 +72,34 @@ DETECTION_NOTE = (
 )
 
 
+# Confidence of a density reading, from how many frames are behind it. One frame is a
+# snapshot of a camera view; a minute-cadence sampler gives about 15 per camera in a
+# 15-minute window. Thresholds are deliberately coarse.
+CONFIDENCE_FRAMES_MEDIUM = 5
+CONFIDENCE_FRAMES_HIGH = 30
+CONFIDENCE_BASELINE_HIGH = 8  # same-slot samples (DEFAULT_WEEKS) for a full baseline
+
+
+def density_confidence(frames: int, baseline_n: int | None = None) -> dict[str, Any]:
+    """`{"level": "low"|"medium"|"high", "frames": n, "baseline_samples": n, "why": ...}`.
+
+    The level is the weaker of the reading (frames in the window) and, when a comparison
+    was made, its baseline (same-slot samples). Missing baselines are reported, not graded.
+    """
+    if frames >= CONFIDENCE_FRAMES_HIGH:
+        level, why = "high", f"{frames} frames in the window"
+    elif frames >= CONFIDENCE_FRAMES_MEDIUM:
+        level, why = "medium", f"only {frames} frames in the window"
+    else:
+        level, why = "low", f"only {frames} frame(s) in the window"
+    if baseline_n is not None and level != "low":
+        if baseline_n < MIN_BASELINE_SAMPLES:
+            level, why = "low", f"{why}; baseline has {baseline_n} samples"
+        elif baseline_n < CONFIDENCE_BASELINE_HIGH and level == "high":
+            level, why = "medium", f"{why}; baseline has only {baseline_n} samples"
+    return {"level": level, "frames": frames, "baseline_samples": baseline_n, "why": why}
+
+
 def _bucket_start(cadence: str, at: datetime) -> datetime:
     return hour_floor(at) if cadence == "hour" else ny_day_start(at.astimezone(NY).date())
 
@@ -602,6 +630,7 @@ async def crowd_level(  # noqa: PLR0911, PLR0912, PLR0915
             "persons_per_frame": _r(r.person_mean),
             "vehicles_per_frame": _r(r.vehicle_mean),
             "frames": r.sample_count,
+            "confidence": density_confidence(r.sample_count)["level"],
             "window_start": r.window_start.isoformat(),
             "window_end": r.window_end.isoformat(),
         }
@@ -614,6 +643,8 @@ async def crowd_level(  # noqa: PLR0911, PLR0912, PLR0915
                 "cameras_with_samples_in_radius": len(inside),
                 "cameras_shown": len(top),
                 "radius_m": radius_m,
+                "frames": sum(r.sample_count for r in inside),
+                "confidence": density_confidence(sum(r.sample_count for r in inside)),
                 "cameras": cam_rows,
             },
             notes=[DETECTION_NOTE],
@@ -635,6 +666,7 @@ async def crowd_level(  # noqa: PLR0911, PLR0912, PLR0915
             n_lack += 1
             return
         data = _comparison_data(metric, scope_type, scope_id, value, n, ts, b)
+        data["confidence"] = density_confidence(n, count)
         sections[key] = Section(
             provenance=[provs[0], provenance_from_table(_WARE, rows=count, newest=None)],
             data=data,

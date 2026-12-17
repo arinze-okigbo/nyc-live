@@ -25,7 +25,12 @@ from nyc_live.services.places import PlaceMatch
 from nyc_live.services.semantic import compute, unusual
 from nyc_live.services.semantic.metrics import MIN_BASELINE_SAMPLES
 from nyc_live.services.semantic.types import Missing, Section
-from nyc_live.services.semantic.unusual import baseline, crowd_level, is_it_unusual
+from nyc_live.services.semantic.unusual import (
+    baseline,
+    crowd_level,
+    density_confidence,
+    is_it_unusual,
+)
 from nyc_live.store import Store
 from tests.mcp.conftest import CAM_ONLINE, TIMES_SQ, DownAdapter, StaticAdapter, cameras
 from tests.services.test_semantic_compute import make_services, static
@@ -285,6 +290,12 @@ async def test_crowd_above_usual_with_notes(store: Store, monkeypatch: pytest.Mo
     assert any("not headcounts" in n for n in det.notes)
     assert any("not headcounts" in n for n in ans.scope["notes"])
     assert ans.scope["place"]["name"] == "Times Sq-42 St"
+    # confidence comes from the frames behind each reading and its baseline size
+    frames = det.data["frames"]
+    assert det.data["confidence"]["frames"] == frames
+    assert det.data["confidence"]["level"] == density_confidence(frames)["level"]
+    assert det.data["cameras"][0]["confidence"] in {"low", "medium", "high"}
+    assert cam.data["confidence"]["baseline_samples"] == 7
 
 
 async def test_crowd_no_coverage_names_nearest_camera(
@@ -318,3 +329,15 @@ async def test_crowd_place_unresolved_and_store_none(monkeypatch: pytest.MonkeyP
     assert isinstance(m2, Missing) and m2.reason == "no_store"
     with pytest.raises(ValueError):
         await crowd_level(make_services())
+
+
+def test_density_confidence_grades_frames_and_baseline() -> None:
+    assert density_confidence(1)["level"] == "low"
+    assert density_confidence(5)["level"] == "medium"
+    assert density_confidence(30)["level"] == "high"
+    # a thin baseline caps the level; a missing one is not graded
+    assert density_confidence(30, 7)["level"] == "medium"
+    assert density_confidence(30, 8)["level"] == "high"
+    assert density_confidence(30, 3)["level"] == "low"
+    assert density_confidence(2, 8)["level"] == "low"
+    assert density_confidence(30)["baseline_samples"] is None
