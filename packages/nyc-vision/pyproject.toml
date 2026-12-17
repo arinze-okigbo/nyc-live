@@ -3,7 +3,7 @@ name = "nyc-vision"
 version = "0.1.0"
 description = "nyc-vision: YOLO density pipeline over DOT camera frames, writes counts to DuckDB."
 requires-python = ">=3.12,<3.13"
-dependencies = ["nyc-live", "pillow>=10.0", "numpy>=1.26", "ultralytics>=8.3", "torch>=2.3"]
+dependencies = ["nyc-live", "pillow>=10.0", "numpy>=1.26", "ultralytics>=8.3", "torch>=2.3", "torchvision>=0.29"]
 
 [project.scripts]
 nyc-vision = "nyc_vision.__main__:main"
@@ -23,3 +23,4 @@ explicit = true
 [tool.uv.sources]
 nyc-live = { workspace = true }
 torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+torchvision = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
