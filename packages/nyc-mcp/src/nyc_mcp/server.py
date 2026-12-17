@@ -1,6 +1,9 @@
-"""nyc-mcp: FastMCP server exposing NYC live civic data as tools.
+"""nyc-mcp: FastMCP server exposing NYC live civic data as tools, resources and prompts.
 
-Every data tool returns a `nyc_live.contracts.Envelope` serialised with
+The semantic tools (`semantic_tools.py`) return a `SemanticAnswer` dump (sections /
+Missing / provenance). Resources `nyc://now`, `nyc://borough/{name}/brief` and
+`nyc://catalog` and the four prompts are in `resources_prompts.py`; raw Phase 2 feed
+tools are in `raw_tools.py`. Every raw data tool returns a `nyc_live.contracts.Envelope` serialised with
 `model_dump(mode="json")`:
 
     {"feed": "...", "status": "fresh" | "stale" | "error",
@@ -39,7 +42,6 @@ from fastmcp.exceptions import ToolError
 from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.types import Image
 from mcp.types import TextContent
-from pydantic import BaseModel
 
 from nyc_live import services as svc_api
 from nyc_live.config import Settings
@@ -49,30 +51,57 @@ from nyc_live.contracts import (
     Envelope,
     ErrorKind,
     FeedName,
-    FeedUnavailable,
-    GeoQuery,
     now_utc,
 )
 from nyc_live.services import Services
+from nyc_mcp._helpers import dump, error_env, geo, keep
+from nyc_mcp.raw_tools import register_raw_tools
+from nyc_mcp.resources_prompts import register_prompts, register_resources
+from nyc_mcp.semantic_tools import register_semantic_tools
 
 log = logging.getLogger(__name__)
 
 SERVER_NAME = "nyc-live"
 
 INSTRUCTIONS = """\
-Live New York City civic data: DOT traffic cameras (list + JPEG frames), MTA subway
-arrivals and alerts, MTA bus positions, subway route polylines, Citi Bike station
-status, 311 service requests, NWS weather, and a read-only DuckDB warehouse of
-collected telemetry. Every tool returns an envelope with
-`status` ("fresh", "stale", or "error"), `fetched_at`, `stale_after`, `records`, and
-`error`. Always check `status`: "stale" means the records are the last good snapshot and
-`error` says why the refresh failed; "error" means there is no usable data. Pass `lat`,
-`lon`, and `radius_m` (metres) to filter located records by distance; results come back
-nearest first with `distance_m` set. Coordinates are WGS84; Manhattan is roughly
-lat 40.70-40.88, lon -74.02 to -73.91.
+Live New York City civic data. START WITH THE SEMANTIC TOOLS: city_now, what_changed,
+near_me, transit_status, crowd_level, is_it_unusual, history_query, data_catalog and
+feed_health. Each answers a question and returns a SemanticAnswer:
+`summary` (short lines), `sections` (name -> a Section with `data`, `notes` and
+`provenance`, or a Missing with `feed`, `reason` and `message`), `provenance` (every feed
+or warehouse table used, each with status "fresh"/"stale"/"error"/"not_configured",
+`fetched_at`, `stale_after`, `record_count`), `counts` and `scope`. Missing means the part
+could not be computed (feed down, key not set, no warehouse, not enough history): say so
+plainly, never treat it as zero or as normal. A provenance status of "stale" means the last
+good snapshot was used; quote its `fetched_at`. Resources nyc://now, nyc://catalog and
+nyc://borough/{name}/brief give the same answers, and the prompts morning_brief,
+commute_check, event_scout and whats_happening script common questions.
+
+For raw records use the feed tools (cameras and JPEG frames, subway arrivals/alerts/shapes,
+bus positions, Citi Bike, 311, weather, elevator outages, air quality, restaurant
+inspections, 511 traffic events, LIRR/Metro-North trips and alerts, ferry trips, collisions,
+permitted events, street closures, locate, resolve_place). They return an envelope with
+`status` ("fresh", "stale", or "error"), `fetched_at`, `stale_after`, `records` and
+`error`. "stale" means the records are the last good snapshot and `error` says why the
+refresh failed; "error" means no usable data. Pass `lat`, `lon` and `radius_m` (metres) to
+filter located records by distance; results come back nearest first with `distance_m` set.
+Coordinates are WGS84; Manhattan is roughly lat 40.70-40.88, lon -74.02 to -73.91.
+query_warehouse (raw SQL) and feed_health_v0 are deprecated: use history_query and
+feed_health.
 """
 
 TOOL_NAMES: tuple[str, ...] = (
+    # semantic (SemanticAnswer)
+    "city_now",
+    "what_changed",
+    "near_me",
+    "transit_status",
+    "crowd_level",
+    "is_it_unusual",
+    "history_query",
+    "data_catalog",
+    "feed_health",
+    # raw feed tools (Envelope)
     "list_cameras",
     "nearby_cameras",
     "get_camera_frame",
@@ -83,12 +112,35 @@ TOOL_NAMES: tuple[str, ...] = (
     "citibike_status",
     "nearby_311",
     "weather_now",
-    "query_warehouse",
-    "feed_health",
+    "elevator_outages",
+    "air_quality",
+    "restaurant_inspections",
+    "traffic_events_511",
+    "rail_trips",
+    "commuter_rail_alerts",
+    "ferry_trips",
+    "collisions",
+    "permitted_events",
+    "street_closures",
+    "locate",
+    "resolve_place",
     "density_now",
     "density_history",
     "camera_density_history",
+    # deprecated
+    "query_warehouse",
+    "feed_health_v0",
 )
+
+QUERY_WAREHOUSE_DEPRECATION: dict[str, str] = {
+    "tool": "query_warehouse",
+    "replacement": "history_query",
+    "removal_version": "0.4",
+    "message": (
+        "query_warehouse is deprecated and will be removed no earlier than v0.4; "
+        "use history_query for typed time series."
+    ),
+}
 
 
 class _State:
@@ -110,30 +162,10 @@ class _State:
             self.services = None
 
 
-def _dump(env: Envelope[Any]) -> dict[str, Any]:
-    return env.model_dump(mode="json")
-
-
-def _query(lat: float | None, lon: float | None, radius_m: float | None) -> GeoQuery | None:
-    try:
-        return svc_api.geo_query(lat, lon, radius_m)
-    except ValueError as exc:
-        raise ToolError(str(exc)) from exc
-    except Exception as exc:  # pydantic range validation on GeoQuery
-        raise ToolError(f"invalid lat/lon/radius_m: {exc}") from exc
-
-
-def _error_env(
-    feed: FeedName, message: str, kind: ErrorKind, model: type[BaseModel]
-) -> Envelope[Any]:
-    return Envelope[model](  # type: ignore[valid-type]
-        feed=feed,
-        status="error",
-        fetched_at=None,
-        stale_after=None,
-        records=[],
-        error=FeedUnavailable(feed, message, kind=kind).to_model(),
-    )
+_dump = dump
+_query = geo
+_error_env = error_env
+_keep = keep
 
 
 def _frame_result(env: Envelope[Any], frame: CameraFrame | None) -> ToolResult:
@@ -143,16 +175,6 @@ def _frame_result(env: Envelope[Any], frame: CameraFrame | None) -> ToolResult:
         return ToolResult(content=[text], structured_content=payload)
     image = Image(data=frame.data, format="jpeg").to_image_content(mime_type=frame.content_type)
     return ToolResult(content=[image, text], structured_content=payload)
-
-
-def _keep(env: Envelope[Any], predicate: Any) -> Envelope[Any]:
-    """Apply an attribute filter to a non-error envelope, preserving total_before_filter."""
-    if env.status == "error":
-        return env
-    total = env.total_before_filter if env.total_before_filter is not None else len(env.records)
-    return env.model_copy(
-        update={"records": [r for r in env.records if predicate(r)], "total_before_filter": total}
-    )
 
 
 def create_server(services: Services | None = None, *, settings: Settings | None = None) -> FastMCP:
@@ -177,6 +199,10 @@ def create_server(services: Services | None = None, *, settings: Settings | None
     _register_subway_tools(mcp, state)
     _register_civic_tools(mcp, state)
     _register_store_tools(mcp, state)
+    register_semantic_tools(mcp, state.get)
+    register_raw_tools(mcp, state.get)
+    register_resources(mcp, state.get)
+    register_prompts(mcp)
     return mcp
 
 
@@ -206,6 +232,7 @@ def _register_camera_tools(mcp: FastMCP, state: _State) -> None:
         known cameras (see `fetched_at`); `status="error"` means no list is available
         and `error.message` says why (e.g. upstream blocked). Use `get_camera_frame`
         with a returned `id` to see the current image.
+        Example: list_cameras(lat=40.758, lon=-73.9855, radius_m=500, limit=10).
         """
         env = svc_api.nearby(await cameras(), _query(lat, lon, radius_m), limit=None)
         if online_only:
@@ -222,6 +249,7 @@ def _register_camera_tools(mcp: FastMCP, state: _State) -> None:
         required. `distance_m` is set on every record. `status="stale"` means the camera
         list is the last good snapshot; `status="error"` means the list is unavailable
         and `error.message` explains why.
+        Example: nearby_cameras(lat=40.758, lon=-73.9855, radius_m=500).
         """
         return _dump(svc_api.nearby(await cameras(), _query(lat, lon, radius_m), limit=limit))
 
@@ -244,6 +272,7 @@ def _register_camera_tools(mcp: FastMCP, state: _State) -> None:
         to disk. `status="error"` with `error.kind="not_found"` means the id is unknown
         or rotated (re-run `list_cameras`); other kinds mean the upstream failed and no
         image is returned.
+        Example: get_camera_frame(lat=40.758, lon=-73.9855).
         """
         svc = state.get()
         query = _query(lat, lon, radius_m)
@@ -294,6 +323,7 @@ def _register_subway_tools(mcp: FastMCP, state: _State) -> None:
         `status="stale"` means the realtime feed could not be refreshed and ETAs come
         from the last good snapshot at `fetched_at` (treat them as approximate);
         `status="error"` means neither the trips nor the stops feed is usable.
+        Example: subway_arrivals(stop_id="127", horizon_s=900).
         """
         registry = state.get().registry
         trips, stops = await asyncio.gather(
@@ -327,6 +357,7 @@ def _register_subway_tools(mcp: FastMCP, state: _State) -> None:
         down the alerts are returned unfiltered and `query` is left null).
         `status="stale"` means these are the last alerts fetched at `fetched_at`;
         `status="error"` means the alerts feed is unavailable.
+        Example: subway_alerts(route_id="A").
         """
         registry = state.get().registry
         query = _query(lat, lon, radius_m)
@@ -356,6 +387,7 @@ def _register_subway_tools(mcp: FastMCP, state: _State) -> None:
         means these are the last-fetched shapes (rare, given the 24 h TTL) and `error`
         says why the refresh failed; `status="error"` means the static GTFS bundle could
         not be fetched or parsed.
+        Example: subway_route_shapes(route_id="1").
         """
         env = await state.get().registry[FeedName.MTA_SUBWAY_SHAPES].get()
         if route_id is not None:
@@ -387,6 +419,7 @@ def _register_subway_tools(mcp: FastMCP, state: _State) -> None:
         positions are being served (see `fetched_at`) and `error` explains why the
         refresh failed; any other `status="error"` means MTA Bus Time is unreachable or
         rejected the key.
+        Example: bus_positions(route_id="M15", limit=20).
         """
         env = await state.get().registry[FeedName.MTA_BUS].get()
         if route_id is not None:
@@ -415,6 +448,7 @@ def _register_civic_tools(mcp: FastMCP, state: _State) -> None:
         without, the first `limit` of ~2,000 stations. `status="stale"` means the counts
         are from the last good snapshot at `fetched_at`; `status="error"` means GBFS is
         unreachable and `error.message` explains why.
+        Example: citibike_status(lat=40.7565, lon=-73.99, radius_m=400).
         """
         env = await state.get().registry[FeedName.CITIBIKE].get()
         return _dump(svc_api.nearby(env, _query(lat, lon, radius_m), limit=limit))
@@ -436,6 +470,7 @@ def _register_civic_tools(mcp: FastMCP, state: _State) -> None:
         `complaint_type` is a case-insensitive substring match (e.g. "noise").
         `status="stale"` means the last good snapshot is being served (see `fetched_at`
         and `error`); `status="error"` means the Socrata endpoint is unavailable.
+        Example: nearby_311(lat=40.758, lon=-73.9855, complaint_type="noise").
         """
         env = await state.get().registry[FeedName.NYC_311].get()
         if complaint_type:
@@ -463,6 +498,7 @@ def _register_civic_tools(mcp: FastMCP, state: _State) -> None:
         default radius is 50 km so the nearest station is always included.
         `status="stale"` means the observation is from the last good fetch at
         `fetched_at`; `status="error"` means api.weather.gov is unavailable.
+        Example: weather_now().
         """
         env = await state.get().registry[FeedName.WEATHER].get()
         return _dump(svc_api.nearby(env, _query(lat, lon, radius_m), limit=limit))
@@ -478,9 +514,12 @@ def _register_store_tools(mcp: FastMCP, state: _State) -> None:
 
     @mcp.tool
     async def query_warehouse(*, sql: str, max_rows: int = 500) -> dict[str, Any]:
-        """Run a read-only SQL query against the local DuckDB telemetry warehouse.
+        """DEPRECATED (removed no earlier than v0.4): use history_query.
 
-        Returns an Envelope[WarehouseResult] with one record: `columns`, `rows`,
+        Run a read-only SQL query against the local DuckDB telemetry warehouse.
+
+        Returns an Envelope[WarehouseResult] (plus a top-level `deprecation` object
+        naming the replacement, `history_query`, and the removal version) with one record: `columns`, `rows`,
         `row_count`, `truncated` (true when more than `max_rows` matched), `elapsed_ms`.
         Only a single SELECT/WITH statement over these tables is allowed: cameras,
         camera_frame_fetches, density_samples, feed_fetches, bike_station_status,
@@ -490,13 +529,18 @@ def _register_store_tools(mcp: FastMCP, state: _State) -> None:
         computed at call time (`stale_after == fetched_at`), so re-run rather than cache.
         The warehouse is populated by nyc-vision and the feed telemetry; tables may be
         empty on a fresh install.
+        Example: query_warehouse(sql="SELECT feed, count(*) FROM feed_fetches GROUP BY feed").
         """
         store = state.get().store
-        return _dump(svc_api.warehouse(store, sql, max_rows=max(1, min(max_rows, 5000))))
+        out = _dump(svc_api.warehouse(store, sql, max_rows=max(1, min(max_rows, 5000))))
+        out["deprecation"] = dict(QUERY_WAREHOUSE_DEPRECATION)
+        return out
 
     @mcp.tool
-    async def feed_health() -> dict[str, Any]:
-        """Health of every registered feed plus the DuckDB store, without fetching anything.
+    async def feed_health_v0() -> dict[str, Any]:
+        """DEPRECATED: use feed_health (SemanticAnswer). Pre-0.3 envelope shape.
+
+        Health of every registered feed plus the DuckDB store, without fetching anything.
 
         Returns `{"checked_at", "store": {"path", "open", "read_only"}, "feeds": [...]}`
         where each feed has `feed`, `configured` (false for key-gated feeds whose env var
@@ -504,6 +548,7 @@ def _register_store_tools(mcp: FastMCP, state: _State) -> None:
         touched it yet), `ttl_s`, `last_ok_at`, `last_error`, `consecutive_failures`, and
         `record_count`. Call this first when other tools return `status="error"` to see
         whether the problem is one feed or all of them.
+        Example: feed_health_v0().
         """
         svc = state.get()
         store = svc.store
@@ -536,6 +581,7 @@ def _register_store_tools(mcp: FastMCP, state: _State) -> None:
         written `density_samples` rows this returns `status="error"` with
         `error.kind="not_configured"` and a message saying so; that is expected, not a
         bug. `error.kind="internal"` means the DuckDB file could not be opened.
+        Example: density_now(lat=40.758, lon=-73.9855, window_s=300).
         """
         env = svc_api.density_now(
             state.get().store,
@@ -567,6 +613,7 @@ def _register_store_tools(mcp: FastMCP, state: _State) -> None:
         time. Until nyc-vision (Phase 3) has produced samples this returns
         `status="error"`, `error.kind="not_configured"`; `error.kind="internal"` means
         the DuckDB file could not be opened.
+        Example: density_history(camera_id="<id from list_cameras>", hours=6).
         """
         env = svc_api.density_history(
             state.get().store,
@@ -599,6 +646,7 @@ def _register_store_tools(mcp: FastMCP, state: _State) -> None:
         queries. `status="error"`, `error.kind="not_configured"` until nyc-vision has
         written `density_samples` for this camera; `error.kind="internal"` means
         `camera_id` was empty or the DuckDB file could not be opened.
+        Example: camera_density_history(camera_id="<id from list_cameras>", since_s=3600).
         """
         env = svc_api.camera_density_history(
             state.get().store,
