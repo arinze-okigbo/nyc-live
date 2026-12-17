@@ -322,4 +322,5 @@ async def test_locate_point_boundaries_down_or_absent(settings: Settings) -> Non
     assert match is None
     assert provs[0].status == "error"
     match, provs = await locate_point(place_services(settings, with_boundaries=False), 40.73, -74.0)
-    assert (match, provs) == (None, [])
+    assert match is None  # absent feed is reported, never read as "outside NYC"
+    assert [(p.feed, p.status) for p in provs] == [("boundaries", "not_configured")]

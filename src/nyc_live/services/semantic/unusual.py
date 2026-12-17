@@ -327,7 +327,13 @@ async def is_it_unusual(  # noqa: PLR0912, PLR0915
                 unusual.append((key, data))
         compared = usual + len(unusual)
         summary = [_summary_line(d) for _k, d in unusual]
-        if not unusual:
+        if compared == 0:
+            summary.append(
+                f"Cannot tell yet: no metric has a baseline. {lacking} current value(s) lacked "
+                f"enough history (need {MIN_BASELINE_SAMPLES} same-slot samples); collectors "
+                "and backfill build it."
+            )
+        elif not unusual:
             summary.append(
                 f"Nothing looks unusual: {compared} comparison(s) were possible and all are "
                 f"within the usual range; {lacking} lacked enough history "

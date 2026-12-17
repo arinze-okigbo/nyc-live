@@ -400,6 +400,13 @@ def _elevator_section(env: Envelope[ElevatorOutage] | None, line: str | None) ->
 # ---------------------------------------------------------------------------
 
 
+NYCT_ROUTE_IDS: tuple[str, ...] = (
+    "1", "2", "3", "4", "5", "6", "6X", "7", "7X", "A", "B", "C", "D", "E", "F", "FX",
+    "G", "J", "L", "M", "N", "Q", "R", "W", "Z", "GS", "FS", "H", "SI",
+)  # fmt: skip
+"""NYCT subway route_ids in the MTA static GTFS routes.txt (GS/FS/H are the shuttles)."""
+
+
 async def transit_status(  # noqa: PLR0912
     services: Services, *, mode: TransitMode = "all", line: str | None = None
 ) -> SemanticAnswer:
@@ -450,7 +457,9 @@ async def transit_status(  # noqa: PLR0912
         trips_env: Envelope[SubwayTrip] | None = results["trips"]
         salerts: Envelope[SubwayAlert] | None = results["salerts"]
         if sub_route is not None and trips_env is not None and trips_env.status != "error":
-            known = {t.route_id.upper() for t in trips_env.records}
+            # Every published NYCT route id is valid even with no trains or alerts right now
+            # (e.g. late night); live data can add ids not yet in this list.
+            known = set(NYCT_ROUTE_IDS) | {t.route_id.upper() for t in trips_env.records}
             if salerts is not None and salerts.status != "error":
                 known |= {r.upper() for a in salerts.records for r in a.routes}
             if sub_route not in known:

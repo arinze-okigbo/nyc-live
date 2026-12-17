@@ -274,7 +274,14 @@ async def locate_point(
     """Borough + NTA containing the point (boundaries feed), as a `kind="point"` match."""
     env = await _fetch(services, FeedName.BOUNDARIES)
     if env is None:
-        return None, []
+        # Feed not registered: say so, so callers never read it as "outside NYC".
+        absent = Provenance(
+            feed=FeedName.BOUNDARIES.value,
+            status="not_configured",
+            record_count=0,
+            error="not_configured: boundaries feed is not registered",
+        )
+        return None, [absent]
     prov = [provenance_from_envelope(env)]
     if env.status == "error":
         return None, prov

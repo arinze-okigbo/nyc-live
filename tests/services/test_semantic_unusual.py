@@ -152,6 +152,15 @@ async def test_nothing_unusual_says_counts(store: Store) -> None:
     assert any("Nothing looks unusual: 1 comparison" in s for s in ans.summary)
 
 
+async def test_no_baseline_at_all_says_cannot_tell_not_nothing_unusual(store: Store) -> None:
+    # empty metric_samples: zero comparisons must never read as "nothing unusual"
+    svc = make_services([static(FeedName.MTA_SUBWAY_ALERTS, alerts(2))], store=store)
+    ans = await is_it_unusual(svc)
+    assert ans.counts["usual"] == 0 and ans.counts["unusual"] == 0
+    assert any(s.startswith("Cannot tell yet") for s in ans.summary)
+    assert not any("Nothing looks unusual" in s for s in ans.summary)
+
+
 async def test_store_none_reports_current_and_no_store_missing() -> None:
     svc = make_services([static(FeedName.MTA_SUBWAY_ALERTS, alerts(2))], store=None)
     ans = await is_it_unusual(svc)

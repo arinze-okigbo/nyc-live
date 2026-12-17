@@ -182,6 +182,14 @@ def missing_from_envelope(env: Envelope[Any], *, message: str | None = None) -> 
     )
 
 
+def _missing_provenance(m: Missing) -> Provenance | None:
+    """A Missing's own provenance, or one synthesized from its feed and reason."""
+    if m.provenance is not None or m.feed is None:
+        return m.provenance
+    status: ProvenanceStatus = "not_configured" if m.reason == "not_configured" else "error"
+    return Provenance(feed=m.feed, status=status, record_count=0, error=f"{m.reason}: {m.message}")
+
+
 def build_answer(
     tool: str,
     sections: dict[str, Section | Missing],
@@ -194,7 +202,7 @@ def build_answer(
     """Assemble an answer; computes the de-duplicated provenance union."""
     seen: dict[tuple[str, str | None, str], Provenance] = {}
     for sec in sections.values():
-        provs = sec.provenance if isinstance(sec, Section) else [sec.provenance]
+        provs = sec.provenance if isinstance(sec, Section) else [_missing_provenance(sec)]
         for p in provs:
             if p is None:
                 continue

@@ -207,7 +207,11 @@ async def test_semantic_tool_passes_arguments_and_returns_answer_json(
     assert out["sections"]["bikes"]["provenance"][0]["feed"] == "citibike"
     assert out["sections"]["air"]["kind"] == "missing"
     assert out["sections"]["air"]["reason"] == "not_configured"
-    assert [p["feed"] for p in out["provenance"]] == ["citibike"]
+    # a bare Missing still contributes provenance (synthesized from its feed and reason)
+    assert [(p["feed"], p["status"]) for p in out["provenance"]] == [
+        ("citibike", "fresh"),
+        ("air_quality", "not_configured"),
+    ]
 
 
 async def test_semantic_functions_receive_the_server_services(
