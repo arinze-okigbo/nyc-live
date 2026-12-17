@@ -742,7 +742,7 @@ function service311Detail(record) {
         ["Status", escapeHtml(r.status || "—")],
         ["Borough", escapeHtml(r.borough || "—")],
         ["Address", escapeHtml(r.incident_address || "—")],
-        ["Created", r.created_at ? hhmmss(r.created_at) : "—"],
+        ["Opened", r.created_at ? `${agoLabel(r.created_at)} · ${whenLabel(r.created_at)}` : "—"],
       ]);
     },
     "nyc_311",
@@ -764,7 +764,7 @@ function bikeDetail(record) {
         ["Capacity", r.capacity != null ? r.capacity : "—"],
         ["Renting", r.is_renting ? "yes" : "no"],
         ["Returning", r.is_returning ? "yes" : "no"],
-        ["Last reported", r.last_reported ? hhmmss(r.last_reported) : "—"],
+        ["Last reported", r.last_reported ? `${agoLabel(r.last_reported)} · ${clockLabel(r.last_reported)}` : "—"],
       ]);
     },
     "citibike",
@@ -855,28 +855,103 @@ function loadSubwayStops() {
   return subwayStopsCache;
 }
 
-// The summary strip at the top of subwayDetail's panel -- trip/direction stay fixed for
-// a given trip_id, but "Next stop"'s ETA is the whole reason this file exists: it must
-// keep counting down (or jump to the next station) as the feed refreshes, not freeze at
-// whatever it read when the panel opened.
+// -- Readable times ---------------------------------------------------------------
+//
+// Riders read "in 4 min" and "9:20 PM", not "9:20:37 PM" or a raw ETA in seconds.
+// Every time here is computed from the record's own timestamps against the clock now.
+
+/** "9:20 PM" (locale clock, no seconds). */
+function clockLabel(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return escapeHtml(iso);
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+/** "in 4 min" / "now" / "2 min ago" for a moment relative to now. */
+function relativeMinutes(ms, nowMs = Date.now()) {
+  const minutes = Math.round((ms - nowMs) / 60000);
+  if (minutes === 0) return "now";
+  return minutes > 0 ? `in ${minutes} min` : `${-minutes} min ago`;
+}
+
+/** "arrives in 2 min" from a SubwayArrival's eta_s; under half a minute is "arriving now". */
+function etaPhrase(etaS) {
+  if (etaS == null || !Number.isFinite(etaS)) return "arrival time unknown";
+  if (etaS < 30) return "arriving now";
+  return `arrives in ${Math.max(1, Math.round(etaS / 60))} min`;
+}
+
+/** "just now", "4 min ago", "3 h ago", "2 d ago" for a past timestamp. */
+function agoLabel(iso) {
+  if (!iso) return "—";
+  const ms = Date.now() - Date.parse(iso);
+  if (!Number.isFinite(ms)) return escapeHtml(iso);
+  const m = Math.round(ms / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${h} h ago`;
+  return `${Math.round(h / 24)} d ago`;
+}
+
+// GTFS-rt NYCT direction. Without a per-line terminal table in the data, this is the
+// whole claim the feed makes; the trip's own last stop ("to Norwood-205 St") is added
+// once the stop list loads. Never a bare "N".
+const SUBWAY_DIRECTION_WORDS = { N: "Northbound", S: "Southbound" };
+
+function subwayDirectionText(record, terminalName) {
+  const words = SUBWAY_DIRECTION_WORDS[record.direction] || "";
+  if (words && terminalName) return `${words} to ${terminalName}`;
+  if (terminalName) return `to ${terminalName}`;
+  return words;
+}
+
+function subwayPredictionsAge() {
+  const entry = typeof state !== "undefined" && state.get ? state.get("subway_arrivals") : null;
+  const env = entry && entry.envelope;
+  if (!env || typeof freshnessLabel !== "function") return "";
+  return freshnessLabel(env);
+}
+
+// The summary strip at the top of subwayDetail's panel -- the direction stays fixed for
+// a given trip_id (it is in the panel title), but "Next stop"'s ETA is the whole reason
+// this file exists: it must keep counting down (or jump to the next station) as the feed
+// refreshes, not freeze at whatever it read when the panel opened.
 function subwaySummaryFieldsHtml(record) {
+  const age = subwayPredictionsAge();
   return fieldsHtml([
-    ["Trip", escapeHtml(record.trip_id)],
-    ["Direction", escapeHtml(record.direction || "—")],
     [
       "Next stop",
-      `${escapeHtml(record.stop_name || record.stop_id)} in ${Math.round(record.eta_s / 60)} min`,
+      `<span class="detail-strong">${escapeHtml(record.stop_name || "unnamed stop")}</span> · ${etaPhrase(record.eta_s)}`,
     ],
+    ["Predictions", age ? escapeHtml(age) : "—"],
   ]);
 }
 
+// Re-labels the relative times in an already-rendered stop list (no refetch), so "in 4
+// min" keeps counting down between trip-feed refreshes.
+function refreshStopListTimes(listNode) {
+  const nowMs = Date.now();
+  for (const row of listNode.querySelectorAll("li[data-arrival]")) {
+    const ms = Number(row.dataset.arrival);
+    const rel = row.querySelector(".stop-rel");
+    if (rel) rel.textContent = relativeMinutes(ms, nowMs);
+    row.classList.toggle("is-past", ms < nowMs - 30000);
+  }
+}
+
 function subwayDetail(record) {
+  const direction = subwayDirectionText(record, null);
   openDetailPanel(
-    `${escapeHtml(record.route_id)} train`,
+    `<span title="trip ${escapeHtml(record.trip_id)}">${escapeHtml(record.route_id)} train</span>` +
+      `<span class="detail-title-direction" id="subway-direction-label">${
+        direction ? ` · ${escapeHtml(direction)}` : ""
+      }</span>`,
     (body, initialRecord) => {
       body.innerHTML =
         `<div id="subway-summary-fields">${subwaySummaryFieldsHtml(initialRecord)}</div>` +
-        `<p class="detail-subhead">Full stop list</p>
+        `<p class="detail-subhead">Stops on this trip</p>
          <div id="subway-stop-list" class="detail-loading" aria-busy="true" aria-live="polite">
            ${subwaySkeletonHtml()}
            <span class="detail-sr-only">Loading full stop list…</span>
@@ -899,14 +974,33 @@ function subwayDetail(record) {
           listNode.innerHTML = emptyStateHtml("🚇", "No stop times reported for this trip.");
           return;
         }
+        const nowMs = Date.now();
+        const nextStopId = openPanelRecord ? openPanelRecord.stop_id : initialRecord.stop_id;
         listNode.innerHTML = `<ul class="detail-stop-list">${trip.stop_times
           .map((st) => {
             const stop = stops.get(st.stop_id);
-            const name = stop ? stop.name : st.stop_id;
-            const when = st.arrival ? hhmmss(st.arrival) : "—";
-            return `<li><span>${escapeHtml(name)}</span><span>${when}</span></li>`;
+            const name = stop ? stop.name : "unnamed stop";
+            const ms = st.arrival ? Date.parse(st.arrival) : NaN;
+            const known = Number.isFinite(ms);
+            const cls = [
+              st.stop_id === nextStopId ? "is-next" : "",
+              known && ms < nowMs - 30000 ? "is-past" : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
+            const when = known
+              ? `<span class="stop-rel">${relativeMinutes(ms, nowMs)}</span><span class="stop-clock">${clockLabel(st.arrival)}</span>`
+              : `<span class="stop-clock">—</span>`;
+            return `<li${cls ? ` class="${cls}"` : ""}${known ? ` data-arrival="${ms}"` : ""} data-stop-id="${escapeHtml(st.stop_id)}"${
+              stop ? "" : ` title="GTFS stop ${escapeHtml(st.stop_id)}"`
+            }><span>${escapeHtml(name)}</span><span class="stop-when">${when}</span></li>`;
           })
           .join("")}</ul>`;
+        const last = trip.stop_times[trip.stop_times.length - 1];
+        const terminal = last && stops.get(last.stop_id);
+        const label = el("subway-direction-label");
+        const text = subwayDirectionText(initialRecord, terminal ? terminal.name : null);
+        if (label && text) label.textContent = ` · ${text}`;
       };
       const renderStopListError = (err) => {
         listNode.removeAttribute("aria-busy");
@@ -933,6 +1027,11 @@ function subwayDetail(record) {
         update: (freshRecord) => {
           const fieldsNode = body.querySelector("#subway-summary-fields");
           if (fieldsNode) fieldsNode.innerHTML = subwaySummaryFieldsHtml(freshRecord);
+          for (const row of listNode.querySelectorAll("li.is-next")) row.classList.remove("is-next");
+          for (const row of listNode.querySelectorAll("li[data-stop-id]")) {
+            if (row.dataset.stopId === freshRecord.stop_id) row.classList.add("is-next");
+          }
+          refreshStopListTimes(listNode);
           if (refreshing || !subwayTripsCacheIsStale()) return;
           refreshing = true;
           loadStopList(freshRecord.trip_id)
@@ -964,7 +1063,10 @@ function busDetail(record) {
     (body, r) => {
       const fields = [["Route", r.route_id ? escapeHtml(busRouteLabel(r.route_id)) : "—"]];
       if (r.next_stop_name) {
-        const eta = r.next_stop_eta ? ` · ${hhmmss(r.next_stop_eta)}` : "";
+        const etaMs = r.next_stop_eta ? Date.parse(r.next_stop_eta) : NaN;
+        const eta = Number.isFinite(etaMs)
+          ? ` · ${etaMs - Date.now() < 30000 ? "arriving now" : `arrives ${relativeMinutes(etaMs)}`}`
+          : "";
         fields.push(["Next stop", `${escapeHtml(r.next_stop_name)}${eta}`]);
       }
       if (r.stops_away != null) fields.push(["Stops away", r.stops_away]);
@@ -983,7 +1085,10 @@ function busDetail(record) {
 function whenLabel(iso) {
   if (!iso) return "—";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? escapeHtml(iso) : escapeHtml(d.toLocaleString());
+  if (Number.isNaN(d.getTime())) return escapeHtml(iso);
+  const opts = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+  return escapeHtml(d.toLocaleString([], opts));
 }
 
 function incidentDetail(record) {

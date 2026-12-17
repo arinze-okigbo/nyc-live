@@ -1,7 +1,8 @@
 /*
- * Service alerts, grouped by line: a grid of round route bullets (each with its alert
- * count), the alert list below it (latest few, all by line, or one line's), and a foot
- * row with the toggle. Alerts are route-level and are never map pins.
+ * Line status board: lines grouped by status (worst first), each group a status dot,
+ * label and a row of round route bullets; the alert list below it (disruptions now, all
+ * by line, or one line's), and a foot row with the toggle. Alerts are route-level and
+ * are never map pins.
  */
 .alerts-details summary {
   display: flex;
@@ -57,13 +58,58 @@
   border-left: 2px solid var(--error);
 }
 
-/* --- Line grid ------------------------------------------------------------- */
+/* --- Status board ------------------------------------------------------------ */
 .alerts-lines {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
+  flex-direction: column;
+  gap: var(--space-lg);
 }
 .alerts-lines:empty { display: none; }
+
+/* One status per group. The hue lives on a small dot and the label, never on the
+   bullets: those keep the MTA's own line colours. */
+.line-group { --line-status: var(--muted); }
+.line-group[data-line-status="suspended"] { --line-status: var(--error); }
+.line-group[data-line-status="delays"] { --line-status: var(--stale); }
+.line-group[data-line-status="change"] { --line-status: color-mix(in srgb, var(--stale) 55%, var(--text)); }
+.line-group[data-line-status="planned"] { --line-status: var(--muted); }
+.line-group[data-line-status="good"] { --line-status: var(--fresh); }
+
+.line-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-xs);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-tight);
+}
+.line-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--line-status);
+  flex: 0 0 auto;
+}
+.line-group-label { font-weight: var(--weight-semibold); color: var(--text); }
+.line-group[data-line-status="suspended"] .line-group-label,
+.line-group[data-line-status="delays"] .line-group-label { color: var(--line-status); }
+.line-group-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.line-group-routes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+/* Good service is the quiet majority: smaller bullets, one compact row. */
+.line-group[data-line-status="good"] .route-button {
+  min-width: 22px;
+  height: 22px;
+  font-size: var(--font-size-2xs);
+}
+.line-group[data-line-status="good"] .line-group-head { margin-bottom: var(--space-2xs); }
 
 /* Route bullet: the MTA's round bullet, inline-coloured by alerts-banner.js. */
 .route-chip {
@@ -90,7 +136,7 @@
 }
 .route-chip--none { background: var(--line); color: var(--muted); }
 
-/* A line button: a 28px bullet with its alert count as a small badge on the corner. */
+/* A line button: a 28px bullet. Its alert count is in its title, not on the bullet. */
 .route-button {
   position: relative;
   min-width: 28px;
@@ -103,25 +149,9 @@
   transition: transform var(--duration-fast) var(--ease-out), opacity var(--duration-fast) ease;
 }
 .route-button:hover { transform: scale(1.08); }
-.route-count {
-  position: absolute;
-  top: -5px;
-  right: -7px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 var(--space-2xs);
-  border-radius: var(--radius-pill);
-  background: var(--bg);
-  border: 1px solid var(--line);
-  color: var(--text);
-  font-size: 10px;
-  font-weight: var(--weight-semibold);
-  line-height: 14px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
 /* One line selected: it stays full strength with a ring, the rest step back. */
 .alerts-lines:has(.route-chip--active) .route-button:not(.route-chip--active) { opacity: 0.35; }
+.alerts-lines:has(.route-chip--active) .line-group-head { opacity: 0.6; }
 .route-chip--active { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }
 .route-chip[data-route]:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 
@@ -129,7 +159,8 @@
 .alerts-list {
   list-style: none;
   margin: var(--space-lg) 0 0;
-  padding: 0;
+  padding: var(--space-lg) 0 0;
+  border-top: 1px solid var(--line);
   max-height: 360px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -155,7 +186,36 @@
 }
 .alert-body { min-width: 0; }
 .alert-header { color: var(--text); }
-.alert-meta { margin-top: var(--space-2xs); color: var(--muted); font-size: var(--font-size-2xs); }
+.alert-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-top: var(--space-2xs);
+  color: var(--muted);
+  font-size: var(--font-size-2xs);
+}
+/* The alert's own status, as text: never colour alone. */
+.alert-tag {
+  padding: 0 var(--space-2xs);
+  border-radius: var(--radius-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-sm);
+  color: var(--muted);
+  background: var(--muted-tint);
+}
+.alert-tag[data-line-status="suspended"] {
+  color: color-mix(in srgb, var(--error) 70%, var(--text));
+  background: color-mix(in srgb, var(--error) 14%, transparent);
+}
+.alert-tag[data-line-status="delays"] {
+  color: var(--stale);
+  background: color-mix(in srgb, var(--stale) 14%, transparent);
+}
+.alert-tag[data-line-status="change"] {
+  color: color-mix(in srgb, var(--stale) 55%, var(--text));
+  background: color-mix(in srgb, var(--stale) 8%, transparent);
+}
 
 .alert-group-head {
   display: flex;
@@ -163,10 +223,8 @@
   gap: var(--space-sm);
   padding: var(--space-lg) 0 var(--space-2xs);
   color: var(--muted);
-  font-size: var(--font-size-2xs);
+  font-size: var(--font-size-sm);
   font-weight: var(--weight-semibold);
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-md);
 }
 .alert-group-head:first-child { padding-top: 0; }
 .alert-group-head + .alert-item { border-top: none; }
@@ -216,3 +274,7 @@
   .route-button { min-width: 28px; height: 28px; }
   .alerts-toggle { min-height: 44px; }
 }
+
+/* The "Lines disrupted" tile (status-panel.js) names its statuses; let that wrap rather
+   than ellipsise mid-word. */
+#now-alerts .now-meta { white-space: normal; }

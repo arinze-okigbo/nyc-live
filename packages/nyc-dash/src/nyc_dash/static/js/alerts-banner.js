@@ -1,7 +1,8 @@
 /*
- * Service alerts, grouped by line: a grid of route bullets (each with its alert count),
- * and below it the alerts themselves -- the latest few by default, every alert grouped
- * by line once expanded, or one line's alerts once its bullet is selected. This feed
+ * Line status board: every known line grouped by its status right now (suspended,
+ * delays, service change, planned work, good service; worst first), and below it the
+ * alerts themselves -- the disruptions in effect by default, every alert grouped by
+ * line once expanded, or one line's alerts once its bullet is selected. This feed
  * (mta_subway_alerts) is route-level, not point-located, so it is never drawn as map
  * pins: the map cue is the selected line's route, brought forward over the rest.
  *
@@ -10,16 +11,19 @@
  *
  * Depends on: utils.js (el, escapeHtml, hhmmss), icons.js (icon), map-layers.js
  * (ROUTE_COLORS, renderLayers), state.js (highlightedRoute, which this module writes and
- * map-layers.js's subwayShapesLayer() reads), status-panel.js (renderNowSummary, called
- * at runtime only). Exposes initAlertsBanner(), which app.js's boot sequence calls.
+ * map-layers.js's subwayShapesLayer() reads; state, for the running lines),
+ * status-panel.js (renderNowSummary, called at runtime only). Exposes
+ * initAlertsBanner(), which app.js's boot sequence calls, and alertsBoardSummary() /
+ * refreshBoardIfRoutesChanged() for status-panel.js.
  */
 
 // Alerts change far less often than train positions, so this polls on its own cadence.
 const ALERTS_POLL_MS = 60000;
-// 200 covers a bad service day (174 and 198 active observed live) without paging. Kept
+// 400: 201 active were observed live on 2026-12-17 (200 was already a cap), and the
+// board's statuses are only as complete as the page. Kept
 // as a real cap rather than "no limit" so an extreme incident still degrades honestly
 // (see truncationNoticeHtml) instead of an unbounded fetch/render.
-const ALERTS_ENDPOINT = "/api/mta_subway_alerts?limit=200";
+const ALERTS_ENDPOINT = "/api/mta_subway_alerts?limit=400";
 
 // Latest alerts shown before "Show all".
 const ALERTS_PREVIEW_COUNT = 3;
@@ -73,17 +77,20 @@ function routeBulletHtml(route, extraClass) {
   return `<span class="route-chip${cls}" style="${routeStyle(route)}">${escapeHtml(route)}</span>`;
 }
 
-// A line's button in the grid: its bullet plus how many active alerts mention it.
-// Clicking selects that line (its alerts below, its route highlighted on the map).
-function routeButtonHtml(route, count) {
+// A line's button on the status board: its bullet, nothing else (the group it sits in
+// already says its status). Clicking selects that line (its alerts below, its route
+// highlighted on the map). The counts live in the title, not on the bullet.
+function routeButtonHtml(route, line) {
   const active = route === highlightedRoute;
+  const total = line ? line.alerts.length : 0;
+  const detail = total
+    ? `${total} alert${total === 1 ? "" : "s"} on the ${route}`
+    : `No alerts on the ${route}`;
   return `<button type="button" class="route-chip route-button${active ? " route-chip--active" : ""}" data-route="${escapeHtml(
     route
-  )}" aria-pressed="${active ? "true" : "false"}" title="${count} alert${count === 1 ? "" : "s"} on the ${escapeHtml(
-    route
-  )} — show them and highlight the route" style="${routeStyle(route)}">${escapeHtml(
-    route
-  )}<span class="route-count">${count}</span></button>`;
+  )}" aria-pressed="${active ? "true" : "false"}" title="${escapeHtml(
+    `${detail}: show them and highlight the route`
+  )}" style="${routeStyle(route)}">${escapeHtml(route)}</button>`;
 }
 
 // The one write site for the shared `highlightedRoute` (state.js): selecting the
@@ -92,7 +99,7 @@ function routeButtonHtml(route, count) {
 // highlight, so without this call the map would stay stale until the next refresh.
 function selectRoute(route) {
   highlightedRoute = highlightedRoute === route ? null : route;
-  if (lastAlertsEnvelope) renderAlerts(lastAlertsEnvelope);
+  if (lastAlertsEnvelope) renderAlertsBody(lastAlertsEnvelope);
   if (typeof renderLayers === "function") renderLayers();
 }
 
@@ -110,7 +117,7 @@ function handleAlertsClick(event) {
   }
   if (event.target.closest("[data-alerts-toggle]")) {
     alertsExpanded = !alertsExpanded;
-    if (lastAlertsEnvelope) renderAlerts(lastAlertsEnvelope);
+    if (lastAlertsEnvelope) renderAlertsBody(lastAlertsEnvelope);
   }
 }
 
@@ -126,9 +133,189 @@ function alertHeaderHtml(header) {
   );
 }
 
-function alertItemHtml(alertRecord) {
+// -- Line status board ----------------------------------------------------------
+//
+// Each line's status is the worst of its alerts that are in effect right now.
+//
+// What the data supports (inspected live, 2026-12-17, 200 active alerts): the adapter
+// maps GTFS-rt `effect`, but the MTA leaves it unset on every subway alert (effect was
+// null on 200 of 200). So the classifier uses, in order:
+//   1. `effect`, whenever upstream sets it (NO_SERVICE -> suspended; SIGNIFICANT_DELAYS /
+//      REDUCED_SERVICE -> delays; anything else -> service change);
+//   2. the MTA's own planned-work kind, which its alert ids carry
+//      ("lmm:planned_work:37140" vs "lmm:alert:280922:25");
+//   3. the active period (active_from / active_until) to split "in effect now" from
+//      "upcoming";
+//   4. the rider-facing header the MTA writes ("No [L] between ...", "... suspended",
+//      "... running with delays"), for suspensions and delays only.
+// Anything unplanned, in effect and neither a suspension nor a delay is a service change.
+// Planned work in effect is "Planned work" (see classifyAlert for why a planned
+// suspension is not promoted); upcoming planned work does not change a line's status
+// today, and is counted as planned.
+const LINE_STATUS = {
+  suspended: { rank: 0, label: "Suspended" },
+  delays: { rank: 1, label: "Delays" },
+  change: { rank: 2, label: "Service change" },
+  planned: { rank: 3, label: "Planned work" },
+  good: { rank: 4, label: "Good service" },
+};
+const LINE_STATUS_ORDER = ["suspended", "delays", "change", "planned", "good"];
+
+const EFFECT_STATUS = {
+  NO_SERVICE: "suspended",
+  SIGNIFICANT_DELAYS: "delays",
+  REDUCED_SERVICE: "delays",
+};
+
+// "No [L] between ...", "[A] trains are suspended", "no trains running between ...".
+const SUSPENSION_TEXT =
+  /\bsuspended\b|^\s*no \[[0-9A-Z]{1,3}\]|\bno (?:\[[0-9A-Z]{1,3}\] )?(?:train )?(?:service|trains)\b|\bnot running\b/i;
+const PARTIAL_TEXT = /\bbetween\b/i;
+const DELAY_TEXT = /\bdelay/i;
+
+function isPlannedWork(record) {
+  return typeof record.id === "string" && record.id.includes(":planned_work:");
+}
+
+/** Classify one alert at `nowMs`. Returns { status, inEffect, upcoming, planned, partial,
+ * suspension }:
+ * `status` is a LINE_STATUS key when the alert is in effect, else null. */
+function classifyAlert(record, nowMs) {
+  const from = record.active_from ? Date.parse(record.active_from) : NaN;
+  const until = record.active_until ? Date.parse(record.active_until) : NaN;
+  const started = !Number.isFinite(from) || from <= nowMs;
+  const ended = Number.isFinite(until) && until <= nowMs;
+  const planned = isPlannedWork(record);
+  const text = `${record.header || ""}`;
+  const effect = record.effect || null;
+  const suspension = EFFECT_STATUS[effect] === "suspended" || SUSPENSION_TEXT.test(text);
+  const partial = suspension && PARTIAL_TEXT.test(text);
+  const inEffect = started && !ended;
+  const upcoming = !started;
+  let status = null;
+  if (inEffect) {
+    // Planned work stays "planned" even when its text is a suspension: the feed collapses
+    // its active periods to one first-start..last-end span (an "Overnight [3] is
+    // suspended" item reads as in effect at 10 PM), so claiming it suspends the line
+    // right now would overstate what the data says. Its tag still names the suspension.
+    if (planned) status = "planned";
+    else if (suspension) status = "suspended";
+    else if (effect && EFFECT_STATUS[effect]) status = EFFECT_STATUS[effect];
+    else if (!effect && DELAY_TEXT.test(text)) status = "delays";
+    else status = "change";
+  }
+  return { status, inEffect, upcoming, planned, partial, suspension };
+}
+
+/** Per-line status from an alerts envelope plus every line known to be running.
+ * Returns { lines: Map(route -> {status, partial, alerts, inEffect, upcoming}),
+ *           groups: [{status, label, routes}], counts }. */
+function lineStatusBoard(records, knownRoutes, nowMs) {
+  const lines = new Map();
+  const ensure = (route) => {
+    if (!lines.has(route)) {
+      lines.set(route, { status: "good", partial: true, alerts: [], inEffect: 0, upcoming: 0 });
+    }
+    return lines.get(route);
+  };
+  for (const route of knownRoutes || []) ensure(route);
+  let plannedAlerts = 0;
+  let inEffectAlerts = 0;
+  for (const record of records) {
+    const c = classifyAlert(record, nowMs);
+    if (c.planned) plannedAlerts += 1;
+    if (c.inEffect) inEffectAlerts += 1;
+    for (const route of alertRoutes(record)) {
+      const line = ensure(route);
+      line.alerts.push({ record, c });
+      if (c.inEffect) line.inEffect += 1;
+      if (c.upcoming) line.upcoming += 1;
+      if (!c.status) continue;
+      const worse = LINE_STATUS[c.status].rank < LINE_STATUS[line.status].rank;
+      if (worse) {
+        line.status = c.status;
+        line.partial = c.partial;
+      } else if (c.status === line.status && c.status === "suspended" && !c.partial) {
+        line.partial = false;
+      }
+    }
+  }
+  const groups = LINE_STATUS_ORDER.map((status) => {
+    const routes = [...lines.entries()]
+      .filter(([, line]) => line.status === status)
+      .map(([route]) => route)
+      .sort(compareRoutes);
+    let label = LINE_STATUS[status].label;
+    if (status === "suspended" && routes.every((r) => lines.get(r).partial)) label = "Part suspended";
+    return { status, label, routes };
+  }).filter((g) => g.routes.length);
+  const linesIn = (status) => groups.find((g) => g.status === status)?.routes.length || 0;
+  return {
+    lines,
+    groups,
+    counts: {
+      suspended: linesIn("suspended"),
+      delays: linesIn("delays"),
+      change: linesIn("change"),
+      planned: linesIn("planned"),
+      good: linesIn("good"),
+      plannedAlerts,
+      inEffectAlerts,
+    },
+  };
+}
+
+// Every line the dashboard knows is running: the live trains' route ids. Lines only ever
+// come from data (alerts or trains), never from a hard-coded list of "all lines".
+function knownRunningRoutes() {
+  if (typeof state === "undefined" || !state.get) return [];
+  const entry = state.get("subway_arrivals");
+  const env = entry && entry.envelope;
+  if (!env || env.status === "error" || !Array.isArray(env.records)) return [];
+  return [...new Set(env.records.map((r) => r.route_id).filter(Boolean))];
+}
+
+/** The "Right now" tile's numbers (status-panel.js), or null before the first fetch. */
+function alertsBoardSummary() {
+  if (!lastAlertsEnvelope || lastAlertsEnvelope.status === "error") return null;
+  return lineStatusBoard(lastAlertsEnvelope.records, knownRunningRoutes(), Date.now()).counts;
+}
+
+// hh:mm, with the weekday when it isn't today. Planned work routinely starts days out.
+function alertClock(ms, nowMs) {
+  const d = new Date(ms);
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (new Date(nowMs).toDateString() === d.toDateString()) return time;
+  return `${d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })} ${time}`;
+}
+
+function alertWhenLabel(record, nowMs) {
+  const from = record.active_from ? Date.parse(record.active_from) : NaN;
+  const until = record.active_until ? Date.parse(record.active_until) : NaN;
+  const parts = [];
+  if (Number.isFinite(from)) parts.push(`${from > nowMs ? "starts" : "since"} ${alertClock(from, nowMs)}`);
+  if (Number.isFinite(until)) parts.push(`until ${alertClock(until, nowMs)}`);
+  return parts.join(" · ") || "no active period given";
+}
+
+function alertStatusTag(c) {
+  if (c.planned) {
+    const what = c.partial ? "part suspension" : c.suspension ? "suspension" : "";
+    const when = c.upcoming ? "Upcoming" : "Planned";
+    return `<span class="alert-tag" data-line-status="planned">${when}${what ? ` · ${what}` : ""}</span>`;
+  }
+  if (c.status) {
+    const label = c.status === "suspended" && c.partial ? "Part suspended" : LINE_STATUS[c.status].label;
+    return `<span class="alert-tag" data-line-status="${c.status}">${label}</span>`;
+  }
+  if (c.upcoming) return `<span class="alert-tag" data-line-status="upcoming">Upcoming</span>`;
+  return `<span class="alert-tag" data-line-status="ended">Ended</span>`;
+}
+
+function alertItemHtml(alertRecord, nowMs = Date.now()) {
   const routes = alertRoutes(alertRecord);
   const header = alertRecord.header || "";
+  const c = classifyAlert(alertRecord, nowMs);
   // When the header already names every affected line as an inline bullet, a second
   // column of the same bullets is noise; it is kept only when it adds a line.
   const allInline = routes.length && routes.every((r) => header.includes(`[${r}]`));
@@ -137,34 +324,44 @@ function alertItemHtml(alertRecord) {
     : routes.length
     ? routes.map((r) => routeBulletHtml(r)).join("")
     : `<span class="route-chip route-chip--none">?</span>`;
-  return `<li class="alert-item">
+  return `<li class="alert-item" data-line-status="${c.status || (c.upcoming ? "upcoming" : "ended")}">
     ${bullets ? `<div class="alert-routes">${bullets}</div>` : ""}
     <div class="alert-body">
       <div class="alert-header">${alertHeaderHtml(alertRecord.header)}</div>
-      <div class="alert-meta">since ${hhmmss(alertRecord.active_from)}</div>
+      <div class="alert-meta">${alertStatusTag(c)}<span>${escapeHtml(alertWhenLabel(alertRecord, nowMs))}</span></div>
     </div>
   </li>`;
 }
 
-// Most-recently-started first. Records with no active_from sort last rather than crash.
-function sortedByMostRecent(records) {
-  return [...records].sort((a, b) => {
-    const startedA = a.active_from ? Date.parse(a.active_from) : -Infinity;
-    const startedB = b.active_from ? Date.parse(b.active_from) : -Infinity;
-    return startedB - startedA;
+// The MTA publishes one multi-line incident as several alerts, one per route, with the
+// same text ("lmm:alert:280922:25" on the A, ":26" on the C). Listed once.
+function alertTextKey(record) {
+  return `${record.header || ""}|${record.active_from || ""}`;
+}
+
+function dedupeByText(records) {
+  const seen = new Set();
+  return records.filter((r) => {
+    const key = alertTextKey(r);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
   });
 }
 
-/** Map route -> alerts mentioning it. An alert on two lines counts for both. */
-function alertsByRoute(records) {
-  const groups = new Map();
-  for (const record of records) {
-    for (const route of alertRoutes(record)) {
-      if (!groups.has(route)) groups.set(route, []);
-      groups.get(route).push(record);
-    }
-  }
-  return new Map([...groups.entries()].sort((a, b) => compareRoutes(a[0], b[0])));
+// Worst status first, then in effect before upcoming, then most recently started.
+function sortedForReading(records, nowMs) {
+  const key = (r) => {
+    const c = classifyAlert(r, nowMs);
+    return c.status ? LINE_STATUS[c.status].rank : c.upcoming ? 5 : 6;
+  };
+  return [...records].sort((a, b) => {
+    const byStatus = key(a) - key(b);
+    if (byStatus) return byStatus;
+    const startedA = a.active_from ? Date.parse(a.active_from) : -Infinity;
+    const startedB = b.active_from ? Date.parse(b.active_from) : -Infinity;
+    return key(a) === 5 ? startedA - startedB : startedB - startedA;
+  });
 }
 
 function setAlertsCount(text, status) {
@@ -191,6 +388,7 @@ function staleSuffix(envelope) {
 }
 
 function renderAlertsError(envelope) {
+  window.linesNotGood = null;
   setAlertsCount("error", "error");
   el("alerts-lines").innerHTML = "";
   const list = el("alerts-list");
@@ -204,9 +402,36 @@ function renderAlertsError(envelope) {
   empty.textContent = `Service alerts unavailable: ${message}`;
 }
 
+// layout.js badges the Alerts tab with window.linesNotGood: every line whose status is
+// not "Good service" (planned work in effect included). null when there is no board.
+function publishLinesNotGood(board) {
+  const c = board.counts;
+  window.linesNotGood = c.suspended + c.delays + c.change + c.planned;
+}
+
+function boardHtml(board) {
+  return board.groups
+    .map((group) => {
+      const n = group.routes.length;
+      const buttons = group.routes.map((route) => routeButtonHtml(route, board.lines.get(route))).join("");
+      return `<div class="line-group" data-line-status="${group.status}">
+        <div class="line-group-head">
+          <span class="line-status-dot" aria-hidden="true"></span>
+          <span class="line-group-label">${escapeHtml(group.label)}</span>
+          <span class="line-group-count">${n} line${n === 1 ? "" : "s"}</span>
+        </div>
+        <div class="line-group-routes" role="group" aria-label="${escapeHtml(group.label)}">${buttons}</div>
+      </div>`;
+    })
+    .join("");
+}
+
 function renderAlertsEmpty(envelope) {
-  setAlertsCount(`${totalActiveCount(envelope)} active${staleSuffix(envelope)}`, envelope.status);
-  el("alerts-lines").innerHTML = "";
+  const nowMs = Date.now();
+  const board = lineStatusBoard([], knownRunningRoutes(), nowMs);
+  publishLinesNotGood(board);
+  setAlertsCount(`0 alerts${staleSuffix(envelope)}`, envelope.status);
+  el("alerts-lines").innerHTML = boardHtml(board);
   const list = el("alerts-list");
   list.innerHTML = "";
   list.hidden = true;
@@ -228,69 +453,103 @@ function truncationNoticeHtml(envelope, shownCount, totalCount) {
   } not shown</li>`;
 }
 
-function groupedListHtml(groups) {
-  // In the grouped view an alert spanning several lines is listed once, under the
-  // first of its lines in rider order; its bullets still name every line it affects.
+// Expanded view: every alert under its line, lines in board order (worst first). An
+// alert spanning several lines is listed once, under the first of them; its bullets
+// still name every line it affects.
+function groupedListHtml(board, nowMs) {
   const seen = new Set();
   let html = "";
-  for (const [route, records] of groups) {
-    const fresh = sortedByMostRecent(records).filter((r) => !seen.has(r));
-    if (!fresh.length) continue;
-    fresh.forEach((r) => seen.add(r));
-    html += `<li class="alert-group-head">${routeBulletHtml(route)}<span>${records.length} alert${
-      records.length === 1 ? "" : "s"
-    }</span></li>`;
-    html += fresh.map(alertItemHtml).join("");
+  for (const group of board.groups) {
+    for (const route of group.routes) {
+      const line = board.lines.get(route);
+      const records = sortedForReading(
+        line.alerts.map((a) => a.record),
+        nowMs
+      ).filter((r) => !seen.has(alertTextKey(r)));
+      if (!records.length) continue;
+      records.forEach((r) => seen.add(alertTextKey(r)));
+      html += `<li class="alert-group-head">${routeBulletHtml(route)}<span>${escapeHtml(
+        lineStatusLabel(line)
+      )} · ${line.alerts.length} alert${line.alerts.length === 1 ? "" : "s"}</span></li>`;
+      html += records.map((r) => alertItemHtml(r, nowMs)).join("");
+    }
   }
   return html;
 }
 
+function lineStatusLabel(line) {
+  if (line.status === "suspended" && line.partial) return "Part suspended";
+  return LINE_STATUS[line.status].label;
+}
+
 function renderAlertsList(envelope) {
-  const records = sortedByMostRecent(envelope.records);
+  const nowMs = Date.now();
+  const records = envelope.records;
   const totalCount = totalActiveCount(envelope);
-  const groups = alertsByRoute(records);
-  const countText =
-    envelope.truncated && records.length < totalCount
-      ? `${totalCount} active (showing ${records.length})`
-      : `${totalCount} active`;
+  const board = lineStatusBoard(records, knownRunningRoutes(), nowMs);
+  publishLinesNotGood(board);
+  const inEffect = board.counts.inEffectAlerts;
+  const partial = envelope.truncated && records.length < totalCount;
+  const countText = partial
+    ? `${totalCount} active (showing ${records.length})`
+    : `${totalCount} active · ${inEffect} in effect`;
   setAlertsCount(`${countText}${staleSuffix(envelope)}`, envelope.status);
 
-  // A highlighted line that no longer has alerts drops out of the grid; clear it so the
-  // map is not left emphasising a route the panel no longer explains.
-  if (highlightedRoute && !groups.has(highlightedRoute)) {
+  // A highlighted line that has dropped off the board clears, so the map is not left
+  // emphasising a route the panel no longer explains.
+  if (highlightedRoute && !board.lines.has(highlightedRoute)) {
     highlightedRoute = null;
     if (typeof renderLayers === "function") renderLayers();
   }
 
-  el("alerts-lines").innerHTML = [...groups.entries()]
-    .map(([route, list]) => routeButtonHtml(route, list.length))
-    .join("");
+  el("alerts-lines").innerHTML = boardHtml(board);
 
   const list = el("alerts-list");
   const foot = el("alerts-foot");
   if (highlightedRoute) {
-    const lineAlerts = sortedByMostRecent(groups.get(highlightedRoute));
-    list.innerHTML = lineAlerts.map(alertItemHtml).join("");
-    foot.innerHTML = `<span class="alerts-foot-label">${routeBulletHtml(highlightedRoute)} ${
-      lineAlerts.length
-    } alert${lineAlerts.length === 1 ? "" : "s"} · route highlighted</span>
+    const line = board.lines.get(highlightedRoute);
+    const lineAlerts = sortedForReading(
+      line.alerts.map((a) => a.record),
+      nowMs
+    );
+    list.innerHTML = lineAlerts.length
+      ? lineAlerts.map((r) => alertItemHtml(r, nowMs)).join("")
+      : `<li class="alert-item alert-item--more">No alerts on the ${escapeHtml(highlightedRoute)}: good service.</li>`;
+    const upcoming = line.upcoming ? ` · ${line.upcoming} upcoming` : "";
+    foot.innerHTML = `<span class="alerts-foot-label">${routeBulletHtml(highlightedRoute)} ${escapeHtml(
+      lineStatusLabel(line)
+    )}${upcoming}</span>
       <button type="button" class="alerts-toggle" data-alerts-clear>Clear</button>`;
   } else if (alertsExpanded) {
     list.innerHTML =
-      groupedListHtml(groups) +
-      records.filter((r) => !alertRoutes(r).length).map(alertItemHtml).join("") +
+      groupedListHtml(board, nowMs) +
+      sortedForReading(
+        records.filter((r) => !alertRoutes(r).length),
+        nowMs
+      )
+        .map((r) => alertItemHtml(r, nowMs))
+        .join("") +
       truncationNoticeHtml(envelope, records.length, totalCount);
     foot.innerHTML = `<button type="button" class="alerts-toggle" data-alerts-toggle aria-expanded="true">Show fewer</button>`;
   } else {
-    list.innerHTML = records.slice(0, ALERTS_PREVIEW_COUNT).map(alertItemHtml).join("");
-    foot.innerHTML =
-      records.length > ALERTS_PREVIEW_COUNT
-        ? `<span class="alerts-foot-label">Latest ${ALERTS_PREVIEW_COUNT} of ${totalCount}</span>
-           <button type="button" class="alerts-toggle" data-alerts-toggle aria-expanded="false">Show all by line</button>`
-        : "";
+    // Collapsed: only what is disrupting service right now (planned work in effect is on
+    // the board already; its alert text is one click away).
+    const now = sortedForReading(
+      dedupeByText(records).filter((r) => {
+        const c = classifyAlert(r, nowMs);
+        return c.status && c.status !== "planned";
+      }),
+      nowMs
+    );
+    list.innerHTML = now.slice(0, ALERTS_PREVIEW_COUNT).map((r) => alertItemHtml(r, nowMs)).join("");
+    const label = now.length
+      ? `${Math.min(now.length, ALERTS_PREVIEW_COUNT)} of ${now.length} disruptions now`
+      : "No unplanned disruptions now";
+    foot.innerHTML = `<span class="alerts-foot-label">${label}</span>
+      <button type="button" class="alerts-toggle" data-alerts-toggle aria-expanded="false">All ${totalCount} by line</button>`;
   }
   list.classList.toggle("is-expanded", Boolean(highlightedRoute) || alertsExpanded);
-  list.hidden = false;
+  list.hidden = !list.innerHTML.trim();
   el("alerts-empty").hidden = true;
 }
 
@@ -298,8 +557,23 @@ function renderAlertsList(envelope) {
 // "Right now" summary (status-panel.js) can read the alert count.
 let lastAlertsEnvelope = null;
 
+// The board lists every running line, and those come from the trains envelope, which
+// usually lands after the first alerts fetch. Re-render only when that set changes.
+let boardRoutesSignature = "";
+function refreshBoardIfRoutesChanged() {
+  const signature = knownRunningRoutes().sort().join(",");
+  if (signature === boardRoutesSignature) return;
+  boardRoutesSignature = signature;
+  if (lastAlertsEnvelope && lastAlertsEnvelope.status !== "error") renderAlertsBody(lastAlertsEnvelope);
+}
+
 function renderAlerts(envelope) {
   lastAlertsEnvelope = envelope;
+  renderAlertsBody(envelope);
+  if (typeof renderNowSummary === "function") renderNowSummary();
+}
+
+function renderAlertsBody(envelope) {
   if (envelope.status === "error") {
     renderAlertsError(envelope);
   } else if (!envelope.records.length) {
@@ -307,7 +581,6 @@ function renderAlerts(envelope) {
   } else {
     renderAlertsList(envelope);
   }
-  if (typeof renderNowSummary === "function") renderNowSummary();
 }
 
 async function fetchAlerts() {
@@ -340,11 +613,11 @@ function buildAlertsSection() {
   details.open = true;
   details.innerHTML = `
     <summary>
-      <span class="alerts-title">Service alerts</span>
+      <span class="alerts-title">Line status</span>
       <span class="alerts-count" id="alerts-count" data-status="loading">loading…</span>
     </summary>
     <p class="alerts-empty" id="alerts-empty" data-status="loading" hidden></p>
-    <div class="alerts-lines" id="alerts-lines" role="group" aria-label="Lines with active alerts"></div>
+    <div class="alerts-lines" id="alerts-lines" role="group" aria-label="Line status"></div>
     <ul class="alerts-list" id="alerts-list" hidden></ul>
     <div class="alerts-foot" id="alerts-foot"></div>`;
   host.appendChild(details);

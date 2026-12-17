@@ -1,1 +1,145 @@
-/* Insights card and sparklines. Owner: Phase 7 lane panels. */
+/*
+ * "Anything unusual?" card (#insights-section) and the "Right now" sparklines, both
+ * built by insights.js. Tokens only (tokens.css); the spacing grid and type scale match
+ * the rest of the sidebar.
+ */
+
+/* --- Card ----------------------------------------------------------------------- */
+.insights-headrow {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+}
+.insights-headrow h2 { flex: 1 1 auto; }
+.insights-meta {
+  flex: 0 0 auto;
+  font-size: var(--font-size-sm);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.insights-meta[data-status="error"] { color: var(--error); }
+
+.insights-body { font-size: var(--font-size-sm); line-height: var(--leading-snug); }
+
+.insights-state {
+  margin: 0;
+  padding: var(--space-xs) var(--space-lg);
+  border-radius: var(--radius-md);
+  background: var(--muted-tint);
+  color: var(--muted);
+}
+.insights-state[data-kind="ok"] {
+  color: var(--text);
+  background: color-mix(in srgb, var(--fresh) 8%, transparent);
+}
+/* An unreachable endpoint is a fact to state, not an alarm: the meta says "unavailable"
+   in the error colour, the sentence stays quiet. */
+.insights-state[data-kind="error"] { color: var(--muted); }
+
+.insights-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+.insights-state + .insights-list { margin-top: var(--space-xs); }
+
+.insight-item {
+  --insight-hue: var(--stale);
+  padding: var(--space-xs) var(--space-lg);
+  border-radius: var(--radius-md);
+  background: var(--surface-inset);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--insight-hue);
+}
+.insight-item[data-verdict="below"] { --insight-hue: color-mix(in srgb, var(--muted) 60%, var(--text)); }
+
+.insight-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.insight-metric { font-weight: var(--weight-semibold); color: var(--text); white-space: nowrap; }
+.insight-scope {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.insight-verdict {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-size: var(--font-size-2xs);
+  font-weight: var(--weight-semibold);
+  color: var(--insight-hue);
+  white-space: nowrap;
+}
+.insight-value {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  margin-top: var(--space-2xs);
+  font-variant-numeric: tabular-nums;
+}
+.insight-now { font-size: var(--font-size-lg); font-weight: var(--weight-semibold); color: var(--text); }
+.insight-range { color: var(--muted); }
+.insight-meta { margin-top: var(--space-2xs); font-size: var(--font-size-2xs); color: var(--muted); }
+.insight-stale {
+  margin-left: var(--space-xs);
+  color: var(--stale);
+  font-weight: var(--weight-semibold);
+}
+
+.insights-summary {
+  margin: var(--space-xs) 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: var(--font-size-2xs);
+}
+.insights-summary li + li { margin-top: var(--space-2xs); }
+.insights-note { margin: var(--space-xs) 0 0; font-size: var(--font-size-2xs); color: var(--muted); }
+
+/* --- Sparklines ----------------------------------------------------------------- */
+.now-spark {
+  display: block;
+  min-height: 16px;
+  line-height: 16px;
+}
+.now-spark .spark { display: block; max-width: 100%; height: 24px; overflow: visible; }
+.spark-line polyline {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text) 55%, transparent);
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.spark-dot { fill: var(--text); }
+.spark-missing { font-size: var(--font-size-2xs); color: color-mix(in srgb, var(--muted) 75%, transparent); }
+
+/* The 311 trend: one slim row under the tiles, the tile's quiet cousin. */
+.now-trend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+  padding: var(--space-xs) var(--space-lg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+}
+.now-trend-label { color: var(--muted); white-space: nowrap; }
+.now-trend-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.now-trend .now-spark { margin-left: auto; flex: 0 0 auto; }
+.now-trend .now-spark .spark { width: 88px; height: 20px; }

@@ -154,6 +154,23 @@ function truncationNote(envelope) {
   return ` · ${loaded.toLocaleString()} of ${total.toLocaleString()} loaded (page limit)`;
 }
 
+// The 311 row counts what the city clusters count. map-layers.js publishes
+// window.nyc311GridInfo = { source: "grid" | "page", total, located, shown, ... } and
+// calls setPill("nyc_311", ...) when it changes. "grid" bins every request the adapter
+// holds server-side; "page" clusters only the loaded page, so it says "N of M".
+// Returns null (the layer's own count is used) when the map lane has published nothing.
+function nyc311RowText() {
+  const info = typeof window !== "undefined" ? window.nyc311GridInfo : null;
+  if (!info || typeof info.total !== "number") return null;
+  const total = info.total.toLocaleString();
+  // At street zooms the map draws individual dots, not clusters.
+  const how = info.clustered === false ? "on map" : "clustered";
+  if (info.source === "grid") return `${total} requests (all), ${how}`;
+  const shown = typeof info.shown === "number" ? info.shown.toLocaleString() : null;
+  if (shown === null || info.shown >= info.total) return `${total} requests, ${how}`;
+  return `showing ${shown} of ${total} requests, ${how}`;
+}
+
 function setPill(key, envelope) {
   const pill = el(`pill-${key}`);
   const detail = el(`detail-${key}`);
@@ -181,9 +198,11 @@ function setPill(key, envelope) {
     detail.title = summary && err ? err.message : "";
     return;
   }
+  const gridText = key === "nyc_311" ? nyc311RowText() : null;
   const counted =
+    gridText ||
     (feed && feed.count ? feed.count(envelope) : `${envelope.records.length} records`) +
-    truncationNote(envelope);
+      truncationNote(envelope);
   if (envelope.status === "stale") {
     pill.textContent = "stale";
     const err = envelope.error;
@@ -284,13 +303,8 @@ function renderNowSummary() {
   });
 
   if (typeof lastAlertsEnvelope !== "undefined" && lastAlertsEnvelope) {
-    nowTileFor("alerts", lastAlertsEnvelope, (env) => {
-      const lines = new Set(env.records.flatMap((r) => r.routes || [])).size;
-      return {
-        value: totalActiveCount(env).toLocaleString(),
-        meta: lines ? `across ${lines} lines` : "no lines affected",
-      };
-    });
+    if (typeof refreshBoardIfRoutesChanged === "function") refreshBoardIfRoutesChanged();
+    nowTileFor("alerts", lastAlertsEnvelope, alertsTileContent);
   }
 
   const bikes = state.get("citibike");
@@ -305,6 +319,30 @@ function renderNowSummary() {
   });
 
   renderWeatherTile();
+}
+
+// The alerts tile counts lines, not alert records: "2 lines delayed now · 168 planned".
+// The line statuses come from alerts-banner.js's classifier (see its header for what the
+// MTA data does and does not distinguish). A capped page makes every count a floor.
+function alertsTileContent(env) {
+  const counts = typeof alertsBoardSummary === "function" ? alertsBoardSummary() : null;
+  const label = el("now-alerts") && el("now-alerts").querySelector(".now-label");
+  if (label) label.textContent = "Lines disrupted";
+  if (!counts) {
+    return { value: totalActiveCount(env).toLocaleString(), meta: "alerts" };
+  }
+  const disrupted = counts.suspended + counts.delays + counts.change;
+  const parts = [];
+  if (counts.suspended) parts.push(`${counts.suspended} suspended`);
+  if (counts.delays) parts.push(`${counts.delays} delayed`);
+  if (counts.change) parts.push(`${counts.change} changed`);
+  if (!parts.length) parts.push("good service");
+  const partial = env.truncated ? " · partial" : "";
+  const planned = `${counts.plannedAlerts.toLocaleString()} planned`;
+  return {
+    value: disrupted.toLocaleString(),
+    meta: `${parts.join(", ")} now · ${planned}${partial}`,
+  };
 }
 
 function aqiSummaryHtml() {

@@ -55,7 +55,9 @@ def open_page(app: FastAPI, *, harness: bool) -> Iterator[Any]:
                 page.wait_for_function("() => typeof refreshOpenDetailPanel === 'function'")
             else:
                 page.goto(base, wait_until="load")
-                page.wait_for_selector('#pill-citibike[data-status="fresh"]', timeout=15_000)
+                page.wait_for_selector(
+                    '#pill-citibike[data-status="fresh"]', state="attached", timeout=15_000
+                )
             yield page
         finally:
             browser.close()

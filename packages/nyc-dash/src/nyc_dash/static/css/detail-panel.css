@@ -503,3 +503,22 @@
     inset: -10px;
   }
 }
+
+/* --- Train detail: direction in the title, readable stop times ------------------ */
+.detail-title-direction { font-weight: 400; color: var(--muted); }
+.detail-strong { font-weight: var(--weight-semibold); color: var(--text); }
+
+/* "in 4 min" leads, the clock time trails a step quieter. */
+.stop-when { display: inline-flex; gap: var(--space-xs); align-items: baseline; }
+.stop-rel { color: var(--text); }
+.stop-clock { min-width: 5.5em; text-align: right; color: var(--muted); }
+.detail-stop-list li.is-past > span:first-child,
+.detail-stop-list li.is-past .stop-rel { color: var(--muted); }
+.detail-stop-list li.is-past { opacity: 0.6; }
+/* The stop the train reaches next: a quiet rail on the left, not a filled row. */
+.detail-stop-list li.is-next {
+  box-shadow: inset 2px 0 0 var(--text);
+  padding-left: var(--space-xs);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.detail-stop-list li.is-next > span:first-child { font-weight: var(--weight-semibold); }
