@@ -21,6 +21,9 @@
     <link rel="stylesheet" href="/css/search.css" />
     <link rel="stylesheet" href="/css/detail-panel.css" />
     <link rel="stylesheet" href="/css/alerts-banner.css" />
+    <link rel="stylesheet" href="/css/legend.css" />
+    <link rel="stylesheet" href="/css/insights.css" />
+    <link rel="stylesheet" href="/css/layout.css" />
     <!-- Pinned CDN versions. No API key is used or needed: the basemap style is
          OpenFreeMap's keyless "dark" style. -->
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
@@ -39,6 +42,9 @@
     <script defer src="/js/status-panel.js"></script>
     <script defer src="/js/detail-panel.js"></script>
     <script defer src="/js/search.js"></script>
+    <script defer src="/js/legend.js"></script>
+    <script defer src="/js/insights.js"></script>
+    <script defer src="/js/layout.js"></script>
     <script defer src="/js/data-sync.js"></script>
     <script defer src="/js/app.js"></script>
     <!-- TEMPORARY location for the keyboard-shortcut overlay's styles. Every file under
@@ -151,6 +157,8 @@
          per-feed state live in the sidebar's "Right now" summary and layer list. -->
     <header id="topbar">
       <h1 class="brand"><span class="brand-mark" aria-hidden="true"></span>nyc-live</h1>
+      <!-- Demo mode label (layout.js fills it from GET /api `demo`); hidden on live data. -->
+      <span id="demo-badge" class="demo-badge" role="status" hidden></span>
       <div id="status-chip" class="status-chip" role="status" aria-live="polite">
         <span id="connection-badge" class="badge" data-mode="connecting">connecting…</span>
         <span id="health-badge" class="badge" data-status="loading">feeds…</span>
@@ -176,6 +184,8 @@
       <div id="map" aria-label="Map of live New York City feeds">
         <div id="map-loading"><span class="spinner"></span> loading map…</div>
         <div id="detail-panel" class="detail-panel" hidden></div>
+        <!-- Legend for the layers currently on (legend.js). -->
+        <div id="map-legend" class="map-legend" hidden></div>
       </div>
       <aside id="panel">
         <div class="search-box">
@@ -246,6 +256,10 @@
             </div>
           </div>
         </section>
+
+        <!-- "Anything unusual?" card and trend sparklines from the semantic layer
+             (insights.js, reading /api/semantic/*). -->
+        <section class="panel-section" id="insights-section"></section>
 
         <!-- Service alerts, grouped by line (alerts-banner.js builds the contents). -->
         <section class="panel-section" id="alerts-section"></section>
