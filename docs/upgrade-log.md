@@ -78,3 +78,38 @@ Running record of decisions, dead ends and upstream quirks for the upgrade in
   events.py; sole owner of socrata.py this phase); feed-civic B (weather hourly,
   boundaries.py). Registry entries and docs/data-sources.md are compiled by the lead at the
   join.
+
+### Phase 2 gate: GREEN at `76fd764` (2026-12-17, clean worktree)
+
+- `just check`: 882 passed, 36 skipped.
+- `just smoke`: exit 0. 19 OK, 3 SKIP (`ny511_cameras`, `mta_bus`, `ny511_events`, all key-gated).
+  New feeds and counts: boundaries 267, collisions 1468, permitted_events 1310,
+  street_closures 1404, lirr 146, metro_north 251, commuter_rail_alerts 21, nyc_ferry 30.
+- `just test-live`: 31 passed, 2 skipped (bus key not visible to this session; the 511NY key
+  is granted on request).
+- Lane commits: `8587068` (civic B), `8737d5a` (civic A), `1efc1b2` (transit), `47c05bf`
+  (`docs/data-sources.md`).
+- Flake fixed (`76fd764`): the SSE outage browser test sampled mid-reconnect under load.
+  1 of 4 failed with 4 cores busy before the fix; 8 of 8 passed after. The product code
+  was correct.
+
+Phase 2 decisions at the join:
+
+- **Accepted a deviation from the transit agent:** a 404 on either commuter-rail alert feed
+  is fatal (`NOT_FOUND`), even when the other agency is fine. Transient failures still serve
+  partial results.
+- **Corrected the brief:**
+  - Metro-North vehicles do carry positions (36 of 304).
+  - Metro-North joins its trip updates and vehicles within each entity, not on trip_id.
+  - Its headsign comes from matching the train number to static `trip_short_name`.
+- **Open, needs the user:** NYC Ferry `/vehicleposition` is served but not listed on the
+  developer page. It is in use and flagged in `docs/data-sources.md`.
+- **Deferred to a later additive contracts bump (0.3), none blocking:**
+  - `partial_errors` on Snapshot and Envelope.
+  - `TransitTrip.trip_short_name`.
+  - Stop and trip schedule-relationship fields.
+  - Fix the `TransitTrip` docstring, which wrongly says Metro-North vehicles have no
+    coordinates.
+- **Not done:** decoding MTA extension 1005 (track and status text). It needs the MTA proto
+  or approval to read an undocumented field.
+- **Phase 3 must key permitted events on `(event_id, starts_at)`.**
