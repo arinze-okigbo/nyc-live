@@ -155,7 +155,7 @@ def parse_feed_overrides(
     parsed: dict[str, FeedParamOverrides] = {}
     for key, fields in grouped.items():
         try:
-            parsed[key] = FeedParamOverrides(**fields)
+            parsed[key] = FeedParamOverrides.model_validate(fields)
         except ValidationError as exc:
             raise ValueError(_describe(key, exc)) from exc
     return parsed

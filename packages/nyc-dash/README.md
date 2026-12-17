@@ -98,6 +98,59 @@ HH:MM:SS" plus the refresh error, `error` hides that layer and shows
 changes nothing about the others. If the CDN itself is unreachable, a banner says so and
 the status pills keep working without a map.
 
+## Semantic answers, the 311 grid and demo mode
+
+### `/api/semantic/*`
+
+The agent-question layer (`nyc_live.services.semantic`) over HTTP. Every endpoint returns
+the `SemanticAnswer` JSON exactly as the MCP tools do (`semantic_version`, `tool`,
+`asked_at`, `scope`, `summary`, `sections`, `provenance`, `counts`). A section is either
+`{kind:"section", ...}` or `{kind:"missing", reason, message}`; a missing one is shown as
+missing, never filled in.
+
+| Endpoint | Query |
+|---|---|
+| `/api/semantic/city_now` | `borough` |
+| `/api/semantic/transit_status` | `line`, `mode` (all/subway/rail/ferry/bus) |
+| `/api/semantic/is_it_unusual` | `metric`, `borough`, `at` |
+| `/api/semantic/history` | `metric` (required), `scope_type=city`, `scope_id=nyc`, `bucket=hour`, `agg=avg`, `start`, `end`, `limit=500` |
+
+A `ValueError` from the service layer is HTTP 422 `{"detail": "..."}`. With no DuckDB store
+the answer is still 200, with Missing sections (`no_store`). Naive `at`/`start`/`end` mean
+UTC. Each distinct query is cached in-process for 30 s; errors are not cached.
+
+### `/api/nyc_311/grid?zoom=8..16&borough=`
+
+The whole cached 311 snapshot (not a page) binned into the same screen-space grid the page
+draws as city clusters: 80 px cells in deck.gl's 512 px-tile Web Mercator space at an integer
+zoom, each cell at its members' centroid. Response: the envelope's `feed`, `status`,
+`fetched_at`, `stale_after`, `upstream_generated_at`, `error`, then `zoom`, `total_records`,
+`located_records` and `cells: [{lon, lat, count, top_type}]`. `total_records` is the snapshot
+size after the borough filter, `located_records` those with coordinates, and the cell counts
+sum to `located_records`. A feed in error gives `status: "error"` and `cells: []`.
+
+### Demo mode
+
+    nyc-dash record-demo --out DIR     # record the live state now
+    nyc-dash --demo [DIR]              # serve a recording; no network, no Services built
+
+`record-demo` asks for every registered route with the arguments the page sends, plus the
+semantic answers (`city_now`, `transit_status`, `is_it_unusual`, and one `history` per metric
+with a city scope) and `/api/health`, and writes gzipped JSON: `manifest.json`,
+`feeds/<key>.json.gz`, `health.json.gz`, `semantic.json.gz`. Each feed is capped at 600
+records (`truncated: true` when cut). The default directory is
+`src/nyc_dash/demo_snapshot/`, committed. Feeds that were down at recording time are
+recorded as `status: "error"`, as they were.
+
+In demo mode `GET /api` carries `demo: {enabled, recorded_at, source, note}` (`null` live),
+and `/api/<feed>`, `/api/stream`, `/api/health` and `/api/semantic/*` replay the recording
+byte for byte. Envelopes keep their original `fetched_at`, `stale_after` and `status`, so an
+old recording reads as stale and is never re-stamped as fresh. Query arguments (`limit`,
+`lat`, ...) are ignored for feeds: you get the recorded page. A semantic query that was not
+recorded is 404; a `history` query for a recorded metric and scope returns that recording,
+whose `data` states its own bucket, aggregate and window. `--demo` cannot be combined with
+`--reload`.
+
 ## Tests
 
 `tests/dash/` drives the app through `TestClient` / `httpx.ASGITransport` with fake

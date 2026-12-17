@@ -44,12 +44,22 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 
-from nyc_dash import api
+from nyc_dash import api, semantic
+from nyc_dash import demo as demo_mod
 from nyc_dash.api import FEED_KEYS, ROUTE_BY_KEY, ROUTES, FeedRoute, Params
+from nyc_dash.grid import (
+    MAX_ZOOM,
+    MIN_ZOOM,
+    grid_payload,
+    meta_from_envelope,
+    meta_from_json,
+    rows_from_envelope,
+    rows_from_json,
+)
 from nyc_dash.stream import (
     DEFAULT_INTERVAL_S,
     MAX_INTERVAL_S,
@@ -61,8 +71,9 @@ from nyc_dash.stream import (
 )
 from nyc_live import services as svc_api
 from nyc_live.config import Settings
-from nyc_live.contracts import Envelope, GeoQuery
+from nyc_live.contracts import Envelope, FeedName, GeoQuery
 from nyc_live.services import Services
+from nyc_live.services.semantic.now import normalize_borough
 
 log = logging.getLogger(__name__)
 
@@ -153,6 +164,11 @@ def _envelope_response(env: Envelope[Any]) -> JSONResponse:
     return JSONResponse(env.model_dump(mode="json"), headers={"cache-control": _cache_control(env)})
 
 
+def _recorded(body: bytes) -> Response:
+    """A recorded JSON body, byte for byte."""
+    return Response(body, media_type="application/json", headers={"cache-control": "no-store"})
+
+
 def _resolve(feed: str) -> FeedRoute:
     route = ROUTE_BY_KEY.get(feed)
     if route is None:
@@ -232,18 +248,31 @@ def _stream_params(route: FeedRoute, feed: FeedParamOverrides, flat: FeedParamOv
     )
 
 
-def create_app(
+def create_app(  # noqa: PLR0915
     services: Services | None = None,
     *,
     settings: Settings | None = None,
     static_dir: Path | None = None,
+    demo: demo_mod.DemoSnapshot | Path | str | None = None,
 ) -> FastAPI:
-    """Build the dashboard app. Pass `services` to bypass the lifespan (tests)."""
+    """Build the dashboard app. Pass `services` to bypass the lifespan (tests).
+
+    `demo` (a loaded snapshot or its directory) switches to replay mode: `/api/<feed>`,
+    `/api/stream`, `/api/health` and `/api/semantic/*` serve the recorded envelopes and no
+    `Services` are ever built, so nothing touches the network.
+    """
     state = _State(services, settings)
+    snapshot = (
+        demo if isinstance(demo, demo_mod.DemoSnapshot) or demo is None else demo_mod.load(demo)
+    )
     static = static_dir if static_dir is not None else STATIC_DIR
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        if snapshot is not None:
+            log.info("nyc-dash demo mode: replaying %s", snapshot.source)
+            yield
+            return
         try:
             svc = state.get()
             log.info(
@@ -258,6 +287,14 @@ def create_app(
     app = FastAPI(title=TITLE, description=DESCRIPTION, version="0.1.0", lifespan=lifespan)
     app.state.dash = state
     app.add_middleware(_SelectiveGZipMiddleware, minimum_size=GZIP_MIN_BYTES)
+
+    app.include_router(
+        semantic.build_router(
+            state.get,
+            semantic.AnswerCache(),
+            snapshot.semantic_answer if snapshot is not None else None,
+        )
+    )
 
     @app.get("/api", summary="List the dashboard feed endpoints")
     async def index() -> JSONResponse:
@@ -279,11 +316,16 @@ def create_app(
                 "health": "/api/health",
                 "stream": "/api/stream",
                 "stream_default_feeds": list(api.DEFAULT_STREAM_KEYS),
+                "demo": snapshot.info() if snapshot is not None else None,
             }
         )
 
     @app.get("/api/health", summary="Feed registry health (never fetches anything)")
-    async def health() -> JSONResponse:
+    async def health() -> Response:
+        if snapshot is not None:
+            if snapshot.health is None:
+                raise HTTPException(status_code=404, detail="no health in the demo snapshot")
+            return _recorded(snapshot.health)
         return JSONResponse(api.health_payload(state.get()), headers={"cache-control": "no-store"})
 
     @app.get(
@@ -336,8 +378,44 @@ def create_app(
             (route, _stream_params(route, overrides[key], flat))
             for key, route in ((k, _resolve(k)) for k in keys)
         ]
+        if snapshot is not None:
+            missing = [k for k in keys if k not in snapshot.feeds]
+            if missing:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"not in the recorded demo snapshot: {', '.join(missing)}",
+                )
+            body = demo_mod.demo_event_stream(
+                request, snapshot, keys, interval_s=interval_s, cycles=cycles
+            )
+            return StreamingResponse(body, media_type="text/event-stream", headers=SSE_HEADERS)
         body = event_stream(request, state.get, pairs, interval_s=interval_s, cycles=cycles)
         return StreamingResponse(body, media_type="text/event-stream", headers=SSE_HEADERS)
+
+    @app.get(
+        "/api/nyc_311/grid",
+        summary="The whole 311 snapshot binned into the map's cluster grid",
+    )
+    async def nyc_311_grid(
+        zoom: int = Query(11, ge=MIN_ZOOM, le=MAX_ZOOM, description="Integer map zoom."),
+        borough: str | None = Query(None, description="Keep one borough (bk, Brooklyn, ...)."),
+    ) -> JSONResponse:
+        try:
+            boro = normalize_borough(borough)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if snapshot is not None:
+            if "nyc_311" not in snapshot.feeds:
+                raise HTTPException(status_code=404, detail="nyc_311 is not in the demo snapshot")
+            data = snapshot.envelope("nyc_311")
+            meta, rows = meta_from_json(data), rows_from_json(data)
+        else:
+            env = await api.cached(state.get(), FeedName.NYC_311)
+            meta, rows = meta_from_envelope(env), rows_from_envelope(env)
+        return JSONResponse(
+            grid_payload(meta, rows, zoom=zoom, borough=boro),
+            headers={"cache-control": "no-store"},
+        )
 
     @app.get("/api/{feed}", summary="One feed's Envelope, unchanged")
     async def feed_endpoint(
@@ -356,8 +434,14 @@ def create_app(
         window_s: int = Query(
             DEFAULT_WINDOW_S, ge=1, le=86_400, description="density: trailing window"
         ),
-    ) -> JSONResponse:
+    ) -> Response:
         route = _resolve(feed)
+        if snapshot is not None:
+            if feed not in snapshot.feeds:
+                raise HTTPException(
+                    status_code=404, detail=f"feed {feed!r} is not in the recorded demo snapshot"
+                )
+            return _recorded(snapshot.feeds[feed])
         params = _params(
             route,
             lat=lat,
