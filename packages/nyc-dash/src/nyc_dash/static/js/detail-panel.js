@@ -1073,6 +1073,6 @@ const DETAIL_BUILDERS = {
 
 function handleMapClick(info) {
   if (!info || !info.object || !info.layer) return;
-  const builder = DETAIL_BUILDERS[info.layer.id];
+  const builder = DETAIL_BUILDERS[layerKey(info.layer)];
   if (builder) builder(info.object);
 }

@@ -305,10 +305,20 @@ const resolveAccessor = (accessor, d) => (typeof accessor === "function" ? acces
  * -- miss that and the ink silently freezes at whatever it was on first paint.
  */
 function markerLayer(config) {
-  const { iconKey, ...scatter } = config;
+  const { iconKey, dotBelowDiscZoom, ...scatter } = config;
+  // Dense layers (Citi Bike: ~2,500 docks) are small plain dots at city zoom, sized by
+  // their own legibility rules; a 15px glyph per record would bury the map.
+  if (dotBelowDiscZoom && currentZoom < DISC_MIN_ZOOM) {
+    return new deck.ScatterplotLayer({
+      ...scatter,
+      id: `${scatter.id}-dot`,
+      markerKey: scatter.id,
+      updateTriggers: scatter.updateTriggers || {},
+    });
+  }
   if (!iconAtlas) {
     ensureIconAtlas();
-    return new deck.ScatterplotLayer(scatter);
+    return new deck.ScatterplotLayer({ ...scatter, markerKey: scatter.id });
   }
   const {
     getFillColor,
@@ -323,11 +333,21 @@ function markerLayer(config) {
     updateTriggers,
     ...shared
   } = scatter;
+  // Never hand deck.gl `updateTriggers: undefined`: an explicit undefined overrides the
+  // default {} and layer matching throws ("'all' in undefined"), aborting the whole frame.
   const renamed = (obj) => {
-    if (!obj || !("getFillColor" in obj)) return obj;
+    if (!obj) return {};
+    if (!("getFillColor" in obj)) return obj;
     const { getFillColor: trigger, ...rest } = obj;
     return { ...rest, getColor: trigger };
   };
+  // deck.gl keys layer state by id. One id must always be one layer class: reusing an id
+  // for a different class (IconLayer below DISC_MIN_ZOOM, ScatterplotLayer above it)
+  // hands one layer's GPU state to the other, which throws mid-draw and blanks EVERY
+  // layer until something forces a rebuild (the old "markers vanish after wheel zoom"
+  // bug). So the glyph-only form gets its own id, and `markerKey` carries the logical
+  // id that tooltips and the detail panel look up (see layerKey).
+  shared.markerKey = shared.id;
   const size = iconSizeForZoom(currentZoom);
   // Below this, skip the disc and draw the bare glyph in the record's own colour.
   // A filled disc is a far heavier object than the dot it replaced, and at city-wide
@@ -338,6 +358,7 @@ function markerLayer(config) {
   if (currentZoom < DISC_MIN_ZOOM) {
     return new deck.IconLayer({
       ...shared,
+      id: `${shared.id}-icon`,
       iconAtlas: iconAtlas.url,
       iconMapping: iconAtlas.mapping,
       getIcon: () => iconKey,
@@ -356,8 +377,8 @@ function markerLayer(config) {
     stroked: true,
     getLineColor: MARKER_DISC_EDGE,
     lineWidthMinPixels: 1,
-    transitions,
-    updateTriggers,
+    ...(transitions ? { transitions } : {}),
+    updateTriggers: updateTriggers || {},
   });
   const glyph = new deck.IconLayer({
     ...shared,
@@ -479,6 +500,7 @@ function bikeLayer(envelope, zoom) {
   return markerLayer({
     id: "citibike",
     iconKey: "citibike",
+    dotBelowDiscZoom: true,
     data,
     pickable: true,
     autoHighlight: true,
@@ -951,8 +973,14 @@ function renderLayers() {
   });
 }
 
-function tooltip({ object, layer }) {
+/** The logical layer id ("subway", "cameras", ...) whichever deck.gl layer drew it. */
+function layerKey(layer) {
+  return (layer && layer.props && layer.props.markerKey) || (layer && layer.id);
+}
+
+function tooltip({ object, layer: drawn }) {
   if (!object) return null;
+  const layer = { id: layerKey(drawn) };
   if (layer.id === "subway") {
     return {
       html: `<b>${escapeHtml(object.route_id)}</b> to ${escapeHtml(
