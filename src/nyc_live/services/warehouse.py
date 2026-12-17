@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 _JSON_SCALARS = (str, int, float, bool, datetime, date, timedelta)
 
 
-def _jsonable(value: Any) -> Any:
+def _jsonable(value: Any) -> Any:  # noqa: PLR0911 (flat type dispatch)
     """Coerce DuckDB cell values to something `model_dump(mode="json")` can serialise."""
     if isinstance(value, datetime) and value.tzinfo is not None:
         # TIMESTAMPTZ cells (DuckDB materialises them when pytz is installed): keep the
