@@ -66,6 +66,9 @@ HISTORY_TIME_COLUMN: dict[str, str] = {
 WRITABLE_HISTORY_TABLES: frozenset[str] = frozenset(HISTORY_TIME_COLUMN)
 
 
+_UPSERT_CHUNK = 500  # rows per multi-row INSERT (10 bound params each)
+
+
 @dataclass(frozen=True, slots=True)
 class CityEventItem:
     """One discrete thing currently present in a feed (an alert, outage, closure...)."""
@@ -251,13 +254,19 @@ class Store:
         ]  # fmt: skip
         if not values:
             return 0
+        # Last row wins per primary key (metric, scope_type, scope_id, ts): one statement
+        # may not touch the same key twice, and row-by-row executemany is ~6 ms a row.
+        deduped = list({v[:4]: v for v in values}.values())
+        head = (
+            "INSERT OR REPLACE INTO metric_samples (metric, scope_type, scope_id, ts, value, "
+            "n, borough, nta, source_feed, collector) VALUES "
+        )
         with self._lock:
-            self.conn.executemany(
-                "INSERT OR REPLACE INTO metric_samples (metric, scope_type, scope_id, ts, value, "
-                "n, borough, nta, source_feed, collector) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                values,
-            )
-        return len(values)
+            for i in range(0, len(deduped), _UPSERT_CHUNK):
+                chunk = deduped[i : i + _UPSERT_CHUNK]
+                placeholders = ", ".join(["(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"] * len(chunk))
+                self.conn.execute(head + placeholders, [x for row in chunk for x in row])
+        return len(deduped)
 
     def observe_city_events(
         self, source_feed: str, items: Iterable[CityEventItem], seen_at: datetime

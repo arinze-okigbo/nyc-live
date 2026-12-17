@@ -28,6 +28,13 @@ def test_upsert_metric_samples_is_idempotent_on_primary_key(store: Store) -> Non
     assert store.upsert_metric_samples([]) == 0
 
 
+def test_upsert_metric_samples_batches_and_last_duplicate_wins(store: Store) -> None:
+    many = [_sample(float(i), T0 + timedelta(hours=i)) for i in range(1200)]  # > one chunk
+    assert store.upsert_metric_samples([*many, _sample(-1.0)]) == 1200  # T0 key twice
+    assert store.execute("SELECT count(*) FROM metric_samples")[0][0] == 1200
+    assert store.execute("SELECT value FROM metric_samples WHERE ts = ?", [T0])[0][0] == -1.0
+
+
 def test_observe_city_events_appear_update_clear_reappear(store: Store) -> None:
     a, b = CityEventItem("a", title="A"), CityEventItem("b", title="B")
     assert store.observe_city_events("mta_subway_alerts", [a, b], T0) == (2, 0)
