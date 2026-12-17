@@ -104,9 +104,11 @@ async def _run(client: Client, q: Question, live: bool) -> None:
 @pytest.fixture
 async def offline_client(settings: Settings, store: Store) -> AsyncIterator[Client]:
     with respx.mock(assert_all_called=False):
-        async with httpx.AsyncClient() as http:
-            async with Client(create_server(phase2_services(settings, http, store))) as c:
-                yield c
+        async with (
+            httpx.AsyncClient() as http,
+            Client(create_server(phase2_services(settings, http, store))) as c,
+        ):
+            yield c
 
 
 @pytest.mark.parametrize("q", QUESTIONS, ids=[q.id for q in QUESTIONS])
