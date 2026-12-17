@@ -1,42 +1,35 @@
 /*
- * The sidebar: layer list (checkbox + pill + detail line) and legend. Paired with
- * status-panel.js, which owns this DOM. Reads color tokens from tokens.css.
+ * The sidebar: search (search.css), the "Right now" summary, service alerts
+ * (alerts-banner.css), and the layer list with the borough filter.
  *
- * TYPE SCALE (shared with alerts-banner.css and detail-panel.css, which style the other
- * two dense components on this page). Before this pass the sidebar alone used 11, 11.5,
- * 12 and the inherited 14px in what is one 300px-wide column of secondary text -- four
- * sizes inside a 3px range, which reads as drift rather than hierarchy. Three steps now,
- * and nothing else:
- *   11px  micro    -- section headings/overlines, status pills, timestamps, meta lines
- *   12px  secondary-- hints, the per-layer detail line, legend entries, chips
- *   13px  primary  -- the thing a row is actually about (a layer's name, a panel title)
- * 15px (#topbar h1, chrome.css) stays the only larger size on the page.
- *
- * INTERACTIVE STATES: every control across these three files now has, at minimum, rest +
- * :hover + :focus-visible, and the ring is always `outline: 2px solid var(--text)` (the
- * one .borough-chip established; offset 1px on a chip whose own shape is the target,
- * 2px where the ring would otherwise crowd adjacent text). Controls that also read as
- * buttons -- the borough chips, the route chips, the panel's close button -- add
- * :active. This was previously applied unevenly: the borough and route chips had a ring,
- * while both <details> summaries, the layer checkboxes and the detail panel's close
- * button had none and fell back to the browser's default blue ring, which is the one
- * off-palette color that ever appeared on this page. detail-panel.js focuses that close
- * button on every single open, so it was on screen constantly.
+ * Hierarchy is carried by size and weight on one type scale, never by boxes around
+ * everything: sections are separated by space and one hairline, layer rows are plain
+ * rows, and the only filled surfaces are the four summary tiles.
  */
-
 #panel {
-  flex: 0 0 300px;
+  flex: 0 0 var(--panel-w);
+  width: var(--panel-w);
   overflow-y: auto;
-  padding: 12px 14px 24px;
-  background: var(--panel);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  padding: var(--space-xl) var(--space-xl) var(--space-2xl);
+  background: var(--bg);
   border-left: 1px solid var(--line);
 }
 
-/* Section headings and the two <details> summaries that act as headings (Service
-   Alerts, Legend) share one overline treatment -- they are the same rank in the
-   document, so they must not drift apart in size, case or tracking. */
-#panel h2,
-#legend-details summary {
+.panel-section {
+  padding: var(--space-xl) 0;
+  border-top: 1px solid var(--line);
+}
+.panel-section:first-of-type { border-top: none; }
+.search-box + .bus-route-filter + .panel-section,
+.search-box + .panel-section { margin-top: var(--space-sm); }
+
+/* Section overline: every section heading in the column shares this one treatment
+   (the Service Alerts <summary> uses the same values, see alerts-banner.css). */
+#panel h2 {
+  margin: 0 0 var(--space-lg);
   font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
@@ -44,257 +37,262 @@
   color: var(--muted);
 }
 
-#panel h2 { margin: 16px 0 8px; }
+/* --- Right now -------------------------------------------------------------- */
+.now-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-sm);
+}
+.now-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  min-width: 0;
+  padding: var(--space-lg);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  font-variant-numeric: tabular-nums;
+}
+.now-label {
+  font-size: var(--font-size-2xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.now-value {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  min-width: 0;
+  font-size: var(--font-size-display);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.now-value-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.now-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+  color: var(--muted);
+}
+.now-age {
+  font-size: var(--font-size-2xs);
+  color: color-mix(in srgb, var(--muted) 75%, transparent);
+}
+.now-tile[data-status="stale"] .now-age { color: var(--stale); }
+.now-tile[data-status="error"] .now-age { color: var(--error); }
+.now-tile[data-status="error"] .now-value { color: var(--muted); }
+.now-tile[data-status="error"] .now-meta { color: color-mix(in srgb, var(--error) 60%, var(--text)); white-space: normal; }
+.now-tile[data-status="loading"] .now-value { color: var(--line); }
 
-#panel h2:first-child { margin-top: 0; }
+.now-aqi { display: inline-flex; align-items: center; gap: var(--space-2xs); }
+.now-aqi-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
 
-.hint { color: var(--muted); font-size: 12px; margin: 6px 0 10px; }
-
-#layers, .legend { list-style: none; margin: 0; padding: 0; }
+/* --- Layer list ------------------------------------------------------------- */
+#layers { list-style: none; margin: 0; padding: 0; }
 
 #layers li {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 8px 10px;
-  margin-bottom: 8px;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  padding: var(--space-sm) var(--space-sm);
+  margin: 0 calc(-1 * var(--space-sm));
+  border-radius: var(--radius-sm);
+  transition: background-color var(--duration-fast) ease;
 }
+#layers li:hover { background: color-mix(in srgb, var(--muted) 7%, transparent); }
+#layers li:focus-within { background: color-mix(in srgb, var(--muted) 9%, transparent); }
 
-#layers li:hover {
-  border-color: var(--muted);
-  background: color-mix(in srgb, var(--muted) 6%, transparent);
+.layer-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  line-height: var(--leading-tight);
 }
-
-/* Tabbing to a row's checkbox previously gave no row-level feedback at all, so a
-   keyboard user could not tell which of seven near-identical rows they were on --
-   only the checkbox itself changed, and only via the browser's default ring. */
-#layers li:focus-within {
-  border-color: var(--muted);
-  background: color-mix(in srgb, var(--muted) 8%, transparent);
-}
-
-.layer-head { display: flex; align-items: center; gap: 8px; line-height: 1.3; }
-
-/* The layer's own name is the primary text of the row, but at the inherited 14px it was
-   the second-largest text on the entire page (behind only the 15px <h1>) -- a routine
-   label outranking the section headings above it. 13px + a weight bump keeps it clearly
-   dominant within its row without competing with the page title. */
 .layer-head label {
   flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
   cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--font-size-base);
+  color: var(--muted);
+  transition: color var(--duration-fast) ease;
 }
+.layer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#layers li.is-on .layer-head label { color: var(--text); }
 
+/* The checkbox, drawn as a switch: the state is the track colour and the knob side. */
 #layers input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
   flex: 0 0 auto;
+  position: relative;
+  width: 28px;
+  height: 16px;
+  margin: 0;
+  border-radius: var(--radius-pill);
+  background: var(--line);
   cursor: pointer;
-  accent-color: var(--text);
+  transition: background-color var(--duration-fast) ease;
 }
-
+#layers input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform var(--duration-fast) var(--ease-out), background-color var(--duration-fast) ease;
+}
+#layers input[type="checkbox"]:checked { background: color-mix(in srgb, var(--text) 85%, transparent); }
+#layers input[type="checkbox"]:checked::after { transform: translateX(12px); background: var(--bg); }
 #layers input[type="checkbox"]:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 2px;
-  border-radius: 3px;
 }
 
-/* Per-feed pictogram (see js/icons.js), recolored to match that layer's map marker
-   color -- see the LAYER_ICON comment in status-panel.js for why each was picked.
-   Compound selector (.icon + the per-layer class) outranks tokens.css's base
-   `.icon { color: var(--muted) }` on specificity alone, so this holds regardless of
-   stylesheet load order. */
-.icon.layer-marker { vertical-align: -3px; }
+/* Per-layer pictogram colour, mirroring that layer's map colour (see LAYER_ICON in
+   status-panel.js). An intentional exception to "tokens only": these mirror
+   map-layers.js's colourblind-validated palette, not the chrome's token set. */
+.icon.layer-marker { width: 16px; height: 16px; vertical-align: -3px; opacity: 0.55; }
+#layers li.is-on .icon.layer-marker { opacity: 1; }
 .icon.layer-marker-subway_arrivals { color: #f4d35e; }
 .icon.layer-marker-density { color: #f2994a; }
 .icon.layer-marker-nyc_311 { color: #d03b3b; }
-.icon.layer-marker-citibike { color: #104281; }
-.icon.layer-marker-dot_cameras { color: #898781; }
+.icon.layer-marker-citibike { color: #72a8e2; }
+.icon.layer-marker-dot_cameras { color: #8d99ae; }
 .icon.layer-marker-dohmh_inspections { color: #2ecc71; }
 .icon.layer-marker-mta_bus { color: #f4d35e; }
 .icon.layer-marker-ny511_events { color: #d97f24; }
 .icon.layer-marker-mta_elevator_outages { color: #ef476f; }
 .icon.layer-marker-air_quality { color: #8d99ae; }
 
-/* `min-width` + centered text so the pill occupies the same box for "loading…",
-   "fresh", "stale" and "error". Without it the pill's left edge jumped several pixels
-   every time a feed's status changed, dragging the row's layout with it -- exactly the
-   moment the eye is meant to be reading the new status, not tracking a moving box. */
-.pill {
-  display: inline-block;
-  min-width: 52px;
-  text-align: center;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  padding: 2px 8px;
-  font-size: 11px;
+/* Freshness, right-aligned: the age text, then the status dot. */
+.layer-age {
+  flex: 0 0 auto;
+  font-size: var(--font-size-2xs);
   color: var(--muted);
-  transition: color 0.4s ease, border-color 0.4s ease;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
+#layers li[data-status="stale"] .layer-age { color: var(--stale); }
+#layers li[data-status="error"] .layer-age { color: var(--error); }
 
-.pill[data-status="fresh"] { color: var(--fresh); border-color: var(--fresh); }
-.pill[data-status="stale"] { color: var(--stale); border-color: var(--stale); }
-.pill[data-status="error"] { color: var(--error); border-color: var(--error); }
-
-/* An "error" pill is the one status worth interrupting a scan for, so it also gets a
-   faint fill -- outline-only, it carried exactly as much visual weight as the "fresh"
-   pill sitting directly above it and differed by hue alone. */
-.pill[data-status="error"] {
-  background: color-mix(in srgb, var(--error) 14%, transparent);
-  font-weight: 600;
+/* The status pill, drawn as a dot. Its word (fresh / stale / error) stays in the DOM
+   for assistive tech and tests; the age beside it is the visible label. */
+.pill {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line);
+  overflow: hidden;
+  color: transparent;
+  font-size: 0;
+  transition: background-color 0.4s ease;
 }
+.pill[data-status="fresh"] { background: var(--fresh); }
+.pill[data-status="stale"] { background: var(--stale); }
+.pill[data-status="error"] { background: var(--error); }
 
-/* Brief "just updated" pulse when a pill's status category actually flips (see
-   flashPill() in status-panel.js) -- not on every poll tick that merely refreshes
-   the same status with new numbers. */
 @keyframes pill-flash {
-  0% { box-shadow: 0 0 0 0 rgba(230, 235, 242, 0.4); }
-  100% { box-shadow: 0 0 0 6px rgba(230, 235, 242, 0); }
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--text) 50%, transparent); }
+  100% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--text) 0%, transparent); }
 }
 .pill.flash { animation: pill-flash 0.6s ease-out; }
+
+/* Second line: count (or the error), indented under the label text. */
+.layer-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-sm);
+  padding-left: 60px; /* switch 28 + gap 8 + icon 16 + gap 8 */
+  margin-top: var(--space-2xs);
+}
+.detail {
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-snug);
+  word-break: break-word;
+}
+#layers li:not(.is-on) .detail { color: color-mix(in srgb, var(--muted) 70%, transparent); }
+.detail[data-status="error"] {
+  color: color-mix(in srgb, var(--error) 60%, var(--text)) !important;
+  cursor: help;
+}
+.layer-hint {
+  font-size: var(--font-size-sm);
+  color: var(--stale);
+}
+.layer-hint[hidden] { display: none; }
+
+/* --- Borough filter --------------------------------------------------------- */
+.borough-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-top: var(--space-lg);
+}
+.borough-row-label { font-size: var(--font-size-sm); color: var(--muted); }
+.borough-filter {
+  display: flex;
+  padding: var(--space-3xs);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+}
+.borough-chip {
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--font-size-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-sm);
+  padding: var(--space-2xs) var(--space-sm);
+  cursor: pointer;
+  transition: color var(--duration-fast) ease, background var(--duration-fast) ease;
+}
+.borough-chip:hover { color: var(--text); }
+.borough-chip:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.borough-chip.is-active { color: var(--bg); background: var(--text); }
+
+.panel-foot {
+  margin: var(--space-sm) 0 0;
+  font-size: var(--font-size-2xs);
+  color: color-mix(in srgb, var(--muted) 75%, transparent);
+}
 
 @media (prefers-reduced-motion: reduce) {
   .pill { transition: none; }
   .pill.flash { animation: none; }
-}
-
-/* Borough filter chips (js/map-layers.js's initBoroughFilter). A segmented row rather
-   than a <select> so all six options (five boroughs + All) are visible and reachable
-   in one tap/click, matching the compact chip language the Service Alerts route chips
-   (alerts-banner.css's .route-chip) already established on this same sidebar. */
-.borough-filter {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0 0 16px;
-}
-
-.borough-chip {
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-  padding: 4px 10px;
-  cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
-}
-
-.borough-chip:hover { color: var(--text); border-color: var(--muted); }
-.borough-chip:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
-.borough-chip:active { transform: translateY(1px); }
-
-/* The currently selected borough (state.js's selectedBorough) -- same "filled pill"
-   treatment used nowhere else on this page yet, so it reads unambiguously as "this one
-   is active" rather than just "this one is hovered". */
-.borough-chip.is-active {
-  color: var(--bg);
-  background: var(--text);
-  border-color: var(--text);
-}
-
-@media (prefers-reduced-motion: reduce) {
   .borough-chip { transition: none; }
-  .borough-chip:active { transform: none; }
+  #layers input[type="checkbox"],
+  #layers input[type="checkbox"]::after { transition: none; }
 }
 
 @media (max-width: 480px) {
-  .borough-chip { padding: 6px 12px; font-size: 12.5px; }
-}
-
-.detail { color: var(--muted); font-size: 12px; line-height: 1.4; margin-top: 5px; word-break: break-word; }
-
-/* A feed's error message is the highest-value line this panel ever prints, and it used
-   to be styled as the quietest: muted-adjacent pink at the smallest size in the column.
-   It now sits in a tinted, error-bordered strip -- the same "this is a state, not
-   prose" treatment .detail-empty-state (detail-panel.css) and .alerts-empty
-   (alerts-banner.css) use, so a failure looks the same wherever it surfaces.
-   Colors are mixed from --error/--text rather than the hand-picked #ffb3c4 that was
-   here before, so they still track tokens.css if the palette is ever retuned. */
-.detail[data-status="error"] {
-  color: color-mix(in srgb, var(--error) 55%, var(--text));
-  background: color-mix(in srgb, var(--error) 12%, transparent);
-  border-left: 2px solid var(--error);
-  border-radius: 0 4px 4px 0;
-  padding: 5px 7px;
-  margin-top: 7px;
-  cursor: help;
-}
-
-/* Both <details> headings on this sidebar (Legend here, Service Alerts in
-   alerts-banner.css) suppress the native disclosure marker, which left them with no
-   affordance at all -- nothing but a hover color said they could be collapsed. One
-   shared caret, rotated by [open], restores that without touching status-panel.js. */
-#legend-details { margin: 16px 0 8px; }
-#legend-details summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  margin-bottom: 8px;
-  list-style: none;
-}
-#legend-details summary::-webkit-details-marker { display: none; }
-#legend-details summary:hover { color: var(--text); }
-#legend-details summary:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-
-#legend-details summary::after {
-  content: "\25BE";
-  margin-left: auto;
-  font-size: 10px;
-  transition: transform 0.15s ease;
-}
-#legend-details[open] summary::after { transform: rotate(180deg); }
-
-@media (prefers-reduced-motion: reduce) {
-  #legend-details summary::after { transition: none; }
-}
-
-#legend-details .legend { margin-top: 4px; }
-
-.legend li { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; margin-bottom: 5px; line-height: 1.35; }
-
-/* Circular to match the map's dot markers; heat/ramp swatches are continuous scales,
-   so they stay bars -- shape itself signals discrete color vs. a magnitude gradient. */
-.swatch { width: 12px; height: 12px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
-.swatch.heat, .swatch.ramp { width: 28px; height: 10px; border-radius: 3px; }
-.swatch.heat { background: linear-gradient(90deg, #2b6cb0, #f6e05e, #e53e3e); }
-
-/* Feedback states for the copy-link map control (js/map-layers.js's
-   createCopyLinkControl): its glyph swaps to a checkmark on a successful clipboard
-   write, or a warning glyph if navigator.clipboard is unavailable or the write was
-   rejected, reusing the same --fresh/--error status tokens the layer pills above use
-   for the same fresh/error meaning rather than introducing a new color. Two classes
-   already outrank maplibre-gl.css's own `.maplibregl-ctrl-group button` rule on
-   specificity alone, so this holds regardless of stylesheet load order. */
-.copy-link-btn.is-copied { color: var(--fresh); }
-.copy-link-btn.is-error { color: var(--error); }
-
-/* Phone width: the panel is a scrollable bottom sheet (see chrome.css), so trim its
-   own padding to leave more of that limited height for content, and grow the layer
-   row's touch targets. The checkbox's own box stays modest in size for legibility,
-   but the `<label for>` it's paired with already toggles it on click/tap -- padding
-   added to that label (rather than forcing the checkbox itself to ~44px, which would
-   look oversized next to 12-13px text) is what actually grows the tappable area,
-   since a click anywhere in the label's padding box still fires the association. */
-@media (max-width: 480px) {
-  #panel { padding: 8px 12px 20px; }
-  #panel h2 { margin: 12px 0 6px; }
-
-  #layers li { padding: 6px 10px; margin-bottom: 6px; }
-
-  .layer-head { min-height: 44px; gap: 10px; }
-  .layer-head label { padding: 12px 0; }
-
-  #layers input[type="checkbox"] {
-    width: 18px;
-    height: 18px;
-  }
-
-  .pill { padding: 3px 10px; font-size: 12px; min-width: 58px; }
-
-  /* Same 44px baseline as .layer-head above and the map controls in chrome.css: the
-     Legend summary is a real collapse/expand control and was the one such control on
-     this sidebar still sized to its text. */
-  #legend-details summary { min-height: 44px; margin-bottom: 4px; }
+  #panel { padding: var(--space-sm) var(--space-lg) var(--space-2xl); }
+  .layer-head { min-height: 44px; gap: var(--space-sm); }
+  .layer-head label { padding: var(--space-lg) 0; }
+  .borough-chip { padding: var(--space-sm) var(--space-sm); font-size: var(--font-size-sm); }
 }

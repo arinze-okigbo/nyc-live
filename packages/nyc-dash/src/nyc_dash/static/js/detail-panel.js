@@ -1073,6 +1073,12 @@ const DETAIL_BUILDERS = {
 
 function handleMapClick(info) {
   if (!info || !info.object || !info.layer) return;
+  // A city-zoom cluster or hexagon is a summary, not a record: clicking it zooms in to
+  // where its records are drawn individually (map-layers.js's zoomIntoAggregate).
+  if (info.layer.props && info.layer.props.aggregateOf) {
+    zoomIntoAggregate(info);
+    return;
+  }
   const builder = DETAIL_BUILDERS[layerKey(info.layer)];
   if (builder) builder(info.object);
 }

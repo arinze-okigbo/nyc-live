@@ -322,6 +322,8 @@ function enableBusLayer() {
   entry.visible = true;
   const checkbox = el("toggle-mta_bus");
   if (checkbox) checkbox.checked = true;
+  const row = el("layer-mta_bus");
+  if (row) row.classList.add("is-on");
 }
 
 // The write sites for the shared `highlightedBusRoute` (state.js): this one, mirroring

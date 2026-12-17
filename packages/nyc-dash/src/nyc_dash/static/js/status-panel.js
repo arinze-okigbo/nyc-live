@@ -1,34 +1,26 @@
 /*
- * The sidebar: the per-feed layer list (checkbox + status pill + detail line) and the
- * header's health/weather badges. Everything here reads envelope.status and nothing
- * else -- see the degradation rules in app.js.
+ * The sidebar: the "Right now" summary, the per-feed layer list (switch + status dot +
+ * age + count), and the header's live-status chip. Everything here reads
+ * envelope.status and nothing else -- see the degradation rules in data-sync.js.
  *
  * Depends on: utils.js (el, hhmmss, escapeHtml), state.js (state), map-layers.js (FEEDS,
- * renderLayers).
+ * renderLayers, located, subwayTrains, aqiColor, aqiBand, hiddenAtCurrentZoom),
+ * alerts-banner.js (lastAlertsEnvelope, totalActiveCount).
  */
 
-// Pictogram + accent color for each layer, matching that layer's actual map marker
-// color (see map-layers.js's ROUTE_COLORS/STATUS_CRITICAL/SEQUENTIAL_BLUE_*/GRADE_*)
-// so the list reads as "this is a train/bike/camera/etc." at a glance, not just a
-// color chip. Deliberately a local lookup keyed by feed.key rather than a new field
-// on FEEDS -- map-layers.js is owned by another agent right now.
-//
-// density and citibike are continuous ramps on the map (heatmap warm ramp, blue
-// fill-level ramp) and dohmh_inspections is a categorical A/B/C grade -- there's no
-// single "the" color for any of those, so each picks one representative stop from
-// that same ramp/palette rather than inventing a new hue.
+// Pictogram + accent colour for each layer row, matching that layer's map colour (see
+// map-layers.js). Continuous ramps and categorical layers pick one representative stop
+// from their own palette rather than inventing a new hue.
 const LAYER_ICON = {
   subway_arrivals: { icon: "subway", color: "#f4d35e" }, // ROUTE_COLORS fallback
   density: { icon: "density", color: "#f2994a" }, // mid-stop of the heatmap's warm ramp
   nyc_311: { icon: "nyc_311", color: "#d03b3b" }, // STATUS_CRITICAL
-  citibike: { icon: "citibike", color: "#104281" }, // SEQUENTIAL_BLUE_DARK, near-full
-  dot_cameras: { icon: "dot_cameras", color: "#898781" }, // MUTED_INK
+  citibike: { icon: "citibike", color: "#72a8e2" }, // mid-stop of the bike ramp
+  dot_cameras: { icon: "dot_cameras", color: "#8d99ae" },
   dohmh_inspections: { icon: "dohmh_inspections", color: "#2ecc71" }, // GRADE_A
-  mta_bus: { icon: "bus", color: "#f4d35e" }, // ROUTE_COLORS fallback, same as subway_arrivals
-  ny511_events: { icon: "incident", color: "#d97f24" }, // GRADE_B amber, the "minor" step
+  mta_bus: { icon: "bus", color: "#f4d35e" }, // ROUTE_COLORS fallback, same as subway
+  ny511_events: { icon: "incident", color: "#d97f24" }, // GRADE_B amber
   mta_elevator_outages: { icon: "elevator", color: "#ef476f" }, // GRADE_C
-  // --muted slate: a modelled atmospheric value, deliberately not borrowing a status
-  // hue, since the marker colour already carries the AQI band on the map.
   air_quality: { icon: "air_quality", color: "#8d99ae" },
 };
 
@@ -38,23 +30,37 @@ function layerIconHtml(key) {
   return icon(spec.icon, `layer-marker layer-marker-${key}`);
 }
 
+// How often the relative ages ("12s", "4m") re-render between data arrivals. Ages are
+// computed from each envelope's own fetched_at, never from when the page received it.
+const AGE_TICK_MS = 5000;
+
 function buildPanel() {
   const list = el("layers");
   for (const feed of FEEDS) {
     const li = document.createElement("li");
     li.id = `layer-${feed.key}`;
+    li.className = "layer-row";
+    li.dataset.status = "loading";
     li.innerHTML = `
       <div class="layer-head">
-        ${layerIconHtml(feed.key)}
-        <input type="checkbox" id="toggle-${feed.key}" ${feed.defaultVisible ? "checked" : ""} />
-        <label for="toggle-${feed.key}">${feed.label}</label>
+        <input type="checkbox" role="switch" id="toggle-${feed.key}" ${feed.defaultVisible ? "checked" : ""} />
+        <label for="toggle-${feed.key}">${layerIconHtml(feed.key)}<span class="layer-name">${escapeHtml(
+          feed.label
+        )}</span></label>
+        <span class="layer-age" id="age-${feed.key}"></span>
         <span class="pill" id="pill-${feed.key}" data-status="loading">loading…</span>
       </div>
-      <div class="detail" id="detail-${feed.key}"></div>`;
+      <div class="layer-sub">
+        <span class="detail" id="detail-${feed.key}"></span>
+        <span class="layer-hint" id="hint-${feed.key}" hidden>zoom in to see</span>
+      </div>`;
     list.appendChild(li);
+    li.classList.toggle("is-on", feed.defaultVisible);
     state.set(feed.key, { envelope: null, visible: feed.defaultVisible });
     el(`toggle-${feed.key}`).addEventListener("change", (ev) => {
       state.get(feed.key).visible = ev.target.checked;
+      li.classList.toggle("is-on", ev.target.checked);
+      refreshZoomHints();
       renderLayers();
     });
     // Flash animation is CSS-driven (see .pill.flash in layers-panel.css); this just
@@ -63,27 +69,55 @@ function buildPanel() {
       if (ev.animationName === "pill-flash") ev.target.classList.remove("flash");
     });
   }
-  collapseLegend();
+  setInterval(refreshAges, AGE_TICK_MS);
 }
 
-// The legend is useful once, then mostly consumes vertical space -- fold it into a
-// native <details>/<summary> so it collapses without any extra JS state to track.
-// This only rearranges the existing #panel DOM that index.html already rendered
-// (moves the live heading/list nodes); it does not touch index.html or recreate
-// their content, since that file is out of scope here.
-function collapseLegend() {
-  const heading = Array.from(document.querySelectorAll("#panel h2")).find(
-    (h) => h.textContent.trim() === "Legend"
-  );
-  const legend = document.querySelector("#panel .legend");
-  if (!heading || !legend || heading.nextElementSibling !== legend) return;
-  const details = document.createElement("details");
-  details.id = "legend-details";
-  details.open = true;
-  const summary = document.createElement("summary");
-  summary.textContent = heading.textContent;
-  details.append(summary, legend);
-  heading.replaceWith(details);
+// "zoom in to see" on a switched-on layer that its city-tier form holds back (cameras,
+// restaurant grades), so a layer is never silently blank. Called on toggle and whenever
+// renderLayersNow crosses a zoom-tier boundary.
+function refreshZoomHints() {
+  for (const feed of FEEDS) {
+    const hint = el(`hint-${feed.key}`);
+    if (!hint) continue;
+    const entry = state.get(feed.key);
+    const usable = entry && entry.envelope && entry.envelope.status !== "error";
+    hint.hidden = !(entry && entry.visible && usable && hiddenAtCurrentZoom(feed));
+  }
+}
+
+/** Compact relative age of an ISO timestamp: "now", "12s", "4m", "2h", "3d". */
+function ageLabel(iso) {
+  if (!iso) return "";
+  const ms = Date.now() - Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 10) return "now";
+  if (s < 60) return `${s}s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${h}h`;
+  return `${Math.round(h / 24)}d`;
+}
+
+/** The age text for one envelope, by status: fresh "12s ago", stale "stale · 4m",
+ * error "error". The exact time is in the element's title. */
+function freshnessLabel(envelope) {
+  if (!envelope) return "";
+  if (envelope.status === "error") return "error";
+  const age = ageLabel(envelope.fetched_at);
+  if (envelope.status === "stale") return age ? `stale · ${age}` : "stale";
+  return age === "now" ? "just now" : age ? `${age} ago` : "";
+}
+
+function refreshAges() {
+  for (const feed of FEEDS) {
+    const entry = state.get(feed.key);
+    const node = el(`age-${feed.key}`);
+    if (!node || !entry || !entry.envelope) continue;
+    node.textContent = freshnessLabel(entry.envelope);
+  }
+  renderNowSummary();
 }
 
 // Pulses a pill briefly when its status category actually flips (fresh<->stale<->error),
@@ -97,10 +131,9 @@ function flashPill(pill) {
 
 // Plain-language summary for the ErrorKinds whose raw message tends to carry upstream
 // jargon (dataset ids, SQL-shaped filters, raw HTTP bodies) -- the raw message moves to
-// the element's title instead (still "surfaced in the UI", just not the primary text).
-// NOT_CONFIGURED and INTERNAL are deliberately absent: their messages in this codebase
-// are already written as plain English (e.g. density's "run `just vision run`" hint),
-// so summarizing them would throw away real information for no readability gain.
+// the element's title instead (still surfaced in the UI, just not the primary text).
+// NOT_CONFIGURED and INTERNAL are deliberately absent: their messages are already plain
+// English (e.g. density's "run `just vision run`" hint).
 const ERROR_KIND_SUMMARY = {
   upstream_http: "upstream rejected the request",
   upstream_timeout: "upstream is slow to respond",
@@ -110,12 +143,9 @@ const ERROR_KIND_SUMMARY = {
 };
 
 // When the API capped this feed at the page size we asked for, `records.length` is the
-// page, not the city -- the same trap alerts-banner.js's totalActiveCount() exists to
-// avoid. The envelope says so itself (`truncated`, plus `total_before_filter`, the
-// snapshot size before any limit; see Envelope in contracts.py), so the layer's count
-// gets an explicit "N of M loaded" rather than letting the page pass for the total.
-// FEEDS[].count labels (map-layers.js) stay as they are: they describe what is drawn.
-// No `truncated` flag, or no numeric total to report, means no claim is added.
+// page, not the city. The envelope says so itself (`truncated`, plus
+// `total_before_filter`; see Envelope in contracts.py), so the count gets an explicit
+// "N of M loaded" rather than letting the page pass for the total.
 function truncationNote(envelope) {
   if (!envelope.truncated || typeof envelope.total_before_filter !== "number") return "";
   const loaded = envelope.records.length;
@@ -129,12 +159,20 @@ function setPill(key, envelope) {
   const detail = el(`detail-${key}`);
   if (!pill) return;
   const feed = FEEDS.find((f) => f.key === key);
+  const row = el(`layer-${key}`);
+  const age = el(`age-${key}`);
   const previousStatus = pill.dataset.status;
   pill.dataset.status = envelope.status;
   detail.dataset.status = envelope.status;
+  if (row) row.dataset.status = envelope.status;
+  if (age) {
+    age.textContent = freshnessLabel(envelope);
+    age.title = envelope.fetched_at ? `fetched ${hhmmss(envelope.fetched_at)}` : "";
+  }
   if (previousStatus && previousStatus !== "loading" && previousStatus !== envelope.status) {
     flashPill(pill);
   }
+  refreshZoomHints();
   if (envelope.status === "error") {
     pill.textContent = "error";
     const err = envelope.error;
@@ -155,35 +193,189 @@ function setPill(key, envelope) {
     detail.title = summary && err ? err.message : "";
     return;
   }
-  detail.title = "";
+  detail.title = `fetched ${hhmmss(envelope.fetched_at)}`;
   pill.textContent = "fresh";
-  detail.textContent = `${counted} · ${hhmmss(envelope.fetched_at)}`;
+  detail.textContent = counted;
 }
 
+// The header's one status chip: stream mode (connection-badge, data-sync.js) plus how
+// many registered feeds are healthy right now. The per-feed breakdown is its title.
 function applyHealth(payload) {
   const counts = { fresh: 0, stale: 0, error: 0, never_fetched: 0 };
-  for (const feed of payload.feeds || []) {
+  const feeds = payload.feeds || [];
+  for (const feed of feeds) {
     counts[feed.status] = (counts[feed.status] || 0) + 1;
   }
   const badge = el("health-badge");
   const bad = counts.error;
-  badge.dataset.status = bad ? (counts.fresh ? "stale" : "error") : "fresh";
-  badge.textContent = `feeds: ${counts.fresh} fresh · ${counts.stale} stale · ${bad} error`;
-  badge.title = (payload.feeds || [])
+  badge.dataset.status = bad || counts.stale ? (counts.fresh ? "stale" : "error") : "fresh";
+  // Only feeds something has asked for: a registered feed nothing on this page reads
+  // stays never_fetched, and counting it would make "11/22" look like half the city is down.
+  const parts = [`${counts.fresh} feeds fresh`];
+  if (counts.stale) parts.push(`${counts.stale} stale`);
+  if (bad) parts.push(`${bad} down`);
+  badge.textContent = parts.join(" · ");
+  badge.title = feeds
     .map((f) => `${f.feed}: ${f.status}${f.last_error ? ` (${f.last_error.message})` : ""}`)
     .join("\n");
+}
+
+// -- "Right now" summary --------------------------------------------------------
+//
+// Four tiles, each driven by one or two envelopes already in memory (no extra fetch).
+// A tile shows its feed's state exactly like a layer row does: fresh (age), stale (age,
+// in the stale colour), or error (the message, no number). "–" is the loading state.
+
+let lastWeatherEnvelope = null;
+
+function setNowTile(id, { status, value, meta, age, title }) {
+  const tile = el(`now-${id}`) || (id === "weather" ? el("weather-badge") : null);
+  if (!tile) return;
+  tile.dataset.status = status;
+  const valueNode = el(`now-${id}-value`);
+  const metaNode = el(`now-${id}-meta`);
+  if (valueNode) valueNode.innerHTML = value;
+  if (metaNode) metaNode.innerHTML = meta;
+  let ageNode = tile.querySelector(".now-age");
+  if (!ageNode) {
+    ageNode = document.createElement("span");
+    ageNode.className = "now-age";
+    tile.appendChild(ageNode);
+  }
+  ageNode.textContent = age || "";
+  if (title !== undefined) tile.title = title;
+}
+
+function errorText(envelope) {
+  const err = envelope && envelope.error;
+  if (!err) return "feed unavailable";
+  return ERROR_KIND_SUMMARY[err.kind] || err.message;
+}
+
+function nowTileFor(id, envelope, render) {
+  if (!envelope) return;
+  if (envelope.status === "error") {
+    setNowTile(id, {
+      status: "error",
+      value: "–",
+      meta: escapeHtml(errorText(envelope)),
+      age: "unavailable",
+      title: envelope.error ? envelope.error.message : "",
+    });
+    return;
+  }
+  const { value, meta } = render(envelope);
+  setNowTile(id, {
+    status: envelope.status,
+    value,
+    meta,
+    age: freshnessLabel(envelope),
+    title: envelope.fetched_at ? `fetched ${hhmmss(envelope.fetched_at)}` : "",
+  });
+}
+
+function renderNowSummary() {
+  const subway = state.get("subway_arrivals");
+  nowTileFor("trains", subway && subway.envelope, (env) => {
+    const trains = subwayTrains(env.records);
+    const lines = new Set(trains.map((t) => t.route_id)).size;
+    const partial = truncationNote(env) ? " · partial" : "";
+    return { value: trains.length.toLocaleString(), meta: `on ${lines} lines${partial}` };
+  });
+
+  if (typeof lastAlertsEnvelope !== "undefined" && lastAlertsEnvelope) {
+    nowTileFor("alerts", lastAlertsEnvelope, (env) => {
+      const lines = new Set(env.records.flatMap((r) => r.routes || [])).size;
+      return {
+        value: totalActiveCount(env).toLocaleString(),
+        meta: lines ? `across ${lines} lines` : "no lines affected",
+      };
+    });
+  }
+
+  const bikes = state.get("citibike");
+  nowTileFor("bikes", bikes && bikes.envelope, (env) => {
+    const total = env.records.reduce((sum, r) => sum + (r.bikes_available || 0), 0);
+    const docks = env.records.length.toLocaleString();
+    const of =
+      env.truncated && typeof env.total_before_filter === "number"
+        ? ` of ${env.total_before_filter.toLocaleString()}`
+        : "";
+    return { value: total.toLocaleString(), meta: `at ${docks}${of} docks` };
+  });
+
+  renderWeatherTile();
+}
+
+function aqiSummaryHtml() {
+  const entry = state.get("air_quality");
+  const env = entry && entry.envelope;
+  if (!env) return "";
+  if (env.status === "error") return `<span class="now-aqi" data-status="error">AQI unavailable</span>`;
+  const values = env.records.map((r) => r.us_aqi).filter((v) => v != null);
+  if (!values.length) return "";
+  // The worst reading in the city, not an average: an average of five stations would be
+  // a number no station measured.
+  const worst = Math.max(...values);
+  const [r, g, b] = aqiColor(worst);
+  const stale = env.status === "stale" ? ` · stale ${ageLabel(env.fetched_at)}` : "";
+  return `<span class="now-aqi"><span class="now-aqi-dot" style="background:rgb(${r},${g},${b})"></span>AQI ${worst} ${escapeHtml(
+    aqiBand(worst)
+  )}${stale}</span>`;
+}
+
+function renderWeatherTile() {
+  const envelope = lastWeatherEnvelope;
+  if (!envelope) return;
+  if (envelope.status === "error") {
+    setNowTile("weather", {
+      status: "error",
+      value: "–",
+      meta: `weather unavailable${aqiSummaryHtml() ? ` · ${aqiSummaryHtml()}` : ""}`,
+      age: "unavailable",
+    });
+    return;
+  }
+  // Central Park often reports a sky condition with no temperature; the tile then uses
+  // the first configured station that measured one and names it, rather than showing a
+  // dash for a number another station does have.
+  const report =
+    envelope.records.find((r) => r.observation && r.observation.temperature_c != null) ||
+    envelope.records[0];
+  if (!report) {
+    setNowTile("weather", {
+      status: envelope.status,
+      value: "–",
+      meta: `no station reported ${aqiSummaryHtml()}`,
+      age: freshnessLabel(envelope),
+    });
+    return;
+  }
+  const obs = report.observation || {};
+  const temp = obs.temperature_c == null ? "–" : `${Math.round(obs.temperature_c)}°C`;
+  const sky = obs.text ? escapeHtml(obs.text) : escapeHtml(report.station_name);
+  const station = report.station_name
+    .replace(/^New York( City)?,\s*/, "")
+    .replace(/\s+(International\s+)?Airport$/, "");
+  const age = freshnessLabel(envelope);
+  setNowTile("weather", {
+    status: envelope.status,
+    value: `${temp}<span class="now-value-sub">${sky}</span>`,
+    meta: aqiSummaryHtml() || escapeHtml(station),
+    age: age ? `${station} · ${age}` : station,
+  });
 }
 
 function applyWeather(envelope) {
   const badge = el("weather-badge");
   badge.dataset.status = envelope.status;
+  lastWeatherEnvelope = envelope;
   // Alert urgency is computed over every configured station's WeatherReport, not just
-  // the one below that drives the badge's temperature text -- see applyWeatherAlertSeverity's
-  // own comment for why (JFK can have a live rip-current statement while the badge is
-  // otherwise showing Central Park's clear skies, and that must still be visible).
+  // the one below that drives the tile's temperature text -- see
+  // applyWeatherAlertSeverity's own comment for why.
   applyWeatherAlertSeverity(envelope.records);
+  renderWeatherTile();
   if (envelope.status === "error") {
-    badge.textContent = "weather unavailable";
     badge.title = envelope.error ? envelope.error.message : "";
     renderWeatherForecast([]);
     renderWeatherAlerts([]);
@@ -191,24 +383,19 @@ function applyWeather(envelope) {
   }
   const report = envelope.records[0];
   if (!report) {
-    badge.textContent = "weather: no station reported";
     badge.title = "";
     renderWeatherForecast([]);
     renderWeatherAlerts([]);
     return;
   }
   const obs = report.observation || {};
-  const temp = obs.temperature_c == null ? "—" : `${Math.round(obs.temperature_c)}°C`;
-  const text = obs.text ? ` ${obs.text}` : "";
-  const suffix =
-    envelope.status === "stale" ? ` · last good ${hhmmss(envelope.fetched_at)}` : "";
-  badge.textContent = `${temp}${text} · ${report.station_name}${suffix}`;
   badge.title =
-    `observed ${hhmmss(obs.observed_at)}` +
+    `${report.station_name} · observed ${hhmmss(obs.observed_at)}` +
+    (envelope.status === "stale" ? ` · last good ${hhmmss(envelope.fetched_at)}` : "") +
     (envelope.error ? `\n${envelope.error.message}` : "") +
     alertTitleSuffix(envelope.records);
   renderWeatherForecast(report.forecast);
-  // Unlike the forecast (primary station only, matches the badge's own temperature),
+  // Unlike the forecast (primary station only, matches the tile's own temperature),
   // alerts are collected across every record in the envelope -- see comment above.
   renderWeatherAlerts(envelope.records);
 }
@@ -262,8 +449,10 @@ function weatherPeriodHtml(period) {
 function positionWeatherPopover() {
   if (!weatherPopoverEl) return;
   const rect = el("weather-badge").getBoundingClientRect();
-  weatherPopoverEl.style.top = `${rect.bottom + 6}px`;
-  weatherPopoverEl.style.left = `${rect.left}px`;
+  const width = weatherPopoverEl.offsetWidth || 260;
+  weatherPopoverEl.style.top = `${rect.bottom + 8}px`;
+  // The tile sits at the sidebar's right edge: clamp so the card never leaves the window.
+  weatherPopoverEl.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
 }
 
 function setWeatherPopoverOpen(open) {
@@ -311,7 +500,7 @@ function ensureWeatherPopover() {
     if (ev.key === "Enter" || ev.key === " ") toggle(ev);
   });
   document.addEventListener("click", (ev) => {
-    if (popover.hidden || ev.target === badge || popover.contains(ev.target)) return;
+    if (popover.hidden || badge.contains(ev.target) || popover.contains(ev.target)) return;
     setWeatherPopoverOpen(false);
   });
   document.addEventListener("keydown", (ev) => {

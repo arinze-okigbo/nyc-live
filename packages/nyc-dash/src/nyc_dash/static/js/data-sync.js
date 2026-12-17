@@ -21,7 +21,7 @@
 function applyEnvelope(key, envelope) {
   if (key === WEATHER_KEY) {
     applyWeather(envelope);
-    el("updated").textContent = `updated ${new Date().toLocaleTimeString()}`;
+    markUpdated();
     return;
   }
   // Static route-shape backdrop: not a FEEDS entry (no pill, no toggle -- see
@@ -41,13 +41,20 @@ function applyEnvelope(key, envelope) {
   // camera/311 request/inspection), re-render it from this fresh envelope instead of
   // leaving it frozen at whatever was true when it was opened (detail-panel.js).
   refreshOpenDetailPanel(key, envelope);
-  el("updated").textContent = `updated ${new Date().toLocaleTimeString()}`;
+  renderNowSummary();
+  markUpdated();
+}
+
+// The sidebar foot: when this page last received anything, which is distinct from each
+// feed's own fetched_at age shown on its row.
+function markUpdated() {
+  el("updated").textContent = `Page updated ${new Date().toLocaleTimeString()}`;
 }
 
 // The one source of a feed's request arguments. Both transports build from it -- the
 // `GET /api/<feed>` URL here and the `<feed_key>.<name>` stream params in streamUrl()
 // below -- so the first push can never silently swap the page the initial fetch asked
-// for (800 subway arrivals within 20 min) for the route default (1000 within 30 min).
+// for (10,000 subway arrivals within 20 min) for the route default (1000 within 30 min).
 function feedParams(key) {
   const feed = FEEDS.find((f) => f.key === key);
   if (feed && feed.query) return new URLSearchParams(feed.query);
@@ -104,7 +111,7 @@ async function fetchHealth() {
   } catch (err) {
     const badge = el("health-badge");
     badge.dataset.status = "error";
-    badge.textContent = "feeds: health unavailable";
+    badge.textContent = "health unavailable";
     badge.title = err.message;
   }
 }
@@ -123,7 +130,7 @@ let streamFailures = 0;
 function startPolling(reason) {
   el("connection-badge").title = reason;
   if (pollTimer) return;
-  setConnection("polling", `polling every ${REFRESH_S}s`);
+  setConnection("polling", `Polling · ${REFRESH_S}s`);
   pollTimer = setInterval(refreshAll, REFRESH_S * 1000);
 }
 
@@ -167,7 +174,7 @@ function connectStream() {
   source = stream;
   stream.addEventListener("ready", () => {
     stopPolling();
-    setConnection("live", "live (SSE)");
+    setConnection("live", "Live");
     el("connection-badge").title = "";
   });
   stream.addEventListener("health", (ev) => {

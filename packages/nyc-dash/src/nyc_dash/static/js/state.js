@@ -5,7 +5,9 @@
 
 const REFRESH_S = 15;
 const NYC = { longitude: -73.9855, latitude: 40.7484, zoom: 11.2, pitch: 0, bearing: 0 };
-const BASEMAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
+// OpenFreeMap "dark": a desaturated basemap matched to the dark chrome, so the live
+// data is the only saturated thing on screen. Keyless, like every OpenFreeMap style.
+const BASEMAP_STYLE = "https://tiles.openfreemap.org/styles/dark";
 
 const state = new Map(); // key -> {envelope, visible}
 let overlay = null;

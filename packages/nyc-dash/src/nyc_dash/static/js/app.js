@@ -69,6 +69,7 @@ function initMap() {
   map.addControl(createRecenterControl(), "top-left");
   map.addControl(createCopyLinkControl(), "top-left");
   map.on("moveend", scheduleHashUpdate);
+  map.on("style.load", () => quietBasemap(map));
   map.on("error", (ev) => {
     if (ev && ev.error && /style|tile/i.test(String(ev.error.message || ""))) {
       banner(`Basemap tiles unavailable (${BASEMAP_STYLE}); data layers still update.`);
@@ -89,6 +90,39 @@ function initMap() {
   map.once("idle", reveal);
   setTimeout(reveal, 4000);
   return true;
+}
+
+// Re-tints OpenFreeMap "dark" toward the chrome: land a shade lighter than the stock
+// near-black with the chrome's blue cast, water darker than land so the shoreline reads,
+// road casings as faint hairlines. Cosmetic only; a layer id missing from a future style
+// revision is skipped, never fatal.
+const BASEMAP_PAINT = [
+  ["background", "background-color", "#141920"],
+  ["water", "fill-color", "#0a0d12"],
+  ["landuse_residential", "fill-opacity", 0],
+  ["landuse_park", "fill-color", "#161d1b"],
+  ["building", "fill-color", "#1a2029"],
+  ["building", "fill-outline-color", "#1f2630"],
+  ["highway_minor", "line-color", "#1b2129"],
+  ["highway_major_casing", "line-color", "rgba(255,255,255,0.07)"],
+  ["highway_major_inner", "line-color", "#1b2129"],
+  ["highway_motorway_casing", "line-color", "rgba(255,255,255,0.09)"],
+  ["highway_motorway_inner", "line-color", "#1e252e"],
+  ["aeroway-runway", "line-color", "#1e252e"],
+  ["aeroway-runway-casing", "line-color", "#1e252e"],
+  ["aeroway-taxiway", "line-color", "#1b2129"],
+  ["aeroway-area", "fill-color", "#181e26"],
+];
+
+function quietBasemap(target) {
+  for (const [layer, prop, value] of BASEMAP_PAINT) {
+    if (!target.getLayer(layer)) continue;
+    try {
+      target.setPaintProperty(layer, prop, value);
+    } catch (err) {
+      // An incompatible property on a revised style: leave that layer as shipped.
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -392,7 +426,7 @@ function start() {
   initAlertsBanner();
   initMap();
   initKeyboardShortcuts();
-  setConnection("connecting", "connecting…");
+  setConnection("connecting", "Connecting…");
   refreshAll().then(connectStream);
   // One-shot: static GTFS route shapes (24h TTL) don't belong in the polling/SSE
   // cycle above (see SUBWAY_SHAPES_KEY in map-layers.js) -- fetch them once via the

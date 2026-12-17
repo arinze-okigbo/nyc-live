@@ -62,7 +62,7 @@ FIRST_PAINT_BUDGET_MS = 2000.0
 CDN_PROBES = (
     "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js",
     "https://unpkg.com/deck.gl@9.0.0/dist.min.js",
-    "https://tiles.openfreemap.org/styles/liberty",
+    "https://tiles.openfreemap.org/styles/dark",
 )
 BLOCKED_PATTERNS = ("**unpkg.com/**", "**tiles.openfreemap.org/**")
 
@@ -196,5 +196,43 @@ def test_polling_fallback_when_the_sse_stream_is_unavailable(app: FastAPI) -> No
             page.goto(base, wait_until="load")
             page.wait_for_selector('#connection-badge[data-mode="polling"]', timeout=15_000)
             page.wait_for_selector('#pill-citibike[data-status="fresh"]', timeout=15_000)
+        finally:
+            browser.close()
+
+
+def test_wheel_zoom_through_every_tier_with_all_layers_on_logs_no_errors(app: FastAPI) -> None:
+    """Every layer switches representation at the zoom tiers (city clusters/hexbins,
+    neighbourhood dots, street disc+glyph). A deck.gl id reused across layer classes
+    throws mid-draw and blanks every layer (commit 9f30fc6), so a full wheel cycle with
+    all layers on must produce no console error and no uncaught exception."""
+    api = playwright_api()
+    require_cdn()
+    with serve(app) as base, api.sync_playwright() as pw:  # type: ignore[attr-defined]
+        browser = launch_chromium(pw)
+        try:
+            page = browser.new_page(viewport={"width": 1280, "height": 800})
+            errors: list[str] = []
+            page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+            page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+            page.goto(base, wait_until="load")
+            page.wait_for_selector("#map.ready", timeout=15_000)
+            page.wait_for_selector('#pill-citibike[data-status="fresh"]', timeout=15_000)
+            page.evaluate(
+                "() => { for (const f of FEEDS) {"
+                " const c = document.getElementById(`toggle-${f.key}`);"
+                " if (!c.checked) c.click(); } }"
+            )
+            box = page.locator("#map").bounding_box()
+            assert box is not None
+            page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            tiers: set[str] = set()
+            for direction in (-1, 1, -1):
+                for _ in range(25):
+                    page.mouse.wheel(0, direction * 120)
+                    page.wait_for_timeout(40)
+                    tiers.add(page.evaluate("() => zoomTier(map.getZoom())"))
+                page.wait_for_timeout(500)
+            assert tiers == {"city", "neighbourhood", "street"}, tiers
+            assert errors == [], errors
         finally:
             browser.close()

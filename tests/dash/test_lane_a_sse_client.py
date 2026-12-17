@@ -4,7 +4,7 @@ Three regressions, each asserted against the real frontend served by the real ap
 
 1. The stream must carry each feed's own arguments (`<key>.<name>`, stream.py) built
    from the same query the initial `GET /api/<feed>` used; otherwise the first push
-   swaps the requested page for the route default (subway 800 -> 1000 was measured
+   swaps the requested page for the route default (subway 800 -> 1000 at the time was measured
    live on this branch before the fix).
 2. One stream error must not downgrade the page to polling forever: poll only while
    the stream is down, reconnect with backoff, stop polling once it is live again.
@@ -43,7 +43,7 @@ from tests.dash.test_stream import collect
 MAP_LAYERS_JS = (STATIC_DIR / "js" / "map-layers.js").read_text()
 DATA_SYNC_JS = (STATIC_DIR / "js" / "data-sync.js").read_text()
 
-SUBWAY_QUERY = 'query: "limit=800&horizon_s=1200"'
+SUBWAY_QUERY = 'query: "limit=10000&horizon_s=1200"'
 SUBWAY_QUERY_SMALL = 'query: "limit=2&horizon_s=1200"'
 REFRESH_DECL = "const REFRESH_S = 15;"
 BLOCKED_PATTERNS = ("**unpkg.com/**", "**tiles.openfreemap.org/**")

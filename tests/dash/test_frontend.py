@@ -55,7 +55,7 @@ def test_cdn_versions_are_pinned_exactly() -> None:
 
 
 def test_basemap_style_is_keyless() -> None:
-    assert "https://tiles.openfreemap.org/styles/liberty" in APP_JS
+    assert "https://tiles.openfreemap.org/styles/dark" in APP_JS
     for secret in ("access_token", "apikey", "api_key", "?key=", "&key="):
         assert secret not in INDEX.lower(), secret
         assert secret not in APP_JS.lower(), secret
@@ -956,11 +956,11 @@ def _media_block(css: str, query: str) -> str:
 
 
 def test_sidebar_section_headings_share_one_overline_size() -> None:
-    """The <h2>s, the Legend <summary> and the Service Alerts <summary> are the same
-    rank in the same column. Service Alerts used to render a step larger (12px) than the
-    <h2>s it sits between, which read as drift, not hierarchy."""
-    assert "#panel h2,\n#legend-details summary {" in LAYERS_CSS
-    heading_rule = LAYERS_CSS[LAYERS_CSS.index("#panel h2,\n#legend-details summary {") :]
+    """The <h2>s and the Service Alerts <summary> are the same rank in the same column.
+    Service Alerts used to render a step larger (12px) than the <h2>s it sits between,
+    which read as drift, not hierarchy. (The Legend moved into the help overlay.)"""
+    assert "#panel h2 {" in LAYERS_CSS
+    heading_rule = LAYERS_CSS[LAYERS_CSS.index("#panel h2 {") :]
     heading_rule = heading_rule[: heading_rule.index("}")]
     assert "font-size: 11px;" in heading_rule
     alerts_summary = ALERTS_CSS[ALERTS_CSS.index(".alerts-details summary {") :]
@@ -977,7 +977,6 @@ def test_every_interactive_control_has_the_same_focus_ring() -> None:
     controls = (
         ".borough-chip",
         '#layers input[type="checkbox"]',
-        "#legend-details summary",
         ".alerts-details summary",
         ".route-chip[data-route]",
         ".detail-panel-close",
@@ -1058,7 +1057,6 @@ def test_phone_width_touch_targets_meet_the_44px_baseline() -> None:
 
     layers_mobile = _media_block(LAYERS_CSS, "@media (max-width: 480px)")
     assert ".layer-head { min-height: 44px" in layers_mobile  # preserved from that pass
-    assert "#legend-details summary { min-height: 44px;" in layers_mobile
 
     detail_mobile = _media_block(DETAIL_CSS, "@media (max-width: 480px)")
     # Grown via a transparent ::after (24px button + 10px on each side = 44px) rather

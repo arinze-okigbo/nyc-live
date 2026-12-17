@@ -178,7 +178,9 @@ def detail_open(page: Any) -> bool:
 def test_search_click_away_then_click_back_never_enters_an_unseen_result(app: FastAPI) -> None:
     with open_page(app, harness=False) as page:
         type_query(page, "st")
-        page.click("#panel h2")  # click away: the list hides
+        # click away (the header wordmark: the open results list overlays the sidebar
+        # headings below the search box, so a sidebar heading is no longer clear of it)
+        page.click("#topbar h1")  # the list hides
         assert page.is_hidden("#search-results")
         assert page.evaluate("() => currentSearchResults.length") == 0
         # The original repro: click back into the box (no input event) and press Enter.
@@ -193,7 +195,7 @@ def test_search_click_away_then_click_back_never_enters_an_unseen_result(app: Fa
 def test_search_enter_is_inert_while_results_are_hidden(app: FastAPI) -> None:
     with open_page(app, harness=False) as page:
         type_query(page, "st")
-        page.click("#panel h2")
+        page.click("#topbar h1")
         # Enter delivered to the input with the list hidden (no focus event to re-show it)
         page.dispatch_event("#search-input", "keydown", {"key": "Enter", "bubbles": True})
         assert not detail_open(page)

@@ -22,7 +22,7 @@
     <link rel="stylesheet" href="/css/detail-panel.css" />
     <link rel="stylesheet" href="/css/alerts-banner.css" />
     <!-- Pinned CDN versions. No API key is used or needed: the basemap style is
-         OpenFreeMap's keyless "liberty" style. -->
+         OpenFreeMap's keyless "dark" style. -->
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
     <script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
     <script defer src="https://unpkg.com/deck.gl@9.0.0/dist.min.js"></script>
@@ -146,14 +146,17 @@
     </style>
   </head>
   <body>
+    <!-- Three things in the header, no more: the wordmark, one live-status chip (stream
+         mode plus how many feeds are healthy), and the help button. Weather, AQI and
+         per-feed state live in the sidebar's "Right now" summary and layer list. -->
     <header id="topbar">
-      <h1>nyc-live</h1>
-      <span id="weather-badge" class="badge" data-status="loading">weather: loading…</span>
-      <span id="health-badge" class="badge" data-status="loading">feeds: loading…</span>
-      <span id="connection-badge" class="badge" data-mode="connecting">connecting…</span>
-      <!-- The one always-visible affordance for the whole keyboard layer: without it,
-           `?` (and everything it documents) would be invisible to anyone who doesn't
-           already guess the convention. -->
+      <h1 class="brand"><span class="brand-mark" aria-hidden="true"></span>nyc-live</h1>
+      <div id="status-chip" class="status-chip" role="status" aria-live="polite">
+        <span id="connection-badge" class="badge" data-mode="connecting">connecting…</span>
+        <span id="health-badge" class="badge" data-status="loading">feeds…</span>
+      </div>
+      <!-- The one always-visible affordance for help, the legend and the whole
+           keyboard layer. -->
       <button
         type="button"
         id="shortcuts-button"
@@ -161,9 +164,9 @@
         aria-haspopup="dialog"
         aria-expanded="false"
         aria-controls="shortcuts-overlay"
-        title="Keyboard shortcuts"
+        title="Help, legend and keyboard shortcuts"
       >
-        shortcuts <kbd aria-hidden="true">?</kbd>
+        <span class="shortcuts-button-label">Help</span> <kbd aria-hidden="true">?</kbd>
       </button>
     </header>
 
@@ -175,16 +178,11 @@
         <div id="detail-panel" class="detail-panel" hidden></div>
       </div>
       <aside id="panel">
-        <h2>Search</h2>
-        <p class="hint">
-          Find a <b>subway station</b>, <b>Citi Bike dock</b>, or <b>DOT camera</b> by name,
-          or a <b>bus route</b> by number, and jump straight to it on the map.
-        </p>
         <div class="search-box">
           <input
             type="search"
             id="search-input"
-            placeholder="Search stations, bike docks, cameras, or bus routes…"
+            placeholder="Search stations, docks, cameras, bus routes"
             aria-label="Search subway stations, Citi Bike docks, DOT cameras, or bus routes"
             autocomplete="off"
             role="combobox"
@@ -205,8 +203,7 @@
           ></ul>
         </div>
         <!-- Visible state of a bus-route highlight (state.js's highlightedBusRoute, set by
-             picking a bus-route search result). Without it the dimmed buses are a filter
-             with no visible cause and no way out. search.js toggles `hidden`; the x and
+             picking a bus-route search result). search.js toggles `hidden`; the x and
              Escape clear it. -->
         <div id="bus-route-filter" class="bus-route-filter" role="status" hidden>
           <span class="bus-route-filter-kind">Bus route</span>
@@ -220,74 +217,62 @@
             title="Clear bus route highlight (Esc)"
           >×</button>
         </div>
-        <h2>Borough</h2>
-        <p class="hint">
-          Narrows <b>DOT cameras</b>, <b>311 requests</b>, and <b>restaurant inspections</b>
-          to one borough. Subway, camera density, Citi Bike, and buses are unaffected.
-        </p>
-        <div id="borough-filter" class="borough-filter" role="group" aria-label="Filter by borough">
-          <button type="button" class="borough-chip is-active" data-borough="all" aria-pressed="true">All</button>
-          <button type="button" class="borough-chip" data-borough="Manhattan" aria-pressed="false">Manhattan</button>
-          <button type="button" class="borough-chip" data-borough="Brooklyn" aria-pressed="false">Brooklyn</button>
-          <button type="button" class="borough-chip" data-borough="Queens" aria-pressed="false">Queens</button>
-          <button type="button" class="borough-chip" data-borough="Bronx" aria-pressed="false">Bronx</button>
-          <button type="button" class="borough-chip" data-borough="Staten Island" aria-pressed="false">Staten Island</button>
-        </div>
-        <h2>Layers</h2>
-        <p class="hint">
-          Each layer shows its own feed status. A <b>stale</b> layer is the last good
-          snapshot (its time is shown); an <b>error</b> layer is hidden entirely — nothing
-          is ever drawn from placeholder data. Click any marker for details; hover for a
-          quick summary.
-        </p>
-        <ul id="layers"></ul>
-        <h2>Legend</h2>
-        <ul class="legend">
-          <li><span class="swatch" style="background:#f4d35e"></span> subway train (next stop)</li>
-          <li><span class="swatch heat"></span> camera density (people + vehicles)</li>
-          <li><span class="swatch" style="background:#d03b3b"></span> 311 service request</li>
-          <li><span class="swatch ramp" style="background:linear-gradient(90deg,#b7d3f6,#104281)"></span>
-            Citi Bike (light = mostly empty, dark = mostly full, grey = no data)</li>
-          <li><span class="swatch" style="background:#898781"></span> DOT camera</li>
-          <li><span class="swatch ramp" style="background:linear-gradient(90deg,#ee352e,#00933c,#b933ad,#0039a6,#ff6319,#fccc0a)"></span>
-            bus (colored by route, same palette as the subway line it parallels;
-            unmatched routes fall back to yellow)</li>
-          <li><span class="swatch" style="background:#f4d35e;opacity:0.35"></span>
-            subway route (background line; click a Service Alerts route chip to
-            highlight that route's path)</li>
-          <li>
-            <span class="swatch" style="background:#2ecc71"></span>A
-            <span class="swatch" style="background:#d97f24"></span>B
-            <span class="swatch" style="background:#ef476f"></span>C
-            <span class="swatch" style="background:#898781"></span>ungraded
-            restaurant inspection grade
-          </li>
-          <li>
-            <span class="swatch" style="background:#d03b3b"></span>major/moderate
-            <span class="swatch" style="background:#d97f24"></span>minor
-            <span class="swatch" style="background:#898781"></span>unranked
-            traffic incident severity (511NY leaves most events unranked)
-          </li>
-          <li>
-            <span class="swatch" style="background:#d03b3b"></span>out now
-            <span class="swatch" style="background:#d97f24"></span>scheduled
-            elevator/escalator outage
-          </li>
-          <li>
-            <span class="swatch" style="background:#2ecc71"></span>good
-            <span class="swatch" style="background:#d97f24"></span>moderate
-            <span class="swatch" style="background:#d03b3b"></span>unhealthy
-            air quality (US EPA AQI band)
-          </li>
-        </ul>
-        <p class="hint" id="updated">no data yet</p>
+
+        <!-- "Right now": the four numbers a glance at the city wants, each with its own
+             freshness. Filled by status-panel.js (renderNowSummary) from the same
+             envelopes the map draws; a tile whose feed is down says so, never a guess. -->
+        <section class="panel-section" aria-labelledby="now-heading">
+          <h2 id="now-heading">Right now</h2>
+          <div class="now-grid">
+            <div class="now-tile" id="now-trains" data-status="loading">
+              <span class="now-label">Trains running</span>
+              <span class="now-value" id="now-trains-value">–</span>
+              <span class="now-meta" id="now-trains-meta">loading</span>
+            </div>
+            <div class="now-tile" id="now-alerts" data-status="loading">
+              <span class="now-label">Service alerts</span>
+              <span class="now-value" id="now-alerts-value">–</span>
+              <span class="now-meta" id="now-alerts-meta">loading</span>
+            </div>
+            <div class="now-tile" id="now-bikes" data-status="loading">
+              <span class="now-label">Bikes available</span>
+              <span class="now-value" id="now-bikes-value">–</span>
+              <span class="now-meta" id="now-bikes-meta">loading</span>
+            </div>
+            <div id="weather-badge" class="now-tile badge" data-status="loading">
+              <span class="now-label">Weather · air</span>
+              <span class="now-value" id="now-weather-value">–</span>
+              <span class="now-meta" id="now-weather-meta">loading</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Service alerts, grouped by line (alerts-banner.js builds the contents). -->
+        <section class="panel-section" id="alerts-section"></section>
+
+        <section class="panel-section" aria-labelledby="layers-heading">
+          <h2 id="layers-heading">Layers</h2>
+          <ul id="layers"></ul>
+          <div class="borough-row">
+            <span class="borough-row-label" id="borough-label">Borough</span>
+            <div id="borough-filter" class="borough-filter" role="group" aria-labelledby="borough-label">
+              <button type="button" class="borough-chip is-active" data-borough="all" aria-pressed="true">All</button>
+              <button type="button" class="borough-chip" data-borough="Manhattan" aria-pressed="false" title="Manhattan">MN</button>
+              <button type="button" class="borough-chip" data-borough="Brooklyn" aria-pressed="false" title="Brooklyn">BK</button>
+              <button type="button" class="borough-chip" data-borough="Queens" aria-pressed="false" title="Queens">QN</button>
+              <button type="button" class="borough-chip" data-borough="Bronx" aria-pressed="false" title="Bronx">BX</button>
+              <button type="button" class="borough-chip" data-borough="Staten Island" aria-pressed="false" title="Staten Island">SI</button>
+            </div>
+          </div>
+        </section>
+        <p class="panel-foot" id="updated">no data yet</p>
       </aside>
     </main>
 
-    <!-- Keyboard shortcut help. The shell is static markup so it is present (and
-         inspectable) before any script runs; #shortcuts-body is filled at open time by
-         app.js's renderShortcutsBody() so the per-layer digit rows name the layers that
-         actually exist in FEEDS rather than a hardcoded, drift-prone copy of them. -->
+    <!-- Help: how to read the map, the legend, and the keyboard shortcuts. The shell is
+         static markup so it is present before any script runs; #shortcuts-body is filled
+         at open time by app.js's renderShortcutsBody() so the per-layer digit rows name
+         the layers that actually exist in FEEDS. -->
     <div id="shortcuts-overlay" class="shortcuts-overlay" hidden>
       <div
         class="shortcuts-dialog"
@@ -296,12 +281,52 @@
         aria-labelledby="shortcuts-title"
       >
         <div class="shortcuts-head">
-          <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+          <h2 id="shortcuts-title">Help</h2>
           <button type="button" id="shortcuts-close" class="shortcuts-close" aria-label="Close">×</button>
         </div>
+        <h3 class="shortcuts-section-title">Reading the map</h3>
+        <ul class="help-list">
+          <li>Zoomed out, busy layers are summarised: Citi Bike as hexagons shaded by
+            bikes available, 311, outages and incidents as numbered clusters. Click a
+            cluster to zoom in.</li>
+          <li>Past zoom 12 every record is a small dot in its status colour; past 14.5
+            each dot gains its pictogram. Cameras and restaurant grades appear from zoom 12.</li>
+          <li>Hover anything for a summary; click for the full detail panel.</li>
+          <li>Each layer shows its own status: <b>fresh</b>, <b>stale</b> (last good
+            snapshot, with its age) or <b>error</b> (layer hidden, message shown).
+            Nothing is ever drawn from placeholder data.</li>
+          <li>The borough filter narrows DOT cameras, 311 requests and restaurant
+            inspections; other layers have no borough field.</li>
+          <li>Click a line in Service alerts to highlight its route on the map.</li>
+        </ul>
+        <h3 class="shortcuts-section-title">Legend</h3>
+        <ul class="legend">
+          <li><span class="swatch ramp" style="background:linear-gradient(90deg,#ee352e,#00933c,#b933ad,#0039a6,#ff6319,#fccc0a)"></span>
+            subway train (dot at its next stop) and subway route line, in MTA line colours</li>
+          <li><span class="swatch ramp" style="background:linear-gradient(90deg,#0f2a4d,#2f6fb8,#9cc6f2)"></span>
+            Citi Bike: hexagon or dock, darker = fewer bikes available</li>
+          <li><span class="swatch" style="background:#d03b3b"></span> 311 service request</li>
+          <li><span class="swatch heat"></span> camera crowd density (people + vehicles)</li>
+          <li><span class="swatch" style="background:#8d99ae"></span> DOT camera (dim = offline)</li>
+          <li><span class="swatch" style="background:#d03b3b"></span>out now
+            <span class="swatch" style="background:#d97f24"></span>scheduled
+            elevator / escalator outage</li>
+          <li><span class="swatch ramp" style="background:linear-gradient(90deg,#ee352e,#0039a6,#fccc0a)"></span>
+            bus, coloured by the subway line it parallels (yellow when unmatched)</li>
+          <li><span class="swatch" style="background:#d03b3b"></span>major
+            <span class="swatch" style="background:#d97f24"></span>minor
+            <span class="swatch" style="background:#898781"></span>unranked traffic incident</li>
+          <li><span class="swatch" style="background:#2ecc71"></span>A
+            <span class="swatch" style="background:#d97f24"></span>B
+            <span class="swatch" style="background:#ef476f"></span>C
+            <span class="swatch" style="background:#898781"></span>ungraded restaurant</li>
+          <li><span class="swatch" style="background:#2ecc71"></span>good
+            <span class="swatch" style="background:#d97f24"></span>moderate
+            <span class="swatch" style="background:#d03b3b"></span>unhealthy air quality (US EPA AQI)</li>
+        </ul>
         <div id="shortcuts-body"></div>
         <p class="shortcuts-foot">
-          Press <kbd>?</kbd> any time to reopen this list, <kbd>Esc</kbd> or a click outside
+          Press <kbd>?</kbd> any time to reopen this, <kbd>Esc</kbd> or a click outside
           to close it. Shortcuts never fire while you are typing in a text field.
         </p>
       </div>

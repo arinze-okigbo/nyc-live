@@ -1,119 +1,128 @@
 /*
- * Global page chrome: header/topbar, status badges, the error banner, the main layout
- * split (map + sidebar), and the map's own loading state. Reads every color, size,
- * space, radius, shadow and duration from tokens.css (:root) -- never redefine a token
- * here, and never write a raw hex/px where a token exists, only consume var(--...).
+ * Page chrome: the header, the page-level banner, the map frame and its loading state,
+ * the help overlay's legend, the weather popover and the map tooltip.
+ *
+ * Every value is a tokens.css custom property: one type scale (11/12/14/16/22), an 8px
+ * spacing grid with 4px half-steps, and the frozen status hues.
  */
 
-/* The topbar is the only always-visible surface, so it carries the page's whole
-   vertical rhythm: --space-sm above/below its content, --space-xl in from the edges
-   (the same inset the banner below it uses, so the wordmark, the banner glyph and
-   anything else in the chrome share one left margin). */
+/* --- Header ---------------------------------------------------------------
+   Three elements and no more: the wordmark, one live-status chip, the help button.
+   Everything else that used to crowd this row (weather, per-feed health) now lives in
+   the sidebar's "Right now" summary and layer list, next to the data it describes. */
 #topbar {
-  min-height: var(--topbar-h);
+  height: var(--topbar-h);
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-sm) var(--space-md);
-  padding: var(--space-sm) var(--space-xl);
-  background: var(--panel);
+  gap: var(--space-lg);
+  padding: 0 var(--space-xl);
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
-  /* Sits directly above the map, so it needs its own visual weight -- a border
-     alone reads as flat once map tiles (which can be very light) are underneath. */
-  box-shadow: var(--shadow-md);
   position: relative;
   z-index: var(--z-topbar);
 }
 
-/* Wordmark, then a hairline, then the status cluster: the rule separates "what this
-   app is" from "what it is currently doing" without adding another color or weight,
-   and it survives the topbar wrapping to a second row on a phone (the divider simply
-   ends the first row's title group). */
 #topbar h1 {
-  flex: 0 0 auto;
-  font-size: var(--font-size-lg);
-  font-weight: var(--weight-semibold);
-  letter-spacing: var(--tracking-md);
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
   margin: 0;
-  /* 8px + the 1px rule + the row's own 10px gap = the same 18px of air the wordmark
-     had before the divider existed, so adding it costs the row a single pixel and
-     cannot push a badge onto a second line that used to fit. */
-  padding-right: var(--space-sm);
-  border-right: 1px solid var(--line);
-  text-transform: uppercase;
+  font-size: var(--font-size-base);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-sm);
   white-space: nowrap;
 }
 
-/* Status chips are recessed into the bar (--surface-inset) rather than outlined on
-   it: the fill gives each chip a readable shape at a glance, and because it is
-   *darker* than --panel every status hue gains contrast on it rather than losing it
-   (--error goes 4.7:1 -> 5.0:1), which an outlined-on-lighter treatment would not. */
-.badge {
-  flex: 0 1 auto;
+/* The wordmark's live dot: the same ring-and-dot as the favicon. */
+.brand-mark {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #f4d35e;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #f4d35e 22%, transparent);
+}
+
+/* One chip, two halves: stream mode, then feed health. */
+.status-chip {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--space-lg);
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
-  padding: var(--space-2xs) var(--space-md);
+  background: var(--panel);
   font-size: var(--font-size-sm);
-  color: var(--muted);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+#topbar .badge {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  /* Counts in these chips change on every poll; tabular figures stop the chip from
-     twitching a pixel wider/narrower as digits swap. */
-  font-variant-numeric: tabular-nums;
-  /* Scales with viewport but is capped in both directions so a single badge never
-     hogs most of a wide window, nor sits stuck at an unreadable sliver on a narrow
-     one -- flex-wrap on #topbar is what actually keeps things from overlapping;
-     this max-width is just the last-resort ellipsis for a single very long value. */
-  max-width: min(280px, 40vw);
+  white-space: nowrap;
+  color: var(--muted);
 }
 
-/* Scoped to #topbar (id + class) on purpose: #shortcuts-button is also a `.badge`
-   and sets `background: none` from index.html's inline <style>, which would win over
-   a plain `.badge` rule on specificity and leave one chip in the row unfilled. */
-#topbar .badge { background: var(--surface-inset); }
+#connection-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--text) !important;
+  font-weight: var(--weight-semibold);
+}
+#connection-badge::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: 0 0 auto;
+}
+#connection-badge[data-mode="live"]::before { background: var(--fresh); animation: live-pulse 2.4s ease-out infinite; }
+#connection-badge[data-mode="polling"]::before { background: var(--stale); }
+#connection-badge[data-mode="down"]::before { background: var(--error); }
 
-.badge[data-status="fresh"] { color: var(--fresh); border-color: var(--fresh); }
-.badge[data-status="stale"] { color: var(--stale); border-color: var(--stale); }
-.badge[data-status="error"] { color: var(--error); border-color: var(--error); }
-.badge[data-mode="live"] { color: var(--fresh); border-color: var(--fresh); }
-.badge[data-mode="polling"] { color: var(--stale); border-color: var(--stale); }
-.badge[data-mode="down"] { color: var(--error); border-color: var(--error); }
+#health-badge {
+  margin-left: var(--space-sm);
+  padding-left: var(--space-sm);
+  border-left: 1px solid var(--line);
+}
+.badge[data-status="stale"]#health-badge { color: var(--text); }
+.badge[data-status="error"]#health-badge { color: var(--error); }
 
-/* A dead feed or a dead connection is the one topbar state worth breaking the row's
-   uniformity for, so those two chips swap the neutral inset fill for a red wash
-   (still 4.6:1 for their own text). "stale" deliberately stays neutral -- it is a
-   normal, frequent state and does not deserve to shout. Needs the #topbar prefix to
-   outrank the base fill rule above, same reason as that rule's own comment. */
-#topbar .badge[data-status="error"],
-#topbar .badge[data-mode="down"] { background: var(--error-tint); }
+@keyframes live-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--fresh) 55%, transparent); }
+  70%, 100% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--fresh) 0%, transparent); }
+}
 
-/* Weather badge only turns clickable (status-panel.js's `.has-forecast`) once a real
-   forecast has actually loaded -- no affordance is ever shown for data that isn't
-   there yet. The trailing caret is generated content so it doesn't disturb the
-   ellipsis-truncated badge text itself. Since extended to also gate on active alerts
-   (weatherAlertEntries), so the class now really means "popover has content", but the
-   name is kept as-is to avoid churn on an established selector. */
+#topbar #shortcuts-button {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  height: 28px;
+  padding: 0 var(--space-sm) 0 var(--space-lg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+}
+#topbar #shortcuts-button:hover { color: var(--text); border-color: var(--muted); }
+
+/* --- Weather tile states (the tile is #weather-badge in the sidebar) ---------
+   `.has-forecast`: the popover has content (forecast periods or NWS alerts), so the
+   tile is clickable. Real NWS alerts change the tile itself so they are seen without a
+   click: Extreme/Severe in --error with a pulse, Moderate/Minor in --stale. */
 .badge.has-forecast { cursor: pointer; }
-.badge.has-forecast::after {
+.badge.has-forecast .now-label::after {
   content: "\25BE";
   margin-left: var(--space-2xs);
-  opacity: 0.7;
+  opacity: 0.6;
 }
-
-/* Active weather alerts (WeatherAlert, real NWS data) are safety information, not
-   convenience like the forecast, so the badge itself must visibly change -- a user
-   should notice without clicking first. Reuses this app's existing status color
-   vocabulary (tokens.css --error/--stale) rather than inventing a new hue: Extreme/
-   Severe reads exactly as urgent as any other --error state (plus a pulse, since these
-   are the ones worth interrupting a glance for); Moderate/Minor reads as --stale,
-   present but not alarming. Declared after the [data-status]/[data-mode] rules above so
-   it wins on source order at equal specificity -- an alert must outrank "feed is fresh"
-   coloring, since both can be true at once (clear skies at the reporting station, an
-   active rip current statement at another configured one). The warning glyph is a
-   generated ::before, the same idiom .banner::before already uses below, so it doesn't
-   disturb the ellipsis-truncated badge text or collide with the ::after caret above. */
-.badge[data-alert-severity]::before {
+.badge[data-alert-severity] .now-label::before {
   content: "\26A0";
   margin-right: var(--space-2xs);
 }
@@ -129,59 +138,26 @@
   animation: weather-alert-pulse 1.6s ease-in-out infinite;
 }
 @keyframes weather-alert-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 71, 111, 0.45); }
-  50% { box-shadow: 0 0 0 4px rgba(239, 71, 111, 0); }
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--error) 45%, transparent); }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--error) 0%, transparent); }
 }
 
-/* Anchored via `position: fixed` + inline top/left set from status-panel.js against
-   the badge's own getBoundingClientRect() -- appended to <body>, not nested inside
-   the badge, since `.badge` above sets `overflow: hidden` for its own ellipsis text
-   and would otherwise clip this silently. Sits above the click-detail panel
-   (--z-detail in detail-panel.css) since both can be open across a narrow viewport. */
+/* Anchored with position: fixed against the tile's own rect (status-panel.js clamps it
+   inside the window). */
 .weather-forecast-popover {
   position: fixed;
   z-index: var(--z-popover);
-  width: min(260px, calc(100vw - var(--space-3xl)));
+  width: min(280px, calc(100vw - var(--space-3xl)));
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  padding: var(--space-md) var(--space-lg);
+  padding: var(--space-lg) var(--space-xl);
   box-shadow: var(--shadow-lg);
   font-size: var(--font-size-sm);
   color: var(--text);
 }
 
-.weather-period-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
-.weather-period-list li + li {
-  padding-top: var(--space-sm);
-  border-top: 1px solid var(--line);
-}
-
-.weather-period-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-sm);
-  font-weight: var(--weight-semibold);
-}
-
-.weather-period-temp { color: var(--muted); font-weight: 400; }
-
-.weather-period-detail { margin: var(--space-3xs) 0 0; color: var(--muted); }
-
-/* Alerts render as their own visually distinct block above the forecast periods --
-   urgent/station-specific vs. routine/upcoming, so they get a tinted, accent-bordered
-   card instead of the forecast's plain list rows. Colors again come from the same
-   --error/--stale tokens the badge itself uses, so severity reads consistently
-   wherever it appears. */
+.weather-period-list,
 .weather-alert-list {
   list-style: none;
   margin: 0;
@@ -190,34 +166,42 @@
   flex-direction: column;
   gap: var(--space-sm);
 }
-
-/* Only present when the popover has both alerts and a forecast -- separates the two
-   sections without a redundant border when only one is showing. */
-.weather-alert-list + .weather-period-list {
-  margin-top: var(--space-md);
-  padding-top: var(--space-md);
+.weather-period-list li + li {
+  padding-top: var(--space-sm);
   border-top: 1px solid var(--line);
 }
+.weather-period-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  font-weight: var(--weight-semibold);
+}
+.weather-period-temp { color: var(--muted); font-weight: 400; }
+.weather-period-detail { margin: var(--space-2xs) 0 0; color: var(--muted); }
 
+.weather-alert-list + .weather-period-list {
+  margin-top: var(--space-lg);
+  padding-top: var(--space-lg);
+  border-top: 1px solid var(--line);
+}
 .weather-alert {
-  border-left: 3px solid var(--stale);
+  border-left: 2px solid var(--stale);
   background: var(--stale-tint);
   border-radius: var(--radius-xs);
-  padding: var(--space-xs) var(--space-sm);
+  padding: var(--space-sm);
 }
 .weather-alert[data-severity="extreme"],
 .weather-alert[data-severity="severe"] {
   border-left-color: var(--error);
   background: var(--error-tint);
 }
-
 .weather-alert-head {
   display: flex;
   align-items: baseline;
-  gap: var(--space-xs);
+  gap: var(--space-sm);
   font-weight: var(--weight-semibold);
 }
-
 .weather-alert-severity {
   text-transform: uppercase;
   font-size: var(--font-size-2xs);
@@ -228,9 +212,7 @@
 .weather-alert[data-severity="severe"] .weather-alert-severity {
   color: var(--error);
 }
-
 .weather-alert-event { color: var(--text); }
-
 .weather-alert-headline,
 .weather-alert-area,
 .weather-alert-station {
@@ -238,43 +220,27 @@
   color: var(--muted);
   font-size: var(--font-size-xs);
 }
-.weather-alert-station { font-style: italic; }
 
-/* .banner is toggled via the `hidden` attribute in markup, not a class -- explicitly
-   keep that working now that we set our own `display` for the visible state, since
-   an author rule that sets `display` always wins over the UA [hidden] stylesheet
-   rule regardless of selector specificity. */
+/* --- Page banner (map libraries or basemap unavailable) --------------------- */
 .banner[hidden] { display: none; }
-
-/* Shares the topbar's --space-xl side inset so the glyph lines up under the wordmark,
-   and hangs its text off a flex-start glyph rather than centering it, so a long
-   multi-line error wraps as a paragraph instead of pushing the icon into the middle. */
 .banner {
   display: flex;
   align-items: flex-start;
   gap: var(--space-sm);
-  padding: var(--space-md) var(--space-xl);
-  background: linear-gradient(180deg, var(--error-surface), var(--error-surface-deep));
-  border-top: 1px solid var(--error-line);
-  border-bottom: 1px solid var(--error);
-  box-shadow: inset 0 0 0 1px rgba(239, 71, 111, 0.06);
+  padding: var(--space-sm) var(--space-xl);
+  background: var(--error-surface);
+  border-bottom: 1px solid var(--error-line);
   color: var(--error-ink);
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-sm);
   line-height: var(--leading-snug);
 }
-
-/* A text-only alert bar reads like leftover debug output; a small warning glyph
-   (no markup change needed -- generated content) makes it clearly an intentional
-   error state rather than an unstyled default. The line-height matches the text's
-   first line so the glyph sits on the same baseline it would if it were a word. */
 .banner::before {
   content: "\26A0";
   flex: 0 0 auto;
-  font-size: var(--font-size-base);
-  line-height: var(--leading-snug);
   color: var(--error);
 }
 
+/* --- Map frame -------------------------------------------------------------- */
 main {
   display: flex;
   height: calc(100% - var(--topbar-h));
@@ -286,38 +252,19 @@ main {
   background: var(--surface-sunken);
 }
 
-/* The dark sidebar over a light basemap is the page's strongest edge, and a 1px
-   border was carrying all of it. Lifting the panel with a soft directional shadow
-   (and the z-index/position it needs to actually paint over its map sibling) makes
-   the split read as "chrome floating above the map" -- the same story the topbar's
-   own shadow tells -- instead of two flat regions butted together. */
 main #panel {
   position: relative;
   z-index: 1;
-  box-shadow: var(--shadow-panel);
 }
 
-/* Vector tiles for all five boroughs take a few seconds to stream in on first
-   load, so a flat dark rectangle behind the spinner reads as broken/stalled. A
-   slow diagonal shimmer across the whole frame reads as "actively loading" --
-   closer to a modern skeleton state -- until the .ready class (added once
-   MapLibre fires 'idle') takes over and this reverts to the plain background
-   the loaded canvas will sit on. */
 #map:not(.ready) {
   background: linear-gradient(115deg, var(--surface-sunken) 30%, var(--panel) 50%, var(--surface-sunken) 70%);
   background-size: 240% 100%;
   animation: map-shimmer 2.4s ease-in-out infinite;
 }
 
-/* The basemap covers all five boroughs on first load, so its vector tiles take a
-   few seconds to finish arriving over the network -- a plain blank/cream frame in
-   that window reads as broken. Fade the map in on the first 'idle' event (all
-   requested tiles loaded) instead of showing that half-loaded state by accident.
-   #deckgl-overlay (the marker layer, registered as a MapboxOverlay *control*) is
-   nested several levels deep inside MapLibre's own control DOM, not a direct child
-   of #map -- targeted by id rather than position so this doesn't silently stop
-   matching if that nesting ever changes. Without it, markers rendered before the
-   basemap did, which read as the map being broken rather than still loading. */
+/* Fade the basemap and the data in together on MapLibre's first 'idle', instead of
+   showing half-loaded tiles under already-drawn markers. */
 #map .maplibregl-canvas-container,
 #map > canvas,
 #deckgl-overlay {
@@ -330,12 +277,6 @@ main #panel {
   opacity: 1;
 }
 
-/* Centered pill card (not a full-bleed overlay) so it reads as a small status
-   indicator floating above the shimmering skeleton, rather than a second flat
-   layer stacked on top of it. Opaque --panel rather than a translucent scrim: the
-   skeleton behind it is itself animating, and a see-through pill let that movement
-   crawl through the label. Elevation and radius come from the same tokens the
-   floating cards elsewhere on the page use, so it reads as part of the same family. */
 #map-loading {
   position: absolute;
   top: 50%;
@@ -343,26 +284,22 @@ main #panel {
   transform: translate(-50%, -50%);
   display: flex;
   align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-md) var(--space-xl);
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-xl);
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   box-shadow: var(--shadow-md);
   color: var(--muted);
-  font-size: var(--font-size-md);
-  letter-spacing: var(--tracking-sm);
+  font-size: var(--font-size-sm);
   pointer-events: none;
   transition: opacity var(--duration-base) var(--ease-out);
 }
 #map.ready #map-loading { opacity: 0; }
 
-/* The sweep is drawn in --text, not --muted: against the --line track it is the one
-   moving thing on an otherwise still card, and at 2px it needs the contrast to read
-   as motion rather than as a slightly uneven ring. */
 #map-loading .spinner {
-  width: var(--font-size-base);
-  height: var(--font-size-base);
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   border: 2px solid var(--line);
   border-top-color: var(--text);
@@ -376,113 +313,111 @@ main #panel {
   100% { background-position: 0 0; }
 }
 
+/* Map controls, re-skinned to the chrome: dark, borderless, one radius. */
+#map .maplibregl-ctrl-group {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+#map .maplibregl-ctrl-group button {
+  width: 32px;
+  height: 32px;
+  color: var(--text);
+  background-color: transparent;
+}
+#map .maplibregl-ctrl-group button + button { border-top: 1px solid var(--line); }
+#map .maplibregl-ctrl-group button:hover { background-color: var(--text-tint); }
+#map .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1) brightness(0.9); }
+#map .maplibregl-ctrl-top-left { top: var(--space-sm); left: var(--space-sm); }
+#map .maplibregl-ctrl-top-left .maplibregl-ctrl { margin: 0 0 var(--space-sm); }
+#map .maplibregl-ctrl-attrib {
+  background: var(--overlay-scrim);
+  color: var(--muted);
+  font-size: var(--font-size-2xs);
+}
+#map .maplibregl-ctrl-attrib a { color: var(--muted); }
+#map .maplibregl-ctrl-attrib-button { filter: invert(1); }
+
+.copy-link-btn.is-copied { color: var(--fresh) !important; }
+.copy-link-btn.is-error { color: var(--error) !important; }
+
+/* --- Tooltip ---------------------------------------------------------------- */
+.deck-tooltip {
+  font: var(--font-size-sm)/var(--leading-snug) var(--font-sans) !important;
+  color: var(--text) !important;
+  background: var(--overlay-strong) !important;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  padding: var(--space-sm) var(--space-lg) !important;
+  max-width: 280px;
+}
+.deck-tooltip .tt-hint { color: var(--muted); }
+
+/* --- Help overlay: reading notes and legend --------------------------------- */
+.help-list {
+  margin: 0;
+  padding: 0 0 0 var(--space-xl);
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-normal);
+}
+.help-list li + li { margin-top: var(--space-2xs); }
+.help-list b { font-weight: var(--weight-semibold); }
+
+.legend { list-style: none; margin: 0; padding: 0; }
+.legend li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  padding: var(--space-2xs) 0;
+  color: var(--text);
+  font-size: var(--font-size-sm);
+}
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: 0 0 auto;
+}
+.swatch.heat, .swatch.ramp { width: 24px; height: 8px; border-radius: var(--radius-2xs); }
+.swatch.heat { background: linear-gradient(90deg, #2b6cb0, #f6e05e, #e53e3e); }
+
 @media (prefers-reduced-motion: reduce) {
   #map-loading .spinner { animation: none; }
   #map .maplibregl-canvas-container,
   #map > canvas,
   #deckgl-overlay,
   #map-loading { transition: none; }
-  #map:not(.ready) {
-    animation: none;
-    background: var(--bg);
-  }
+  #map:not(.ready) { animation: none; background: var(--bg); }
+  #connection-badge[data-mode="live"]::before { animation: none; }
   .badge[data-alert-severity="severe"],
-  .badge[data-alert-severity="extreme"] {
-    animation: none;
-  }
+  .badge[data-alert-severity="extreme"] { animation: none; }
 }
 
-.deck-tooltip {
-  font-size: var(--font-size-sm);
-  background: var(--overlay-strong) !important;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-sm);
-  padding: var(--space-xs) var(--space-sm) !important;
-}
-
-/* Below roughly 900px the 300px-fixed sidebar next to the map leaves too little
-   room for either to be usable. Stack the map above the layers panel instead and
-   let the page itself scroll -- the topbar can also wrap to a second line here, so
-   the layout height is no longer pinned to the single-row --topbar-h. */
+/* --- Narrow screens: map above, sidebar below, page scrolls. ---------------- */
 @media (max-width: 900px) {
   html, body { height: auto; min-height: 100%; }
-
-  main {
-    flex-direction: column;
-    height: auto;
-  }
-
-  #map {
-    flex: 0 0 auto;
-    width: 100%;
-    height: 50vh;
-    min-height: 260px;
-  }
-
-  /* The panel is now *below* the map, so the desktop rule's sideways shadow would
-     fall off the page edge -- point the same lift upwards instead, at the seam it
-     now shares with the map. */
+  main { flex-direction: column; height: auto; }
+  #map { flex: 0 0 auto; width: 100%; height: 55vh; min-height: 280px; }
   main #panel {
     flex: 1 1 auto;
     width: 100%;
     max-height: none;
     border-left: none;
     border-top: 1px solid var(--line);
-    box-shadow: var(--shadow-sheet);
   }
-
-  .badge { max-width: min(200px, 60vw); }
 }
 
-/* Phone-width layout (~375-430px is the target, 480px is the cutoff with a little
-   headroom). Below this the "map on top, panel below in normal page flow" stacking
-   from the 900px rule above still leaves the map sharing scroll with everything
-   else -- scrolling down to read alerts/layers carries the map off-screen with it.
-   Turn #panel into a docked bottom sheet instead: the map fills the entire viewport
-   underneath (position: absolute, not squeezed to a fraction of it) and the panel
-   overlays its bottom edge with its own independent scroll, so the map never moves
-   and every sidebar item is still reachable by scrolling the sheet. This requires
-   `body` to establish the column flex context (topbar/banner sized to content, main
-   given the remaining space) since tokens.css intentionally owns no `display` rule
-   on body for the desktop/tablet layouts above. */
+/* --- Phones: the sidebar becomes a bottom sheet over a full-height map. ----- */
 @media (max-width: 480px) {
-  html, body {
-    height: 100vh;
-    height: 100dvh;
-    min-height: 0;
-    overflow: hidden;
-  }
-
-  body {
-    display: flex;
-    flex-direction: column;
-  }
-
-  #topbar { flex: 0 0 auto; }
-  .banner { flex: 0 0 auto; }
-
-  main {
-    flex: 1 1 auto;
-    min-height: 0;
-    position: relative;
-  }
-
-  #map {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    width: 100%;
-    height: 100%;
-    min-height: 0;
-  }
-
-  /* `main #panel` (id + ancestor type selector) beats layers-panel.css's plain
-     `#panel` rule on specificity alone, the same trick the 900px block above
-     already relies on -- load order alone would otherwise let that later-loaded
-     stylesheet's `flex: 0 0 300px` win. */
+  html, body { height: 100%; }
+  main { position: relative; height: calc(100% - var(--topbar-h)); }
+  #map { height: 100%; }
   main #panel {
     position: absolute;
     left: 0;
@@ -495,56 +430,19 @@ main #panel {
     box-shadow: var(--shadow-sheet);
     z-index: var(--z-sheet);
   }
-
-  /* Small drag-handle affordance so the docked panel reads as a pull-up sheet
-     rather than a stray floating card -- purely decorative, the actual "pulling"
-     is just scrolling the sheet's own content. */
   #panel::before {
     content: "";
     display: block;
-    width: 36px;
+    width: 32px;
     height: var(--space-2xs);
-    margin: var(--space-3xs) auto var(--space-md);
+    margin: 0 auto var(--space-sm);
     border-radius: var(--radius-2xs);
     background: var(--line);
   }
-
-  /* Tighter chrome for the phone: the wordmark drops a step, the divider's gap
-     halves, and the chips narrow. Their *vertical* padding stays at the desktop
-     step on purpose -- #shortcuts-button is a real tap target wearing `.badge`, and
-     this row is where that matters most, so the row is allowed the two extra pixels. */
-  #topbar { padding: var(--space-xs) var(--space-md); gap: var(--space-xs) var(--space-sm); }
-  #topbar h1 { font-size: var(--font-size-md); padding-right: var(--space-xs); }
-  .badge {
-    font-size: var(--font-size-xs);
-    padding: var(--space-2xs) var(--space-sm);
-    max-width: min(150px, 55vw);
-  }
-  .banner { padding: var(--space-sm) var(--space-md); }
-
-  /* Search and Borough (the two sections added to the top of #panel since this sheet
-     was built) are the first two `<p class="hint">` children of #panel in source
-     order -- Layers' own hint and the #updated line are the 3rd/4th and stay put.
-     Each hint is one-time explanatory prose (what Search/Borough *do*), which the
-     search input's own placeholder and the chips' own labels already convey on
-     repeat visits; at 60vh they cost ~120px combined, which on a 390-wide phone was
-     enough to push Service Alerts and the top of Layers below the fold on first
-     open, before any scrolling. Dropping just these two -- not Layers' -- keeps the
-     sheet's first screen showing Search, Borough, and real alert content together,
-     without removing anything from the desktop/tablet layout above 480px. */
-  #panel > p.hint:nth-of-type(-n + 2) { display: none; }
-
-  /* MapLibre's own zoom/compass buttons and the custom recenter control (see
-     createRecenterControl in map-layers.js, which reuses this same
-     maplibregl-ctrl-group container class) render at a fixed 29x29px -- comfortably
-     clickable with a mouse but under the --tap-target touch baseline. The icon is a
-     fixed-size inner element already centered by MapLibre's own CSS, so growing just
-     the button and re-centering its content is enough; nothing about the icon
-     graphic itself needs to change. Prefixed with `#map` (an id) rather than plain
-     `.maplibregl-ctrl-group button` -- maplibre-gl.css's own same-specificity rule
-     loads after this stylesheet (its <link> is below ours in index.html), so without
-     that extra id this would silently lose on source order despite the media query
-     matching. */
+  #topbar { padding: 0 var(--space-sm); gap: var(--space-sm); }
+  #topbar h1 { font-size: var(--font-size-sm); }
+  #health-badge { display: none; }
+  .shortcuts-button-label { display: none; }
   #map .maplibregl-ctrl-group button {
     width: var(--tap-target);
     height: var(--tap-target);
@@ -552,22 +450,11 @@ main #panel {
     align-items: center;
     justify-content: center;
   }
-
-  /* positionWeatherPopover (status-panel.js) sets only an inline `left` from the
-     badge's getBoundingClientRect() -- it has no notion of how much room is left
-     on the right, so the popover's own default width (min(260px, 100vw-24px) above)
-     can still push past the viewport's right edge on narrower phones (measured:
-     overflows ~32px at 320px width, and is within 8px of doing so at 360px --
-     both still inside this same phone breakpoint, just narrower than the ~390px
-     the 480px cutoff is nominally tuned for). Fixed with `right` + `width: auto`
-     rather than touching the JS: `left` (inline) and `right` (here) are different
-     properties, so the browser solves the box's width from the *actual* remaining
-     viewport space instead of a guessed constant -- no !important needed to beat
-     the inline `left`, since nothing here sets `left`. At wider phone widths this
-     just makes the popover a bit wider than the 260px default, still comfortably
-     inside the badge-anchored left edge and this same --space-lg right margin. */
-  .weather-forecast-popover {
-    right: var(--space-lg);
-    width: auto;
-  }
+  .weather-forecast-popover { right: var(--space-lg); width: auto; }
 }
+
+/* deck.gl's overlay canvas is appended inside the map container; keep the map's own
+   controls and attribution above it so markers never draw over the zoom buttons. */
+#deckgl-overlay { z-index: 1; }
+#map .maplibregl-ctrl-top-left,
+#map .maplibregl-ctrl-bottom-right { z-index: 3; }
