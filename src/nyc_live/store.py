@@ -11,7 +11,8 @@ import re
 import threading
 import time
 from collections.abc import Iterable, Sequence
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +53,30 @@ _FROM_TARGET = re.compile(r"\b(?:from|join)\s+(\S+)", re.IGNORECASE)
 
 def _mask_literals(sql: str) -> str:
     return _SQL_STRING.sub(_STRING_SENTINEL, _SQL_COMMENT.sub(" ", sql))
+
+
+HISTORY_TIME_COLUMN: dict[str, str] = {
+    "metric_samples": "ts",
+    "city_events_log": "last_seen",
+    "bike_station_status": "ts",
+    "weather_observations": "observed_at",
+    "service_requests_311": "created_at",
+    "subway_positions": "ts",
+}
+WRITABLE_HISTORY_TABLES: frozenset[str] = frozenset(HISTORY_TIME_COLUMN)
+
+
+@dataclass(frozen=True, slots=True)
+class CityEventItem:
+    """One discrete thing currently present in a feed (an alert, outage, closure...)."""
+
+    item_id: str
+    category: str | None = None
+    severity: str | None = None
+    title: str | None = None
+    borough: str | None = None
+    lat: float | None = None
+    lon: float | None = None
 
 
 class Store:
@@ -208,6 +233,138 @@ class Store:
             truncated=truncated,
             elapsed_ms=round((time.perf_counter() - started) * 1000, 2),
         )
+
+    # -- history writers (contracts 0.2.0; used by packages/nyc-collect) ---------------
+
+    def upsert_metric_samples(self, rows: Iterable[Any]) -> int:
+        """Insert or replace `metric_samples` rows; idempotent on the primary key.
+
+        Each row needs the attributes of `nyc_live.services.semantic.metrics.MetricSample`
+        (metric, scope_type, scope_id, ts, value, n, borough, nta, source_feed, collector).
+        """
+        values = [
+            (
+                r.metric, r.scope_type, r.scope_id, r.ts, float(r.value), int(r.n),
+                r.borough, r.nta, r.source_feed, r.collector,
+            )
+            for r in rows
+        ]  # fmt: skip
+        if not values:
+            return 0
+        with self._lock:
+            self.conn.executemany(
+                "INSERT OR REPLACE INTO metric_samples (metric, scope_type, scope_id, ts, value, "
+                "n, borough, nta, source_feed, collector) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                values,
+            )
+        return len(values)
+
+    def observe_city_events(
+        self, source_feed: str, items: Iterable[CityEventItem], seen_at: datetime
+    ) -> tuple[int, int]:
+        """Record one successful snapshot of a feed's discrete items; returns (appeared, cleared).
+
+        An item with no open row (cleared_at NULL) for (source_feed, item_id) appears with
+        first_seen = seen_at; an open one gets last_seen = seen_at; an open row whose item is
+        absent from `items` is cleared at seen_at. Call it ONLY after a successful fetch: a
+        failed fetch is not evidence that anything cleared.
+        """
+        current = {i.item_id: i for i in items}
+        with self._lock:
+            open_ids = {
+                r[0]
+                for r in self.conn.execute(
+                    "SELECT item_id FROM city_events_log WHERE source_feed = ? "
+                    "AND cleared_at IS NULL",
+                    [source_feed],
+                ).fetchall()
+            }
+            new = [i for k, i in current.items() if k not in open_ids]
+            if new:
+                self.conn.executemany(
+                    "INSERT INTO city_events_log (source_feed, item_id, first_seen, last_seen, "
+                    "cleared_at, category, severity, title, borough, lat, lon) "
+                    "VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)",
+                    [
+                        (
+                            source_feed,
+                            i.item_id,
+                            seen_at,
+                            seen_at,
+                            i.category,
+                            i.severity,
+                            i.title,
+                            i.borough,
+                            i.lat,
+                            i.lon,
+                        )
+                        for i in new
+                    ],
+                )
+            still = [k for k in current if k in open_ids]
+            if still:
+                self.conn.executemany(
+                    "UPDATE city_events_log SET last_seen = ? WHERE source_feed = ? "
+                    "AND item_id = ? AND cleared_at IS NULL",
+                    [(seen_at, source_feed, k) for k in still],
+                )
+            gone = sorted(open_ids - set(current))
+            if gone:
+                self.conn.executemany(
+                    "UPDATE city_events_log SET cleared_at = ? WHERE source_feed = ? "
+                    "AND item_id = ? AND cleared_at IS NULL",
+                    [(seen_at, source_feed, k) for k in gone],
+                )
+        return len(new), len(gone)
+
+    def insert_rows(
+        self,
+        table: str,
+        columns: Sequence[str],
+        rows: Iterable[Sequence[Any]],
+        *,
+        replace: bool = False,
+    ) -> int:
+        """Bulk insert into a writable history table; `replace` upserts on the primary key.
+
+        Table and column names are checked against the frozen DDL, so no caller input
+        reaches SQL text unvalidated.
+        """
+        if table not in WRITABLE_HISTORY_TABLES:
+            raise ValueError(f"{table} is not a writable history table")
+        known = self._columns(table)
+        bad = [c for c in columns if c not in known]
+        if bad or not columns:
+            raise ValueError(f"unknown columns for {table}: {bad or 'none given'}")
+        values = [tuple(r) for r in rows]
+        if not values:
+            return 0
+        verb = "INSERT OR REPLACE" if replace else "INSERT OR IGNORE"
+        marks = ", ".join("?" for _ in columns)
+        with self._lock:
+            self.conn.executemany(
+                f"{verb} INTO {table} ({', '.join(columns)}) VALUES ({marks})", values
+            )
+        return len(values)
+
+    def delete_older_than(self, table: str, cutoff: datetime) -> int:
+        """Retention: delete rows older than `cutoff` (by the table's time column)."""
+        if table not in WRITABLE_HISTORY_TABLES:
+            raise ValueError(f"{table} is not a writable history table")
+        col = HISTORY_TIME_COLUMN[table]
+        with self._lock:
+            n = self.conn.execute(
+                f"SELECT count(*) FROM {table} WHERE {col} < ?", [cutoff]
+            ).fetchone()
+            self.conn.execute(f"DELETE FROM {table} WHERE {col} < ?", [cutoff])
+        return int(n[0]) if n else 0
+
+    def _columns(self, table: str) -> set[str]:
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT column_name FROM duckdb_columns() WHERE table_name = ?", [table]
+            ).fetchall()
+        return {r[0] for r in rows}
 
     # -- parquet archive ---------------------------------------------------
 

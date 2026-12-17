@@ -26,6 +26,7 @@ Python 3.12 · `uv` for deps · `ruff` + `pyright` for checks · `pytest` · `Fa
 | mcp-architect | `src/nyc_live/services/**`, `packages/nyc-mcp/**`, `tests/services/**`, `tests/mcp/**` |
 | cv-engineer | `packages/nyc-vision/**`, `tests/vision/**` |
 | dash-engineer | `packages/nyc-dash/**`, `tests/dash/**` |
+| collector | `packages/nyc-collect/**`, `tests/collect/**`, `tests/fixtures/collect/**` |
 | integration-tester | `tests/integration/**`, `tests/coverage/**` |
 | docs-writer | `README.md`, `docs/**` |
 

@@ -10,6 +10,7 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "nyc-collect",
     "nyc-dash",
     "nyc-live",
     "nyc-mcp",
@@ -944,6 +945,17 @@ sdist = { url = "https://files.pythonhosted.org/packages/f0/b5/a8fbc356f768fa5c9
 wheels = [
     { url = "https://files.pythonhosted.org/packages/23/45/caa600acfab94560807a20a64b5830d2cd3c3202b7f1328644d70b7d6bd8/nvidia_ml_py-13.610.43-py3-none-any.whl", hash = "sha256:f13c72698edef492f985cc225f14faafe68ae065a2e407f45bdf6f4b9b43fde8", size = 53163, upload-time = "2026-06-01T18:54:07.704Z" },
 ]
+
+[[package]]
+name = "nyc-collect"
+version = "0.1.0"
+source = { editable = "packages/nyc-collect" }
+dependencies = [
+    { name = "nyc-live" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "nyc-live", editable = "." }]
 
 [[package]]
 name = "nyc-dash"
