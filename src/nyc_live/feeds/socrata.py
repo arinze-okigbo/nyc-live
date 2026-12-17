@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import groupby
 from typing import Any, ClassVar
@@ -203,6 +204,29 @@ async def soda_fetch_all(
     return rows
 
 
+async def soda_get_rows(
+    client: httpx.AsyncClient,
+    settings: Settings,
+    *,
+    feed: FeedName,
+    dataset: str,
+    params: dict[str, str | int | float],
+    backoff_s: float = 0.5,
+) -> list[Row]:
+    """One un-paged SoDA GET (e.g. an aggregate ``$select=max(...)``), decoded and shape-checked."""
+    url = soda_resource_url(settings, dataset)
+    resp = await get_with_retry(
+        client,
+        url,
+        feed=feed,
+        retries=settings.http_retries,
+        params=params,
+        headers=soda_headers(settings),
+        backoff_s=backoff_s,
+    )
+    return _decode_rows(resp, feed=feed, url=url)
+
+
 def _decode_rows(resp: httpx.Response, *, feed: FeedName, url: str) -> list[Row]:
     try:
         body = resp.json()
@@ -230,6 +254,17 @@ def _decode_rows(resp: httpx.Response, *, feed: FeedName, url: str) -> list[Row]
 # ---------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class MapStats:
+    """What ``_map_rows`` did with one fetch's rows; kept on the adapter for tests and tools."""
+
+    rows: int
+    kept: int
+    unparseable: int
+    unlocated_dropped: int
+    outside_bbox_dropped: int
+
+
 class _SocrataAdapter[RecordT: BaseModel]:
     """Shared fetch/paging/bbox pipeline. Subclasses declare the query and the row mapper."""
 
@@ -250,6 +285,8 @@ class _SocrataAdapter[RecordT: BaseModel]:
         self._settings = settings
         self.ttl: timedelta = DEFAULT_TTL[self.name]
         self._limiter = RateLimiter(self.ttl)
+        self.last_map_stats: MapStats | None = None
+        """Counts from the most recent ``_map_rows`` call; None before the first fetch."""
 
     def is_configured(self) -> bool:
         return True
@@ -261,6 +298,15 @@ class _SocrataAdapter[RecordT: BaseModel]:
     def where(self, now: datetime) -> str | None:
         """Build the ``$where`` clause, or ``None`` for a recency-only query (no time filter)."""
         raise NotImplementedError
+
+    async def resolve_where(self, now: datetime) -> str | None:
+        """Async hook: the ``$where`` for this fetch, computed once per fetch.
+
+        Default delegates to :meth:`where`. A subclass whose window depends on the
+        upstream itself (collisions: 7 days back from the newest published
+        ``crash_date``) overrides this to run its cheap pre-query first.
+        """
+        return self.where(now)
 
     def parse_row(self, row: Row) -> RecordT:
         raise NotImplementedError
@@ -310,12 +356,13 @@ class _SocrataAdapter[RecordT: BaseModel]:
     async def _fetch_once(self) -> Snapshot[RecordT]:
         started = time.perf_counter()
         fetched_at = now_utc()
+        where = await self.resolve_where(fetched_at)
         rows = await soda_fetch_all(
             self._client,
             self._settings,
             feed=self.name,
             dataset=self.dataset,
-            where=self.where(fetched_at),
+            where=where,
             order=self.order,
             select=self.select,
             page_size=self.page_size,
@@ -324,7 +371,7 @@ class _SocrataAdapter[RecordT: BaseModel]:
             cap_is_truncation=self.paging_cap_is_truncation,
         )
         if not rows:
-            where_desc = self.where(fetched_at) or "no time filter (recency-only query)"
+            where_desc = where or "no time filter (recency-only query)"
             raise FeedUnavailable(
                 self.name,
                 f"{self.dataset} returned 0 rows for `{where_desc}`; "
@@ -381,6 +428,13 @@ class _SocrataAdapter[RecordT: BaseModel]:
             log.info("%s: dropped %d rows without coordinates", self.name.value, unlocated)
         if outside:
             log.info("%s: dropped %d rows outside the NYC bbox", self.name.value, outside)
+        self.last_map_stats = MapStats(
+            rows=len(rows),
+            kept=len(records),
+            unparseable=bad,
+            unlocated_dropped=unlocated,
+            outside_bbox_dropped=outside,
+        )
         return records
 
 
@@ -682,11 +736,15 @@ __all__ = [
     "DATASET_INSPECTIONS",
     "NYC_TZ",
     "InspectionsAdapter",
+    "MapStats",
     "Nyc311Adapter",
     "format_floating_timestamp",
     "inspection_rank",
+    "optional_str",
+    "parse_coord",
     "parse_floating_timestamp",
     "soda_fetch_all",
+    "soda_get_rows",
     "soda_headers",
     "soda_resource_url",
 ]

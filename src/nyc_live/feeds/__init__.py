@@ -79,6 +79,15 @@ ADAPTER_SPECS: tuple[AdapterSpec, ...] = (
     AdapterSpec(
         "nyc_live.feeds.boundaries", "BoundariesAdapter", FeedName.BOUNDARIES, "feed-civic"
     ),
+    AdapterSpec(
+        "nyc_live.feeds.collisions", "CollisionsAdapter", FeedName.COLLISIONS, "feed-civic"
+    ),
+    AdapterSpec(
+        "nyc_live.feeds.events", "PermittedEventsAdapter", FeedName.PERMITTED_EVENTS, "feed-civic"
+    ),
+    AdapterSpec(
+        "nyc_live.feeds.events", "StreetClosuresAdapter", FeedName.STREET_CLOSURES, "feed-civic"
+    ),
 )
 
 FRAME_SOURCE_SPEC = ("nyc_live.feeds.cameras", "CameraFrameSource")

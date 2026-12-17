@@ -19,10 +19,10 @@ Python 3.12 · `uv` for deps · `ruff` + `pyright` for checks · `pytest` · `Fa
 | Owner | Owns |
 |-------|------|
 | orchestrator only | `contracts.py`, `pyproject.toml`, `justfile`, `CLAUDE.md`, `.claude/**`, `src/nyc_live/{__init__,config,geo,http,cache,store,smoke}.py`, `src/nyc_live/feeds/__init__.py`, `tests/conftest.py`, `tests/test_contracts.py` |
-| feed-transit | `src/nyc_live/feeds/transit.py`, `src/nyc_live/feeds/bus.py`, `tests/feeds/test_transit*.py`, `tests/feeds/test_bus*.py`, `tests/fixtures/transit/` |
+| feed-transit | `src/nyc_live/feeds/transit.py`, `src/nyc_live/feeds/bus.py`, `src/nyc_live/feeds/accessibility.py`, `src/nyc_live/feeds/rail.py`, `src/nyc_live/feeds/ferry.py`, `tests/feeds/test_transit*.py`, `tests/feeds/test_bus*.py`, `tests/feeds/test_accessibility*.py`, `tests/feeds/test_rail*.py`, `tests/feeds/test_ferry*.py`, `tests/fixtures/transit/` |
 | feed-cameras | `src/nyc_live/feeds/cameras.py`, `src/nyc_live/feeds/ny511.py`, `tests/feeds/test_cameras*.py`, `tests/feeds/test_ny511*.py`, `tests/fixtures/cameras/` |
 | feed-micromobility | `src/nyc_live/feeds/micromobility.py`, `tests/feeds/test_micromobility*.py`, `tests/fixtures/micromobility/` |
-| feed-civic | `src/nyc_live/feeds/civic.py`, `src/nyc_live/feeds/socrata.py`, `src/nyc_live/feeds/weather.py`, `tests/feeds/test_civic*.py`, `tests/fixtures/civic/` |
+| feed-civic | `src/nyc_live/feeds/civic.py`, `src/nyc_live/feeds/socrata.py`, `src/nyc_live/feeds/weather.py`, `src/nyc_live/feeds/air.py`, `src/nyc_live/feeds/collisions.py`, `src/nyc_live/feeds/events.py`, `src/nyc_live/feeds/boundaries.py`, `tests/feeds/test_civic*.py`, `tests/feeds/test_air*.py`, `tests/feeds/test_boundaries*.py`, `tests/fixtures/civic/` |
 | mcp-architect | `src/nyc_live/services/**`, `packages/nyc-mcp/**`, `tests/services/**`, `tests/mcp/**` |
 | cv-engineer | `packages/nyc-vision/**`, `tests/vision/**` |
 | dash-engineer | `packages/nyc-dash/**`, `tests/dash/**` |

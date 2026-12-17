@@ -255,3 +255,105 @@ curl -sS -G "https://data.cityofnewyork.us/resource/9nt8-h7nd.json" \
   > "$OUT/boundaries_ntas.json"
 ```
 
+## Phase 2 Socrata feeds: collisions, permitted events, street closures
+
+Recorded 2026-12-17 ~14:23 America/New_York, anonymous (no app token). Each page
+fixture is a jq-selected subset of the adapter's own real windowed query
+(same `$select`, `$where`, `$order`), chosen to contain the edge cases the
+replay tests assert on. Run as one script; the variables carry over.
+
+```bash
+B=https://data.cityofnewyork.us/resource
+# --- collisions ---
+curl -sS -A "$UA" -G "$B/h9gi-nx95.json" \
+  ${SOCRATA_APP_TOKEN:+-H "X-App-Token: $SOCRATA_APP_TOKEN"} \
+  --data-urlencode '$select=max(crash_date) AS newest_crash_date' \
+  | jq '.' > "$OUT/collisions_max.json"
+NEWEST=$(jq -r '.[0].newest_crash_date[:10]' "$OUT/collisions_max.json")
+SINCE=$(date -d "$NEWEST - 6 days" +%Y-%m-%dT00:00:00)   # GNU date
+CSEL='collision_id,crash_date,crash_time,borough,zip_code,latitude,longitude,on_street_name,cross_street_name,off_street_name,number_of_persons_injured,number_of_persons_killed,number_of_pedestrians_injured,number_of_pedestrians_killed,number_of_cyclist_injured,number_of_cyclist_killed,number_of_motorist_injured,number_of_motorist_killed,contributing_factor_vehicle_1,contributing_factor_vehicle_2,contributing_factor_vehicle_3,contributing_factor_vehicle_4,contributing_factor_vehicle_5,vehicle_type_code1,vehicle_type_code2,vehicle_type_code_3,vehicle_type_code_4,vehicle_type_code_5'
+sleep 3
+curl -sS -A "$UA" -G "$B/h9gi-nx95.json" \
+  ${SOCRATA_APP_TOKEN:+-H "X-App-Token: $SOCRATA_APP_TOKEN"} \
+  --data-urlencode "\$select=$CSEL" \
+  --data-urlencode "\$where=crash_date >= '$SINCE'" \
+  --data-urlencode '$order=crash_date DESC, collision_id' \
+  --data-urlencode '$limit=20000' \
+  | jq '[ .[:6][],
+          (map(select(.latitude == null))[:2][]),
+          (map(select(.latitude != null and (.latitude|tonumber) == 0))[:2][]),
+          (map(select(.vehicle_type_code_3 != null))[:1][]),
+          (map(select(.contributing_factor_vehicle_2 == null))[:1][]),
+          (map(select((.number_of_persons_killed|tonumber) > 0))[:1][]) ]
+        | unique_by(.collision_id) | sort_by(.crash_date, .crash_time) | reverse' \
+  > "$OUT/collisions_page.json"
+sleep 3
+# 'Unspecified' was NYPD's placeholder until April 2025; record two real rows carrying it.
+curl -sS -A "$UA" -G "$B/h9gi-nx95.json" \
+  ${SOCRATA_APP_TOKEN:+-H "X-App-Token: $SOCRATA_APP_TOKEN"} \
+  --data-urlencode "\$select=$CSEL" \
+  --data-urlencode "\$where=crash_date = '2025-01-15T00:00:00' AND contributing_factor_vehicle_2 = 'Unspecified' AND latitude IS NOT NULL" \
+  --data-urlencode '$order=collision_id' \
+  --data-urlencode '$limit=2' \
+  | jq '.' > "$OUT/collisions_unspecified_2025.json"
+
+# --- permitted events ---
+NOW_NY=$(TZ=America/New_York date +%Y-%m-%dT%H:%M:%S)
+FROM=$(TZ=America/New_York date -d '6 hours ago' +%Y-%m-%dT%H:%M:%S)
+TO=$(TZ=America/New_York date -d '7 days' +%Y-%m-%dT%H:%M:%S)
+echo "events window $FROM .. $TO (recorded $NOW_NY NYC)"
+sleep 3
+curl -sS -A "$UA" -G "$B/tvpp-9vvx.json" \
+  ${SOCRATA_APP_TOKEN:+-H "X-App-Token: $SOCRATA_APP_TOKEN"} \
+  --data-urlencode '$select=event_id,event_name,start_date_time,end_date_time,event_agency,event_type,event_borough,event_location,street_closure_type,community_board,police_precinct' \
+  --data-urlencode "\$where=end_date_time >= '$FROM' AND start_date_time <= '$TO'" \
+  --data-urlencode '$order=start_date_time, event_id, :id' \
+  --data-urlencode '$limit=20000' \
+  | jq '[ .[:3][],
+          (map(select(.street_closure_type != "N/A"))[:3][]),
+          (map(select(.community_board | test(",.*,")))[:1][]),
+          (map(select(.police_precinct == "N/A"))[:1][]),
+          (map(select(.event_id == "887399")) | .[:3][]) ]
+        | unique_by([.event_id, .start_date_time]) | sort_by(.start_date_time, .event_id)' \
+  > "$OUT/events_page.json"
+
+# --- street closures ---
+TODAY=$(TZ=America/New_York date +%Y-%m-%dT00:00:00)
+HORIZON=$(TZ=America/New_York date -d '7 days' +%Y-%m-%dT00:00:00)
+sleep 3
+curl -sS -A "$UA" -G "$B/i6b5-j7bu.json" \
+  ${SOCRATA_APP_TOKEN:+-H "X-App-Token: $SOCRATA_APP_TOKEN"} \
+  --data-urlencode '$select=uniqueid,segmentid,onstreetname,fromstreetname,tostreetname,borough_code,purpose,work_start_date,work_end_date,the_geom' \
+  --data-urlencode "\$where=work_end_date >= '$TODAY' AND work_start_date <= '$HORIZON'" \
+  --data-urlencode '$order=work_start_date, :id' \
+  --data-urlencode '$limit=50000' \
+  > /tmp/closures_window_raw.json
+jq '( group_by(.uniqueid) | map(select(length > 1)) | .[0] ) as $dup
+    | [ (group_by(.borough_code) | map(.[0])[]), (map(select(.the_geom.coordinates[0] | length >= 5))[:1][]), $dup[] ]' \
+  /tmp/closures_window_raw.json > "$OUT/closures_page.json"
+
+for f in collisions_max collisions_page collisions_unspecified_2025 events_page closures_page; do
+  echo "$f: $(jq 'length' $OUT/$f.json)"; done
+# recorded: 1, 12, 2, 8, 8
+```
+
+What each file holds and why:
+
+* `collisions_max.json`: the `max(crash_date)` pre-query `CollisionsAdapter` runs
+  first. It returned `2026-12-14`, three days before recording.
+* `collisions_page.json` (12 rows from the 1,468-row 7-day window): includes 2 rows
+  without coordinates, 2 with the `0,0` placeholder, one with
+  `vehicle_type_code_3` (note the underscore), "Does Not Apply" factors, an absent
+  `contributing_factor_vehicle_2`, and a fatal crash.
+* `collisions_unspecified_2025.json` (2 rows): "Unspecified" was NYPD's factor
+  placeholder until April 2025 and has not appeared since. "Does Not Apply"
+  replaced it. These two real rows prove the adapter drops the older spelling too.
+* `events_page.json` (8 rows from 1,309): `N/A` closure type, `N/A`
+  board/precinct, a multi-entry board list (`"2, 4,"`), and three occurrences of
+  the recurring permit `887399`. If that permit ages out, pick any `event_id`
+  that appears more than once in the window.
+* `closures_page.json` (8 rows from 1,493): one row per `borough_code`, one
+  5-vertex line, and a `uniqueid` published twice as byte-identical rows. No row
+  anywhere in i6b5-j7bu lacked geometry on the recording date
+  (`$where=the_geom IS NULL` -> 0), so the no-geometry drop is covered by an
+  inline behaviour test, not a fixture.

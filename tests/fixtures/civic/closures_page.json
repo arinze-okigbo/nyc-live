@@ -1,0 +1,222 @@
+[
+  {
+    "uniqueid": "df42d8a03084d78e4495faf9fa79977be13f5f56968c673c5609e42df3cf0262",
+    "segmentid": "19927",
+    "onstreetname": "63 STREET",
+    "fromstreetname": "14 AVENUE",
+    "tostreetname": "NEW UTRECHT AVENUE",
+    "borough_code": "B",
+    "purpose": "CONSTRUCT OR ALTER MANHOLE &/OR CASTING",
+    "work_start_date": "2026-09-23T00:00:00.000",
+    "work_end_date": "2026-12-22T00:00:00.000",
+    "the_geom": {
+      "type": "MultiLineString",
+      "coordinates": [
+        [
+          [
+            -73.99811614337021,
+            40.62581570664503
+          ],
+          [
+            -73.99724067151365,
+            40.625288686693274
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "uniqueid": "361d7e524d0eae0d0271d32a6c7bb17da441cb1fff2ce32001295030bdaaa82c",
+    "segmentid": "31926",
+    "onstreetname": "CLARKSON STREET",
+    "fromstreetname": "7 AVENUE SOUTH",
+    "tostreetname": "HUDSON STREET",
+    "borough_code": "M",
+    "purpose": "PLACE EQUIPMENT OTHER THAN CRANE OR SHOV",
+    "work_start_date": "2026-09-18T00:00:00.000",
+    "work_end_date": "2026-12-17T00:00:00.000",
+    "the_geom": {
+      "type": "MultiLineString",
+      "coordinates": [
+        [
+          [
+            -74.00522382243867,
+            40.72933390138182
+          ],
+          [
+            -74.00697298804752,
+            40.729494990773105
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "uniqueid": "7bd303e59defddb7f673a0dfd7b2e42c15bb470187955d37bc560dfff09498c1",
+    "segmentid": "52214",
+    "onstreetname": "ELDERT LANE",
+    "fromstreetname": "JAMAICA AVENUE",
+    "tostreetname": "87 AVENUE",
+    "borough_code": "Q",
+    "purpose": "OCCUPANCY OF ROADWAY AS STIPULATED",
+    "work_start_date": "2026-09-28T00:00:00.000",
+    "work_end_date": "2026-12-24T00:00:00.000",
+    "the_geom": {
+      "type": "MultiLineString",
+      "coordinates": [
+        [
+          [
+            -73.8680588533605,
+            40.69118395786271
+          ],
+          [
+            -73.86790948478645,
+            40.69047626154667
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "uniqueid": "3707cf52aed79515d2f9b29dd7d42bfbcc776afe1a4fd397e8b8e4a27e53d1ec",
+    "segmentid": "16274",
+    "onstreetname": "TOMPKINS CIRCLE",
+    "fromstreetname": "BEND",
+    "tostreetname": "FIEDLER AVENUE",
+    "borough_code": "S",
+    "purpose": "REPLACEMENT OF POLES",
+    "work_start_date": "2026-09-18T00:00:00.000",
+    "work_end_date": "2026-12-17T00:00:00.000",
+    "the_geom": {
+      "type": "MultiLineString",
+      "coordinates": [
+        [
+          [
+            -74.08055397177222,
+            40.63590393195379
+          ],
+          [
+            -74.08072510831394,
+            40.635714035593615
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "uniqueid": "4870ec9151722f9eb4cca048bf8edc3d3241817a304cf79b9813bb42616116c5",
+    "segmentid": "81050",
+    "onstreetname": "REVIEW PLACE",
+    "fromstreetname": "VAN CORTLANDT PARK SOUTH",
+    "tostreetname": "WEST  239 STREET",
+    "borough_code": "X",
+    "purpose": "PLACE MATERIAL ON STREET",
+    "work_start_date": "2026-09-28T00:00:00.000",
+    "work_end_date": "2026-12-27T00:00:00.000",
+    "the_geom": {
+      "type": "MultiLineString",
+      "coordinates": [
+        [
+          [
+            -73.89930235559804,
+            40.88561148322374
+          ],
+          [
+            -73.89892571793736,
+            40.88638350125819
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "uniqueid": "f3fe72afa0d2ce6cf0b16127f8aaee5d3c83f76cfa22b19caea969df62ba52d6",
+    "segmentid": "16254",
+    "onstreetname": "TOMPKINS CIRCLE",
+    "fromstreetname": "BEND",
+    "tostreetname": "FIEDLER AVENUE",
+    "borough_code": "S",
+    "purpose": "REPLACEMENT OF POLES",
+    "work_start_date": "2026-09-18T00:00:00.000",
+    "work_end_date": "2026-12-17T00:00:00.000",
+    "the_geom": {
+      "type": "MultiLineString",
+      "coordinates": [
+        [
+          [
+            -74.08029539467731,
+            40.63588193482116
+          ],
+          [
+            -74.08008737837054,
+            40.63595900855477
+          ],
+          [
+            -74.07988453935174,
+            40.63604418568957
+          ],
+          [
+            -74.0796876703689,
+            40.63613715052156
+          ],
+          [
+            -74.07949754044482,
+            40.63623750722147
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "uniqueid": "00e2b215562f20544f0e0f1d61a71f809aeb33c8fe332081eed35672fd6ad2fe",
+    "segmentid": "116436",
+    "onstreetname": "WEST  233 STREET",
+    "fromstreetname": "ALBANY CRESCENT",
+    "tostreetname": "BAILEY AVENUE",
+    "borough_code": "X",
+    "purpose": "OCCUPANCY OF ROADWAY AS STIPULATED",
+    "work_start_date": "2026-12-07T00:00:00.000",
+    "work_end_date": "2026-12-19T00:00:00.000",
+    "the_geom": {
+      "type": "MultiLineString",
+      "coordinates": [
+        [
+          [
+            -73.9013328016862,
+            40.879711427059576
+          ],
+          [
+            -73.90143141603055,
+            40.87975099770002
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "uniqueid": "00e2b215562f20544f0e0f1d61a71f809aeb33c8fe332081eed35672fd6ad2fe",
+    "segmentid": "116436",
+    "onstreetname": "WEST  233 STREET",
+    "fromstreetname": "ALBANY CRESCENT",
+    "tostreetname": "BAILEY AVENUE",
+    "borough_code": "X",
+    "purpose": "OCCUPANCY OF ROADWAY AS STIPULATED",
+    "work_start_date": "2026-12-07T00:00:00.000",
+    "work_end_date": "2026-12-19T00:00:00.000",
+    "the_geom": {
+      "type": "MultiLineString",
+      "coordinates": [
+        [
+          [
+            -73.9013328016862,
+            40.879711427059576
+          ],
+          [
+            -73.90143141603055,
+            40.87975099770002
+          ]
+        ]
+      ]
+    }
+  }
+]
