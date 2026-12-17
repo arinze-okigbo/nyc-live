@@ -36,7 +36,9 @@ from nyc_live.store import Store
 from tests.integration.conftest import REPO_ROOT, check_envelope
 
 REGISTERED_FEEDS: frozenset[FeedName] = frozenset(spec.feed for spec in ADAPTER_SPECS)
-KEY_GATED: frozenset[FeedName] = frozenset({FeedName.MTA_BUS, FeedName.NY511_CAMERAS})
+KEY_GATED: frozenset[FeedName] = frozenset(
+    {FeedName.MTA_BUS, FeedName.NY511_CAMERAS, FeedName.NY511_EVENTS}
+)
 RETRY_BUDGET_S = 1.0
 """How long a retry of an already-failed feed may take before it is a hang."""
 

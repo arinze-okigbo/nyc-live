@@ -1,4 +1,6 @@
-"""Ny511CamerasAdapter: key-gated skip path, plus a minimal configured-path mapping check."""
+"""Ny511CamerasAdapter: key-gated skip path, a minimal configured-path mapping check, and the
+replatform guards (the legacy getcameras URL serves the 511NY SPA since ~2026-12-09; the new
+camera inventory is documented as XML and is issued only on approval of a feed request)."""
 
 from __future__ import annotations
 
@@ -19,7 +21,7 @@ from nyc_live.contracts import (
     FeedUnavailable,
 )
 from nyc_live.feeds import ADAPTER_SPECS
-from nyc_live.feeds.ny511 import NY511_CAMERAS_URL, Ny511CamerasAdapter
+from nyc_live.feeds.ny511 import NY511_CAMERAS_URL, Ny511CamerasAdapter, reject_non_feed_body
 from nyc_live.http import make_client
 
 
@@ -66,7 +68,7 @@ async def test_skips_cleanly_without_key(
 async def test_configured_path_maps_and_keeps_only_nyc(
     client: httpx.AsyncClient, unkeyed_settings: Settings, respx_mock: respx.MockRouter
 ) -> None:
-    # Inline rows in the documented 511NY shape; not upstream data.
+    # Inline rows in the retired 511NY API's shape; not upstream data.
     rows = [
         {
             "ID": "NYC-1",
@@ -100,3 +102,42 @@ async def test_configured_path_maps_and_keeps_only_nyc(
     (cam,) = snap.records
     assert cam.id == "NYC-1" and cam.source is CameraSource.NY511
     assert cam.is_online is True and cam.roadway == "I-278" and cam.direction == "Eastbound"
+
+
+@pytest.mark.parametrize(
+    ("ctype", "body", "needle"),
+    [
+        ("text/html", b'<!doctype html>\n<html lang="en">', "HTML page, not a data feed"),
+        ("application/xml", b"<?xml version='1.0'?>", "XML"),
+    ],
+)
+async def test_configured_path_names_html_and_xml_bodies(
+    client: httpx.AsyncClient,
+    unkeyed_settings: Settings,
+    respx_mock: respx.MockRouter,
+    ctype: str,
+    body: bytes,
+    needle: str,
+) -> None:
+    settings = unkeyed_settings.model_copy(update={"ny511_api_key": "test-key"})
+    respx_mock.get(NY511_CAMERAS_URL).mock(
+        return_value=httpx.Response(200, headers={"content-type": ctype}, content=body)
+    )
+    with pytest.raises(FeedUnavailable) as exc:
+        await Ny511CamerasAdapter(client=client, settings=settings).fetch()
+    assert exc.value.kind is ErrorKind.UPSTREAM_PARSE
+    assert needle in exc.value.message
+    assert "test-key" not in exc.value.message
+
+
+@pytest.mark.live
+async def test_live_legacy_getcameras_is_retired_and_detected(settings: Settings) -> None:
+    """Canary: the legacy URL serves the SPA shell. Sends no key."""
+    async with make_client(settings) as c:
+        resp = await c.get(NY511_CAMERAS_URL, params={"format": "json"})
+    assert resp.status_code == 200
+    with pytest.raises(FeedUnavailable) as exc:
+        reject_non_feed_body(
+            resp, feed=FeedName.NY511_CAMERAS, url=NY511_CAMERAS_URL, what="camera list"
+        )
+    assert "HTML page" in exc.value.message

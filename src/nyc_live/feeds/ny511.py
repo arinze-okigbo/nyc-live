@@ -1,19 +1,40 @@
-"""511NY feeds: the live statewide *events* adapter and the key-gated cameras stub.
+"""511NY feeds: the statewide *events* adapter and the cameras adapter. Both key-gated.
 
-``NY511EventsAdapter`` (``GET https://511ny.org/api/getevents?format=json``) is
-the live one -- incidents, closures, roadwork, special events and transit
-operations. It is **not** key-gated; see the class docstring for why.
+STATUS AS OF 2026-12-17 (re-verified by feed-cameras)
+-----------------------------------------------------
+511ny.org was replatformed around 2026-12-09 onto a Castle Rock "CARS" single-page
+app. Every path on the host -- including the legacy ``/api/getevents``,
+``/api/getcameras`` and ``/api/v2/get/*`` -- now answers ``200 text/html`` with the
+SPA shell (S3 object ``last-modified: Wed, 09 Dec 2026 03:40:28 GMT``,
+``x-cache: Error from cloudfront``). The keyless JSON API these adapters were built
+on is gone.
 
-``Ny511CamerasAdapter`` is still a stub:
+511NY's "For Developers" page (help page 24, last modified 2026-12-04) now lists
+the public feeds as "Traffic events (JSON)", "Camera inventory (XML)", winter road
+conditions and message signs, and says: "To request access, complete the 511NY
+Data Feed Request Form ... Access requests are reviewed and granted on a weekly
+basis. If approved for use, you will receive instructions for accessing the data
+feeds & documentation." The feed URLs, auth scheme and response shapes are
+therefore *not* public. The Terms of Use (2026-09-18) forbid using "any robot,
+spider, or other automated program ... to ... extract information from 511NY,
+except as permitted under the 511NY Developer Access Agreement" and forbid reverse
+engineering, so the SPA's own backend (``api-511x-nysdot.carsprogram.org``) is not
+an option even though it answers keylessly.
 
-* ``is_configured()`` is False when ``NY511_API_KEY`` is empty and ``fetch()``
-  raises ``FeedNotConfigured`` so the registry and ``just smoke`` skip it cleanly.
-* When a key is present, ``fetch()`` calls the documented
-  ``GET https://511ny.org/api/getcameras?key=...&format=json`` endpoint and maps
-  the statewide list into ``Camera`` records, keeping only the NYC bbox.
+So both adapters are gated on ``NY511_API_KEY`` (the credential NYSDOT issues on
+approval): ``is_configured()`` is False without it and ``fetch()`` raises
+``FeedNotConfigured``, which the registry and ``just smoke`` skip cleanly.
 
-FIELD MAPPING ASSUMPTIONS (unverified live; confirm when a key is available)
------------------------------------------------------------------------------
+With a key set, each adapter GETs its URL with ``key`` and ``format=json`` and maps
+the response with the field names of the *retired* API. That mapping is
+**unverified against the new feeds**: the param names, URLs and field names come
+from the old API, and the new camera inventory is documented as XML, which this
+module does not parse. If the configured URL still serves the SPA, or anything
+else that is not a feed, ``fetch()`` fails loud with ``ErrorKind.UPSTREAM_PARSE``
+and a message saying why -- it never returns an empty snapshot.
+
+LEGACY CAMERA FIELD MAPPING (retired API; unverified against the new feed)
+--------------------------------------------------------------------------
     Camera.id        <- "ID"        | "id"
     Camera.name      <- "Name"      | "name"
     Camera.lat       <- "Latitude"  | "latitude" | "lat"
@@ -24,7 +45,7 @@ FIELD MAPPING ASSUMPTIONS (unverified live; confirm when a key is available)
     Camera.direction <- "DirectionOfTravel" | "directionOfTravel" | "direction"
     Camera.area      <- "County" | "county" | "Region" | "region"
 
-The key is sent as a query parameter (that is how the 511NY API works) and is
+The key is sent as a query parameter (that is how the retired API worked) and is
 never included in error messages or logged URLs.
 """
 
@@ -66,8 +87,45 @@ NY511_CAMERAS_URL = "https://511ny.org/api/getcameras"
 # The events URL is NOT a constant here: it lives in Settings.ny511_events_url
 # (NYC_LIVE_NY511_EVENTS_URL) so it is env-overridable like every other upstream.
 
+NY511_REPLATFORM_NOTE = (
+    "511ny.org was replatformed around 2026-12-09 and its legacy keyless API now serves "
+    "the web app; feed URLs and documentation are issued by NYSDOT on approval of a "
+    "511NY Data Feed Request (see https://511ny.org/help/24)"
+)
+
+
+def reject_non_feed_body(resp: httpx.Response, *, feed: FeedName, url: str, what: str) -> None:
+    """Raise UPSTREAM_PARSE with a reason if ``resp`` is clearly not a JSON feed body.
+
+    Catches the two failure modes actually observed or documented: the 511NY SPA
+    shell (``text/html``), which every legacy path returns since the replatform,
+    and XML, which is how the new camera inventory is documented. Neither is
+    parsed; both are named so the error says what to fix instead of a bare JSON
+    decode error.
+    """
+    ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
+    head = resp.content[:64].lstrip().lower()
+    if ctype == "text/html" or head.startswith((b"<!doctype html", b"<html")):
+        raise FeedUnavailable(
+            feed,
+            f"{what} URL returned an HTML page, not a data feed. {NY511_REPLATFORM_NOTE}.",
+            kind=ErrorKind.UPSTREAM_PARSE,
+            url=url,
+            upstream_status=resp.status_code,
+        )
+    if ctype in ("application/xml", "text/xml") or head.startswith(b"<?xml"):
+        raise FeedUnavailable(
+            feed,
+            f"{what} is XML; this adapter only maps the retired JSON shape and has no "
+            "verified mapping for the new XML feed yet",
+            kind=ErrorKind.UPSTREAM_PARSE,
+            url=url,
+            upstream_status=resp.status_code,
+        )
+
+
 # ---------------------------------------------------------------------------
-# 511NY cameras (key-gated stub)
+# 511NY cameras (key-gated; legacy mapping unverified against the new feed)
 # ---------------------------------------------------------------------------
 
 _ID_KEYS = ("ID", "id")
@@ -171,6 +229,7 @@ class Ny511CamerasAdapter:
             params={"key": key, "format": "json"},
         )
         latency_ms = round((time.perf_counter() - started) * 1000, 1)
+        reject_non_feed_body(resp, feed=self.name, url=self.list_url, what="camera list")
         try:
             payload = resp.json()
         except ValueError as exc:
@@ -212,7 +271,7 @@ class Ny511CamerasAdapter:
 
 
 # ---------------------------------------------------------------------------
-# 511NY events (live, keyless)
+# 511NY events (key-gated since the 2026-12 replatform)
 # ---------------------------------------------------------------------------
 
 FEED_EVENTS = FeedName.NY511_EVENTS.value
@@ -507,22 +566,18 @@ def parse_ny511_event_list(rows: Sequence[Any]) -> tuple[list[NY511Event], int, 
 class NY511EventsAdapter:
     """FeedAdapter[NY511Event] over 511NY's statewide event feed, filtered to NYC.
 
-    NOT key-gated, on purpose. ``getevents`` answers ``format=json`` requests
-    with the full 2,420-event payload and no key at all, and it ignores the
-    ``key`` parameter entirely -- a deliberately invalid key returns the same
-    byte-identical 200 (verified 2026-09-09). Gating this feed on
-    ``NY511_API_KEY`` would therefore switch off a working live incident layer
-    for every deployment that has no key, which is all of them today, and
-    ``FeedNotConfigured`` is exactly the wrong signal for an endpoint that is
-    serving data. So ``is_configured()`` is always True and the key is sent
-    *only* when one happens to be set, which costs nothing now and is already
-    correct if 511NY starts enforcing keys here as it does on ``getcameras``.
+    Key-gated on ``NY511_API_KEY``, exactly like ``Ny511CamerasAdapter``. Until
+    2026-12 this was keyless (``getevents`` served ~2,400 events to anyone and
+    ignored ``key``); that endpoint now returns the 511NY web app, and the
+    replacement "Traffic events (JSON)" feed is issued only on approval of a
+    511NY Data Feed Request. See the module docstring for the evidence.
 
-    If it ever does start enforcing, the failure is loud rather than an empty
-    layer: a 401/403 raises ``FeedUnavailable`` with ``ErrorKind.UPSTREAM_HTTP``
-    and a message naming ``NY511_API_KEY``, so the feed goes to
-    ``status="error"``. It is not reported as ``NOT_CONFIGURED``, which
-    ``smoke``/``FeedHealth`` treat as an intentional, benign skip.
+    Without a key: ``is_configured()`` is False and ``fetch()`` raises
+    ``FeedNotConfigured`` before any network I/O. With a key: GET
+    ``Settings.ny511_events_url`` with ``key`` and ``format=json`` and map the
+    rows with the retired API's field names (unverified against the new feed).
+    A 401/403 is ``UPSTREAM_HTTP`` naming the env var; an HTML body (the SPA,
+    i.e. the URL was never repointed) is ``UPSTREAM_PARSE`` naming the replatform.
     """
 
     name: FeedName = FeedName.NY511_EVENTS
@@ -543,19 +598,22 @@ class NY511EventsAdapter:
         self.source_url = base_url or settings.ny511_events_url
         self._limiter = RateLimiter(self.ttl)
 
+    def _key(self) -> str:
+        return (self.settings.ny511_api_key or "").strip()
+
     def is_configured(self) -> bool:
-        return True
+        return bool(self._key())
 
     def request_params(self) -> dict[str, str]:
-        """``format=json`` is mandatory (a bare ``getevents`` 404s). The key rides along
-        only when configured, and never appears in ``source_url`` or in an error."""
-        params = {"format": "json"}
-        key = (self.settings.ny511_api_key or "").strip()
-        if key:
-            params["key"] = key
-        return params
+        """``key`` + ``format=json``, the retired API's convention (unverified on the new
+        feed). The key never appears in ``source_url`` or in an error message."""
+        if not self.is_configured():
+            raise FeedNotConfigured(self.name, self.env_var)
+        return {"format": "json", "key": self._key()}
 
     async def fetch(self) -> Snapshot[NY511Event]:
+        if not self.is_configured():
+            raise FeedNotConfigured(self.name, self.env_var)
         await self._limiter.wait(self.name.value)
         try:
             return await self._fetch_once()
@@ -570,6 +628,7 @@ class NY511EventsAdapter:
         fetched_at = now_utc()
         resp = await self._get()
         latency_ms = round((time.perf_counter() - started) * 1000, 1)
+        reject_non_feed_body(resp, feed=self.name, url=self.source_url, what="event list")
         try:
             payload = resp.json()
         except ValueError as exc:
@@ -626,13 +685,11 @@ class NY511EventsAdapter:
         except FeedUnavailable as exc:
             if exc.upstream_status not in (401, 403):
                 raise
-            configured = bool((self.settings.ny511_api_key or "").strip())
-            state = "the configured key was rejected" if configured else "no key was sent"
             raise FeedUnavailable(
                 self.name,
-                f"HTTP {exc.upstream_status} from 511NY getevents: {state}. This endpoint "
-                f"served the full feed keylessly as of 2026-09-09; if that has changed, set "
-                f"{self.env_var} to a valid 511NY key.",
+                f"HTTP {exc.upstream_status} from 511NY events: the configured "
+                f"{self.env_var} was rejected. Check the key and URL against the "
+                f"documentation NYSDOT issued with feed access.",
                 kind=ErrorKind.UPSTREAM_HTTP,
                 url=self.source_url,
                 upstream_status=exc.upstream_status,
@@ -644,6 +701,7 @@ __all__ = [
     "NY511_CAMERAS_URL",
     "NY511_ENV_VAR",
     "NY511_NO_DATA",
+    "NY511_REPLATFORM_NOTE",
     "NY511_TIMESTAMP_FORMAT",
     "POLYLINE_MAX_ORIGIN_OFFSET_DEG",
     "POLYLINE_PRECISION",
@@ -658,5 +716,6 @@ __all__ = [
     "parse_ny511_event_list",
     "parse_ny511_severity",
     "parse_ny511_timestamp",
+    "reject_non_feed_body",
     "unrecognized_severity",
 ]

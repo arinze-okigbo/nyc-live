@@ -50,9 +50,10 @@ class Settings(BaseSettings):
         default="https://511ny.org/api/getevents",
         alias="NYC_LIVE_NY511_EVENTS_URL",
         description=(
-            "511NY incidents/closures/roadwork. Answers keyless today and ignores the key "
-            "parameter entirely (an invalid key returns a byte-identical 200), so the "
-            "adapter is deliberately not key-gated; NY511_API_KEY is appended when set."
+            "511NY traffic events. Key-gated on NY511_API_KEY since 511ny.org was "
+            "replatformed (~2026-12-09); the legacy default now serves the web app, and the "
+            "adapter fails loud on that HTML. Set this to the feed URL in NYSDOT's developer "
+            "documentation once access is granted (https://511ny.org/help/24)."
         ),
     )
     air_quality_base: str = Field(

@@ -1,8 +1,13 @@
-"""NY511EventsAdapter: unit tests for the parsers, a fixture replay, and one live test.
+"""NY511EventsAdapter: parsers, key-gating, a legacy fixture replay, and live checks.
 
 The fixture (`tests/fixtures/cameras/ny511_events.json`) is a trimmed copy of a real
 `GET https://511ny.org/api/getevents?format=json` response recorded on 2026-09-09 --
 see `tests/fixtures/cameras/RECORD.md` for the exact command. Nothing here is invented.
+
+That endpoint was retired when 511ny.org was replatformed (~2026-12-09); the new
+"Traffic events (JSON)" feed is issued only on approval of a 511NY Data Feed Request,
+so the adapter is now key-gated on NY511_API_KEY. The fixture still pins the legacy
+field mapping the keyed path uses; that mapping is unverified against the new feed.
 """
 
 from __future__ import annotations
@@ -24,12 +29,14 @@ from nyc_live.contracts import (
     ErrorKind,
     FeedAdapter,
     FeedName,
+    FeedNotConfigured,
     FeedUnavailable,
     NY511Event,
     NY511Severity,
 )
 from nyc_live.feeds import ADAPTER_SPECS, load_adapters
 from nyc_live.feeds.ny511 import (
+    NY511_ENV_VAR,
     POLYLINE_PRECISION,
     NY511EventsAdapter,
     decode_polyline,
@@ -38,6 +45,7 @@ from nyc_live.feeds.ny511 import (
     parse_ny511_event_list,
     parse_ny511_severity,
     parse_ny511_timestamp,
+    reject_non_feed_body,
     unrecognized_severity,
 )
 from nyc_live.geo import in_nyc_bbox
@@ -45,6 +53,8 @@ from nyc_live.http import make_client
 
 EVENTS_URL = "https://511ny.test/api/getevents"
 FIXTURE_NAME = "ny511_events.json"
+TEST_KEY = "test-key"  # placeholder; never a real credential
+LEGACY_EVENTS_URL = "https://511ny.org/api/getevents"
 
 # One real row from the recorded fixture, kept inline so the error-path tests can
 # mutate a single field without hand-writing a fake event.
@@ -79,6 +89,12 @@ NYC_ROW: dict[str, object] = {
 
 @pytest.fixture
 def ev_settings(settings: Settings) -> Settings:
+    """Keyed: the adapter only touches the network when NY511_API_KEY is set."""
+    return settings.model_copy(update={"http_retries": 0, "ny511_api_key": TEST_KEY})
+
+
+@pytest.fixture
+def unkeyed_settings(settings: Settings) -> Settings:
     return settings.model_copy(update={"http_retries": 0, "ny511_api_key": None})
 
 
@@ -333,7 +349,6 @@ def test_url_comes_from_settings_not_a_hardcoded_constant(
     client: httpx.AsyncClient, ev_settings: Settings
 ) -> None:
     """Env-overridable like every other upstream (NYC_LIVE_NY511_EVENTS_URL)."""
-    assert ev_settings.ny511_events_url == "https://511ny.org/api/getevents"
     default = NY511EventsAdapter(client=client, settings=ev_settings)
     assert default.source_url == ev_settings.ny511_events_url
 
@@ -343,15 +358,51 @@ def test_url_comes_from_settings_not_a_hardcoded_constant(
     )
 
 
-def test_is_configured_without_a_key(client: httpx.AsyncClient, ev_settings: Settings) -> None:
-    """Not key-gated: getevents serves the full feed keylessly and ignores `key`."""
-    assert adapter(client, ev_settings).is_configured() is True
-    assert adapter(client, ev_settings).request_params() == {"format": "json"}
+@pytest.mark.parametrize("key", [None, "", "   "])
+async def test_not_configured_without_a_key(
+    client: httpx.AsyncClient,
+    unkeyed_settings: Settings,
+    respx_mock: respx.MockRouter,
+    key: str | None,
+) -> None:
+    """Key-gated like ny511_cameras: a clean NOT_CONFIGURED skip, no network I/O."""
+    a = adapter(client, unkeyed_settings.model_copy(update={"ny511_api_key": key}))
+    assert a.is_configured() is False
+    with pytest.raises(FeedNotConfigured) as exc:
+        await a.fetch()
+    assert isinstance(exc.value, FeedUnavailable)
+    assert exc.value.kind is ErrorKind.NOT_CONFIGURED
+    assert exc.value.env_var == NY511_ENV_VAR == "NY511_API_KEY"
+    assert exc.value.feed is FeedName.NY511_EVENTS
+    with pytest.raises(FeedNotConfigured):
+        a.request_params()
+    assert not respx_mock.calls
+
+
+async def test_registry_skips_it_without_a_key(unkeyed_settings: Settings) -> None:
+    async with make_client(unkeyed_settings) as c:
+        (a,) = [x for x in load_adapters(c, unkeyed_settings) if x.name is FeedName.NY511_EVENTS]
+        assert a.is_configured() is False
 
 
 def test_key_is_sent_when_configured(client: httpx.AsyncClient, ev_settings: Settings) -> None:
+    a = adapter(client, ev_settings)
+    assert a.is_configured() is True
+    assert a.request_params() == {"format": "json", "key": TEST_KEY}
     keyed = ev_settings.model_copy(update={"ny511_api_key": "  abc123  "})
     assert adapter(client, keyed).request_params() == {"format": "json", "key": "abc123"}
+
+
+async def test_key_never_leaks_into_source_url_or_errors(
+    client: httpx.AsyncClient, ev_settings: Settings, respx_mock: respx.MockRouter
+) -> None:
+    respx_mock.get(EVENTS_URL).mock(return_value=httpx.Response(403, text="denied"))
+    a = adapter(client, ev_settings)
+    with pytest.raises(FeedUnavailable) as exc:
+        await a.fetch()
+    assert TEST_KEY not in a.source_url
+    assert TEST_KEY not in exc.value.message
+    assert TEST_KEY not in (exc.value.url or "")
 
 
 async def test_fetch_filters_to_nyc_and_logs_the_drop(
@@ -370,7 +421,7 @@ async def test_fetch_filters_to_nyc_and_logs_the_drop(
 
     assert route.call_count == 1
     assert route.calls.last.request.url.params["format"] == "json"
-    assert "key" not in route.calls.last.request.url.params
+    assert route.calls.last.request.url.params["key"] == TEST_KEY
     assert snap.feed is FeedName.NY511_EVENTS
     assert snap.source_url == EVENTS_URL
     assert snap.stale_after - snap.fetched_at == DEFAULT_TTL[FeedName.NY511_EVENTS]
@@ -402,10 +453,49 @@ async def test_non_array_body_is_a_parse_error(
 async def test_non_json_body_is_a_parse_error(
     client: httpx.AsyncClient, ev_settings: Settings, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.get(EVENTS_URL).mock(return_value=httpx.Response(200, text="<html>nope</html>"))
+    respx_mock.get(EVENTS_URL).mock(return_value=httpx.Response(200, text="not json {"))
     with pytest.raises(FeedUnavailable) as exc:
         await adapter(client, ev_settings).fetch()
     assert exc.value.kind is ErrorKind.UPSTREAM_PARSE
+    assert "not valid JSON" in exc.value.message
+
+
+@pytest.mark.parametrize(
+    ("headers", "body"),
+    [
+        ({"content-type": "text/html"}, b'<!doctype html>\n<html lang="en">'),
+        ({"content-type": "application/octet-stream"}, b"  <!DOCTYPE html><html>"),
+    ],
+)
+async def test_html_body_names_the_replatform(
+    client: httpx.AsyncClient,
+    ev_settings: Settings,
+    respx_mock: respx.MockRouter,
+    headers: dict[str, str],
+    body: bytes,
+) -> None:
+    """The observed 2026-12 failure: the URL serves the 511NY SPA shell with a 200."""
+    respx_mock.get(EVENTS_URL).mock(return_value=httpx.Response(200, headers=headers, content=body))
+    with pytest.raises(FeedUnavailable) as exc:
+        await adapter(client, ev_settings).fetch()
+    assert exc.value.kind is ErrorKind.UPSTREAM_PARSE
+    assert exc.value.upstream_status == 200
+    assert "HTML page, not a data feed" in exc.value.message
+    assert "replatformed" in exc.value.message
+
+
+async def test_xml_body_is_named_not_misparsed(
+    client: httpx.AsyncClient, ev_settings: Settings, respx_mock: respx.MockRouter
+) -> None:
+    respx_mock.get(EVENTS_URL).mock(
+        return_value=httpx.Response(
+            200, headers={"content-type": "application/xml"}, content=b"<?xml version='1.0'?>"
+        )
+    )
+    with pytest.raises(FeedUnavailable) as exc:
+        await adapter(client, ev_settings).fetch()
+    assert exc.value.kind is ErrorKind.UPSTREAM_PARSE
+    assert "XML" in exc.value.message
 
 
 @pytest.mark.parametrize("status", [401, 403])
@@ -415,8 +505,8 @@ async def test_auth_failure_is_loud_and_names_the_env_var(
     respx_mock: respx.MockRouter,
     status: int,
 ) -> None:
-    """If 511NY ever starts enforcing keys here, the layer goes red -- it never empties,
-    and it is not mislabelled NOT_CONFIGURED (which smoke/health treat as a benign skip)."""
+    """A rejected key turns the layer red -- it never empties, and it is not
+    mislabelled NOT_CONFIGURED (which smoke/health treat as a benign skip)."""
     respx_mock.get(EVENTS_URL).mock(return_value=httpx.Response(status, text="denied"))
     with pytest.raises(FeedUnavailable) as exc:
         await adapter(client, ev_settings).fetch()
@@ -522,12 +612,36 @@ def test_recorded_timestamps_are_day_first(recorded_events: list[dict[str, objec
 
 
 @pytest.mark.live
+async def test_live_legacy_endpoint_is_retired_and_detected(settings: Settings) -> None:
+    """Canary for the 2026-12 replatform: the legacy keyless URL serves the SPA shell.
+
+    Sends no key. Asserts the adapter's HTML detection fires on the *real* response.
+    If this starts failing because the body is JSON again, 511NY restored the legacy
+    API and the key-gating decision should be revisited -- that is the point.
+    """
+    async with make_client(settings) as client:
+        resp = await client.get(LEGACY_EVENTS_URL, params={"format": "json"})
+    assert resp.status_code == 200
+    with pytest.raises(FeedUnavailable) as exc:
+        reject_non_feed_body(
+            resp, feed=FeedName.NY511_EVENTS, url=LEGACY_EVENTS_URL, what="event list"
+        )
+    assert exc.value.kind is ErrorKind.UPSTREAM_PARSE
+    assert "HTML page" in exc.value.message
+
+
+@pytest.mark.live
 async def test_live_ny511_events(settings: Settings) -> None:
+    """Runs only with a real NY511_API_KEY (and, until the lead repoints it, a
+    NYC_LIVE_NY511_EVENTS_URL from NYSDOT's docs). Without one it skips: the
+    keyed mapping has never been exercised against the new feed."""
+    if not (settings.ny511_api_key or "").strip():
+        pytest.skip("NY511_API_KEY not set; 511NY feed access is granted on request")
     async with make_client(settings) as client:
         snap = await NY511EventsAdapter(client=client, settings=settings).fetch()
 
     assert snap.feed is FeedName.NY511_EVENTS
-    assert snap.source_url == settings.ny511_events_url == "https://511ny.org/api/getevents"
+    assert snap.source_url == settings.ny511_events_url
     # ~890 of ~2,420 statewide events were inside the bbox on 2026-09-09; this is a
     # floor loose enough for a quiet night, tight enough to catch a broken filter.
     assert len(snap.records) > 200, f"only {len(snap.records)} NYC events"

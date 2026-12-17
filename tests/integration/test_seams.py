@@ -252,7 +252,7 @@ async def test_every_feed_can_be_redirected_by_settings(
     redirected = integration_settings.model_copy(
         update={name: f"{marker}/{name}" for name in url_fields}
     )
-    key_gated = {FeedName.MTA_BUS, FeedName.NY511_CAMERAS}
+    key_gated = {FeedName.MTA_BUS, FeedName.NY511_CAMERAS, FeedName.NY511_EVENTS}
     async with open_services(redirected, open_store=False, strict=True) as svc:
         stops_url = svc.registry[FeedName.MTA_SUBWAY_STOPS].adapter.source_url  # type: ignore[attr-defined]
         envelopes = await svc.registry.refresh_all()
