@@ -52,7 +52,10 @@ async def test_feed_health_means_the_same_thing_to_nyc_mcp_and_nyc_dash(
         mcp_payload = (await client.call_tool("feed_health", {})).structured_content
     dash_payload = health_payload(services)
     assert isinstance(mcp_payload, dict)
-    assert set(mcp_payload) == set(dash_payload)
+    # feed_health is additive over the legacy shape: dash's keys keep their meaning, and the
+    # SemanticAnswer keys sit beside them (Phase 3).
+    assert set(dash_payload) <= set(mcp_payload)
+    assert {"semantic_version", "sections", "provenance"} <= set(mcp_payload)
     assert mcp_payload["store"] == dash_payload["store"]
     mcp_feeds = {f["feed"]: f for f in mcp_payload["feeds"]}
     dash_feeds = {f["feed"]: f for f in dash_payload["feeds"]}

@@ -238,9 +238,15 @@ def check_envelope(payload: dict[str, Any], *, feed: FeedName | None = None) -> 
         no error is only legal for a feed that really returned zero records, so we
         additionally require `total_before_filter` to be present on non-error results.
     """
-    assert set(payload) == ENVELOPE_KEYS, (
-        f"envelope keys {sorted(set(payload) ^ ENVELOPE_KEYS)} differ from contracts.Envelope"
+    # One documented additive key: a deprecated tool (query_warehouse, Phase 3) carries a
+    # `deprecation` notice beside the unchanged Envelope keys.
+    keys = set(payload) - {"deprecation"}
+    assert keys == ENVELOPE_KEYS, (
+        f"envelope keys {sorted(keys ^ ENVELOPE_KEYS)} differ from contracts.Envelope"
     )
+    if "deprecation" in payload:
+        notice = payload["deprecation"]
+        assert notice.get("replacement") and notice.get("removal_version"), notice
     status = payload["status"]
     assert status in {"fresh", "stale", "error"}, f"illegal envelope status {status!r}"
     if feed is not None:

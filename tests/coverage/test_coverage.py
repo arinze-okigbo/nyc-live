@@ -59,6 +59,8 @@ async def _args(client: Client, call: Call, live: bool) -> dict[str, Any]:
 
 
 def _check_semantic(q: Question, call: Call, out: dict[str, Any], live: bool) -> list[str]:
+    if call.tool == "feed_health":  # additive legacy keys beside the SemanticAnswer
+        out = {k: v for k, v in out.items() if k not in {"checked_at", "store", "feeds"}}
     ans = SemanticAnswer.model_validate(out)  # shape, provenance and Missing typing
     problems: list[str] = []
     assert ans.provenance, f"{q.id}/{call.tool}: answer has no provenance"

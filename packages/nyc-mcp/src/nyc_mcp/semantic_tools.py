@@ -13,7 +13,7 @@ from nyc_live.services.semantic.history import Agg, Bucket
 from nyc_live.services.semantic.metrics import METRICS_BY_NAME, ScopeType
 from nyc_live.services.semantic.transit import TransitMode
 from nyc_live.services.semantic.types import SemanticAnswer
-from nyc_mcp._helpers import GetServices, aware
+from nyc_mcp._helpers import GetServices, aware, legacy_feed_health
 
 BOROUGH_TEXT = "MANHATTAN, BROOKLYN, QUEENS, BRONX or STATEN ISLAND (case-insensitive)"
 
@@ -236,12 +236,16 @@ def register_semantic_tools(mcp: FastMCP, get: GetServices) -> None:
             "reads cached state only and fetches nothing. Call this first when another tool "
             f"returns Missing sections or an error status. {SHAPE_TEXT} {FRESHNESS_TEXT} "
             "Failure modes: unconfigured key-gated feeds report `not_configured`; a "
-            "refresh can be slow when upstreams time out. The pre-0.3 envelope shape is "
-            "still available as feed_health_v0. Example: feed_health(refresh=true)."
+            "refresh can be slow when upstreams time out. Backward compatible: the pre-0.3 keys "
+            "`checked_at`, `store` and `feeds` are still returned alongside the SemanticAnswer "
+            "keys. Example: feed_health(refresh=true)."
         )
     )
     async def feed_health(*, refresh: bool = False) -> dict[str, Any]:
         try:
-            return dump_answer(await sem.feed_health_report(get(), refresh=refresh))
+            answer = dump_answer(await sem.feed_health_report(get(), refresh=refresh))
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
+        # Additive over the pre-0.3 shape: legacy keys {checked_at, store, feeds} keep their
+        # meaning (taken after any refresh) and the SemanticAnswer keys sit beside them.
+        return {**legacy_feed_health(get()), **answer}

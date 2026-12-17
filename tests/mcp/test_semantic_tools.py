@@ -200,7 +200,11 @@ async def test_semantic_tool_passes_arguments_and_returns_answer_json(
     out = result.structured_content
     assert out is not None
     # exactly SemanticAnswer.model_dump(mode="json")
-    assert out == fake_answer(fn).model_dump(mode="json")
+    answer = fake_answer(fn).model_dump(mode="json")
+    if tool == "feed_health":  # additive over the legacy {checked_at, store, feeds} shape
+        assert {"checked_at", "store", "feeds"} <= set(out)
+        out = {k: v for k, v in out.items() if k not in {"checked_at", "store", "feeds"}}
+    assert out == answer
     assert out["semantic_version"] == "1.0"
     assert out["asked_at"].startswith("2026-09-08T12:00:00")
     assert out["sections"]["bikes"]["kind"] == "section"

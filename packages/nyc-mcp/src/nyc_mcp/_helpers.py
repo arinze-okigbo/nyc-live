@@ -16,6 +16,7 @@ from nyc_live.contracts import (
     FeedName,
     FeedUnavailable,
     GeoQuery,
+    now_utc,
 )
 from nyc_live.services import Services
 
@@ -75,3 +76,17 @@ def aware(dt: datetime | None) -> datetime | None:
     if dt is not None and dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
     return dt
+
+
+def legacy_feed_health(svc: Any) -> dict[str, Any]:
+    """The pre-0.3 feed_health shape: `{checked_at, store, feeds}`. Kept verbatim."""
+    store = svc.store
+    return {
+        "checked_at": now_utc().isoformat(),
+        "store": {
+            "path": str(svc.settings.duckdb_path),
+            "open": store is not None,
+            "read_only": store.read_only if store is not None else None,
+        },
+        "feeds": [h.model_dump(mode="json") for h in svc.registry.health()],
+    }

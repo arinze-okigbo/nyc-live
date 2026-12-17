@@ -256,7 +256,9 @@ async def test_the_warehouse_is_still_intact_after_the_write_attempts(mcp: Clien
 async def test_feed_health_covers_every_registered_feed(mcp: Client) -> None:
     health = (await mcp.call_tool("feed_health", {})).structured_content
     assert isinstance(health, dict)
-    assert set(health) == {"checked_at", "store", "feeds"}
+    # legacy keys unchanged; Phase 3 adds the SemanticAnswer keys beside them
+    assert {"checked_at", "store", "feeds"} <= set(health)
+    assert {"semantic_version", "sections", "provenance"} <= set(health)
     feeds = {f["feed"]: f for f in health["feeds"]}
     # Assert the exact registered set, not a magic count: this is the stronger claim
     # (it catches a feed being swapped, not just dropped) and it does not need editing

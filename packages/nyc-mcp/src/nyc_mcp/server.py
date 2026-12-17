@@ -51,10 +51,9 @@ from nyc_live.contracts import (
     Envelope,
     ErrorKind,
     FeedName,
-    now_utc,
 )
 from nyc_live.services import Services
-from nyc_mcp._helpers import dump, error_env, geo, keep
+from nyc_mcp._helpers import dump, error_env, geo, keep, legacy_feed_health
 from nyc_mcp.raw_tools import register_raw_tools
 from nyc_mcp.resources_prompts import register_prompts, register_resources
 from nyc_mcp.semantic_tools import register_semantic_tools
@@ -538,7 +537,7 @@ def _register_store_tools(mcp: FastMCP, state: _State) -> None:
 
     @mcp.tool
     async def feed_health_v0() -> dict[str, Any]:
-        """DEPRECATED: use feed_health (SemanticAnswer). Pre-0.3 envelope shape.
+        """DEPRECATED: use feed_health, which returns these keys plus a SemanticAnswer.
 
         Health of every registered feed plus the DuckDB store, without fetching anything.
 
@@ -550,17 +549,7 @@ def _register_store_tools(mcp: FastMCP, state: _State) -> None:
         whether the problem is one feed or all of them.
         Example: feed_health_v0().
         """
-        svc = state.get()
-        store = svc.store
-        return {
-            "checked_at": now_utc().isoformat(),
-            "store": {
-                "path": str(svc.settings.duckdb_path),
-                "open": store is not None,
-                "read_only": store.read_only if store is not None else None,
-            },
-            "feeds": [h.model_dump(mode="json") for h in svc.registry.health()],
-        }
+        return legacy_feed_health(state.get())
 
     @mcp.tool
     async def density_now(
