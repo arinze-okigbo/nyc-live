@@ -405,6 +405,98 @@ function contrastInk(rgb) {
 
 const resolveAccessor = (accessor, d) => (typeof accessor === "function" ? accessor(d) : accessor);
 
+// ---------------------------------------------------------------------------
+// Street-tier declutter.
+//
+// At street zoom every layer draws full disc + glyph markers, and with several layers on
+// they pile up on each other. A marker keeps its full form only where it does not overlap
+// a marker already placed; layers are placed in priority order (trains first, restaurant
+// grades last). A marker that loses is drawn as a small dot in its own colour, still
+// hoverable and clickable, so nothing is hidden and nothing is invented: zooming in
+// further frees the space and it grows back into a full marker.
+//
+// Placement is screen-space, so it is recomputed when a gesture ends (moveend) and when
+// data changes while idle. During a zoom or pan gesture the last placement is reused, so
+// the GPU attributes are not rebuilt every frame.
+// ---------------------------------------------------------------------------
+const STREET_PRIORITY = {
+  subway: 9,
+  elevators: 8,
+  ny511: 7,
+  nyc311: 6,
+  bus: 5,
+  airquality: 5,
+  citibike: 4,
+  cameras: 2,
+  dohmh: 1,
+};
+const OVERFLOW_DOT_PX = 3.5;
+// Background layers stay neighbourhood-style dots until well inside the street tier, so
+// the full markers at zoom ~15 are the things that change your trip (trains, outages,
+// incidents, 311); bikes, cameras and restaurant grades grow in as you zoom closer.
+const STREET_FULL_MARKER_ZOOM = { citibike: 15.75, cameras: 16.5, dohmh: 16.5 };
+const STREET_BACKGROUND_DOT_PX = 4.5;
+
+let mapGestureActive = false;
+let streetGrid = null; // Map<cellKey, [x, y][]> for the current placement pass
+const declutterCache = new Map(); // layer id -> { data, kept, overflow }
+
+function beginStreetPlacement(recompute) {
+  streetGrid = recompute ? new Map() : null;
+}
+
+/** Split `data` into records that get a full marker and records drawn as dots. */
+function placeMarkers(id, data, sizePx) {
+  const cached = declutterCache.get(id);
+  if (!streetGrid && cached && cached.data === data) return cached;
+  if (!map || !data.length) return { data, kept: data, overflow: [] };
+  const grid = streetGrid || new Map();
+  const minDist = sizePx * 1.15; // disc diameter is 1.2 x size; allow a hairline touch
+  const minDist2 = minDist * minDist;
+  const cell = minDist;
+  const canvas = map.getCanvas();
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  const kept = [];
+  const overflow = [];
+  for (const d of data) {
+    const p = map.project([d.lon, d.lat]);
+    if (p.x < -minDist || p.y < -minDist || p.x > w + minDist || p.y > h + minDist) {
+      kept.push(d); // off screen: nothing to collide with; placed properly once in view
+      continue;
+    }
+    const cx = Math.floor(p.x / cell);
+    const cy = Math.floor(p.y / cell);
+    let free = true;
+    for (let dx = -1; dx <= 1 && free; dx++) {
+      for (let dy = -1; dy <= 1 && free; dy++) {
+        const bucket = grid.get(`${cx + dx},${cy + dy}`);
+        if (!bucket) continue;
+        for (const [x, y] of bucket) {
+          const ex = x - p.x;
+          const ey = y - p.y;
+          if (ex * ex + ey * ey < minDist2) {
+            free = false;
+            break;
+          }
+        }
+      }
+    }
+    if (!free) {
+      overflow.push(d);
+      continue;
+    }
+    const key = `${cx},${cy}`;
+    const bucket = grid.get(key);
+    if (bucket) bucket.push([p.x, p.y]);
+    else grid.set(key, [[p.x, p.y]]);
+    kept.push(d);
+  }
+  const placed = { data, kept, overflow };
+  declutterCache.set(id, placed);
+  return placed;
+}
+
 /** Disc (ScatterplotLayer, id `${id}`, pickable) plus glyph (IconLayer, id
  * `${id}-glyph`, not pickable so clicks fall through to the disc). Until the sprite
  * atlas has loaded, the disc alone -- same id, same class.
@@ -413,8 +505,26 @@ const resolveAccessor = (accessor, d) => (typeof accessor === "function" ? acces
  * it guards there. Never hand deck.gl `updateTriggers: undefined`: an explicit undefined
  * overrides the default {} and layer matching throws, aborting the whole frame. */
 function markerLayer(config) {
-  const { id, iconKey, getFillColor, transitions, updateTriggers, ...shared } = config;
+  const { id, iconKey, getFillColor, transitions, updateTriggers, ...rest } = config;
+  if (currentZoom < (STREET_FULL_MARKER_ZOOM[id] || 0)) {
+    return [
+      dotLayer(id, rest.data, {
+        getRadius: STREET_BACKGROUND_DOT_PX,
+        getFillColor,
+        updateTriggers: updateTriggers || {},
+      }),
+    ];
+  }
   const size = iconSizeForZoom(currentZoom);
+  const placed = placeMarkers(id, rest.data, size);
+  const shared = { ...rest, data: placed.kept };
+  const overflow = placed.overflow.length
+    ? dotLayer(id, placed.overflow, {
+        getRadius: OVERFLOW_DOT_PX,
+        getFillColor,
+        updateTriggers: updateTriggers || {},
+      })
+    : null;
   const disc = new deck.ScatterplotLayer({
     ...shared,
     id,
@@ -433,9 +543,10 @@ function markerLayer(config) {
     ...(transitions ? { transitions } : {}),
     updateTriggers: updateTriggers || {},
   });
+  const under = overflow ? [overflow] : [];
   if (!iconAtlas) {
     ensureIconAtlas();
-    return [disc];
+    return [...under, disc];
   }
   const glyphTriggers = {};
   if (updateTriggers && "getFillColor" in updateTriggers) {
@@ -457,7 +568,7 @@ function markerLayer(config) {
     sizeUnits: "pixels",
     updateTriggers: glyphTriggers,
   });
-  return [disc, glyph];
+  return [...under, disc, glyph];
 }
 
 /** The common tiered builder for a point layer: `city` picks the city-tier form
@@ -968,6 +1079,22 @@ const SUBWAY_SHAPES_KEY = "mta_subway_shapes";
 let subwayShapesEnvelope = null;
 const STREAM_KEYS = FEEDS.map((f) => f.key).concat([WEATHER_KEY]);
 const FEEDS_BY_Z = [...FEEDS].sort((a, b) => a.z - b.z);
+// Feed key -> marker layer id, for STREET_PRIORITY.
+const FEED_LAYER_ID = {
+  subway_arrivals: "subway",
+  air_quality: "airquality",
+  citibike: "citibike",
+  nyc_311: "nyc311",
+  density: "density",
+  dot_cameras: "cameras",
+  mta_elevator_outages: "elevators",
+  mta_bus: "bus",
+  ny511_events: "ny511",
+  dohmh_inspections: "dohmh",
+};
+const FEEDS_BY_PRIORITY = [...FEEDS].sort(
+  (a, b) => (STREET_PRIORITY[FEED_LAYER_ID[b.key]] || 0) - (STREET_PRIORITY[FEED_LAYER_ID[a.key]] || 0)
+);
 
 let lastRenderedTier = null;
 
@@ -981,12 +1108,20 @@ function renderLayersNow() {
   // always sits under every data layer.
   const shapes = subwayShapesLayer(subwayShapesEnvelope);
   if (shapes) layers.push(shapes);
-  for (const feed of FEEDS_BY_Z) {
+  // Street tier places markers in priority order (see placeMarkers), but draws them in
+  // z order, so build into a map first.
+  beginStreetPlacement(tier === "street" && !mapGestureActive);
+  const order = tier === "street" ? FEEDS_BY_PRIORITY : FEEDS_BY_Z;
+  const built = new Map();
+  for (const feed of order) {
     const entry = state.get(feed.key);
     // status === "error" means there is no usable data: the layer is not drawn.
     if (!entry || !entry.visible || !entry.envelope) continue;
     if (entry.envelope.status === "error") continue;
-    const layer = feed.build(entry.envelope, zoom);
+    built.set(feed.key, feed.build(entry.envelope, zoom));
+  }
+  for (const feed of FEEDS_BY_Z) {
+    const layer = built.get(feed.key);
     // Builders may return one layer or a list (disc + glyph, cluster + labels). Spread
     // rather than nest: deck.gl wants a flat list, and list order is draw order.
     if (Array.isArray(layer)) layers.push(...layer);

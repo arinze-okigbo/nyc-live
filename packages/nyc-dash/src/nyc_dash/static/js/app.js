@@ -69,6 +69,15 @@ function initMap() {
   map.addControl(createRecenterControl(), "top-left");
   map.addControl(createCopyLinkControl(), "top-left");
   map.on("moveend", scheduleHashUpdate);
+  // Street-tier marker placement is screen-space: freeze it during a gesture, redo it
+  // once the map settles (see placeMarkers in map-layers.js).
+  map.on("movestart", () => {
+    mapGestureActive = true;
+  });
+  map.on("moveend", () => {
+    mapGestureActive = false;
+    renderLayers();
+  });
   map.on("style.load", () => quietBasemap(map));
   map.on("error", (ev) => {
     if (ev && ev.error && /style|tile/i.test(String(ev.error.message || ""))) {
