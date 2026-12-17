@@ -22,10 +22,15 @@ const LEGEND_HEAT_RAMP = ["#ffffb2", "#fed976", "#feb24c", "#fd8d3c", "#f03b20",
 let legendCollapsed = false;
 let legendSignature = "";
 
+// With no saved choice, start collapsed on phones and tablets, where the open card
+// covers much of the map above the bottom sheet; open on desktop.
+const LEGEND_DEFAULT_COLLAPSED =
+  typeof window.matchMedia === "function" && window.matchMedia("(max-width: 900px)").matches;
 try {
-  legendCollapsed = localStorage.getItem(LEGEND_STORAGE_KEY) === "1";
+  const saved = localStorage.getItem(LEGEND_STORAGE_KEY);
+  legendCollapsed = saved === null ? LEGEND_DEFAULT_COLLAPSED : saved === "1";
 } catch (err) {
-  legendCollapsed = false; // storage blocked (private mode, file://): default open
+  legendCollapsed = LEGEND_DEFAULT_COLLAPSED; // storage blocked (private mode, file://)
 }
 
 const rgbCss = (rgb, alpha) =>

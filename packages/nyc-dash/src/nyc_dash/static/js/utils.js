@@ -31,6 +31,8 @@ function banner(message) {
 
 function setConnection(mode, text) {
   const node = el("connection-badge");
-  node.dataset.mode = mode;
-  node.textContent = text;
+  // A replayed demo snapshot is never "Live" (layout.js sets body.is-demo).
+  const demo = document.body.classList.contains("is-demo");
+  node.dataset.mode = demo && mode === "live" ? "demo" : mode;
+  node.textContent = demo && mode === "live" ? "Replay" : text;
 }

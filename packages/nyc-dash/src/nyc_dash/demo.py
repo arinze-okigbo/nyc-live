@@ -60,6 +60,7 @@ FRONTEND_QUERY: dict[str, str] = {
     "ny511_events": "limit=1000",
     "dohmh_inspections": "limit=1000",
     "mta_subway_shapes": "",
+    "mta_subway_alerts": "limit=400",
 }
 FALLBACK_QUERY = "limit=10"
 
@@ -105,6 +106,9 @@ def semantic_requests() -> list[tuple[str, dict[str, Any]]]:
     ]
     for name, metric in METRICS_BY_NAME.items():
         if "city" in metric.scopes:
+            # Same bucket and agg as the page's sparklines (insights.js SPARKS): daily
+            # metrics are re-written as the day fills in, so the page asks for the max.
+            daily = metric.cadence == "day"
             out.append(
                 (
                     "history",
@@ -112,8 +116,8 @@ def semantic_requests() -> list[tuple[str, dict[str, Any]]]:
                         "metric": name,
                         "scope_type": "city",
                         "scope_id": "nyc",
-                        "bucket": "hour",
-                        "agg": "avg",
+                        "bucket": "day" if daily else "hour",
+                        "agg": "max" if daily else "avg",
                         "limit": 500,
                     },
                 )

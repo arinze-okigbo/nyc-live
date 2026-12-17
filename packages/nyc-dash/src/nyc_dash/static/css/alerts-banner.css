@@ -269,7 +269,7 @@
   .route-button:hover { transform: none; }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 900px) {
   .alerts-details summary { min-height: 44px; margin-bottom: var(--space-sm); }
   .route-button { min-width: 28px; height: 28px; }
   .alerts-toggle { min-height: 44px; }

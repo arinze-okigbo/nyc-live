@@ -1058,7 +1058,7 @@ def test_phone_width_touch_targets_meet_the_44px_baseline() -> None:
     Three controls were missed: the Service Alerts summary (its comment claimed a grown
     tap target while setting `min-height: 20px`), the Legend summary, and the alert route
     chips -- which are real click targets (they drive the map highlight) at ~14x17px."""
-    alerts_mobile = _media_block(ALERTS_CSS, "@media (max-width: 480px)")
+    alerts_mobile = _media_block(ALERTS_CSS, "@media (max-width: 900px)")
     assert "min-height: 44px;" in alerts_mobile
     assert "min-height: 20px" not in DECLARATIONS_ONLY
     assert "min-width: 28px;" in alerts_mobile and "height: 28px;" in alerts_mobile
@@ -1069,7 +1069,7 @@ def test_phone_width_touch_targets_meet_the_44px_baseline() -> None:
     assert ".layer-head { min-height: 44px" in layers_mobile  # preserved from that pass
     assert "min-height: var(--tap-target);" in layers_mobile  # borough chips
 
-    detail_mobile = _media_block(DETAIL_CSS, "@media (max-width: 480px)")
+    detail_mobile = _media_block(DETAIL_CSS, "@media (max-width: 900px)")
     # Grown via a transparent ::after (24px button + 10px on each side = 44px) rather
     # than by resizing the button, whose head is `align-items: flex-start` around titles
     # that wrap to two and three lines.

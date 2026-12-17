@@ -432,6 +432,8 @@ function showDemoBadge(demo) {
   badge.title = "Recorded data, not live. Click for details.";
   badge.hidden = false;
   document.body.classList.add("is-demo");
+  const chip = el("connection-badge");
+  if (chip && chip.dataset.mode === "live") setConnection("live", "Live"); // re-labels as Replay
   const recorded = el("demo-popover-recorded");
   if (recorded) {
     recorded.textContent = full

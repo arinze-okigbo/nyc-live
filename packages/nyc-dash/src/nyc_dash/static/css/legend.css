@@ -234,3 +234,8 @@
   .map-legend { left: var(--space-sm); bottom: var(--space-sm); max-width: calc(100% - 2 * var(--space-sm)); }
   #map .maplibregl-ctrl-group button[data-tip]::after { display: none; }
 }
+
+/* Phone and tablet: sit above the bottom sheet (layout.js sets --sheet-h on <main>). */
+@media (max-width: 900px) {
+  .map-legend { bottom: calc(var(--sheet-h, 220px) + var(--space-sm)); }
+}

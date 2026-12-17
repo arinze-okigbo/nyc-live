@@ -502,7 +502,7 @@ main #panel {
   flex: 0 0 auto;
 }
 .swatch.heat, .swatch.ramp { width: 24px; height: 8px; border-radius: var(--radius-2xs); }
-.swatch.heat { background: linear-gradient(90deg, #2b6cb0, #f6e05e, #e53e3e); }
+.swatch.heat { background: linear-gradient(90deg, #ffffb2, #fd8d3c, #bd0026); }
 
 @media (prefers-reduced-motion: reduce) {
   #map-loading .spinner { animation: none; }

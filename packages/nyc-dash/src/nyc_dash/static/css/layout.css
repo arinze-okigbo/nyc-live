@@ -293,3 +293,4 @@ body.is-demo #map::after {
   .demo-badge-long { display: none; }
   .panel-tabs { gap: var(--space-2xl); }
 }
+#connection-badge[data-mode="demo"]::before { background: var(--demo); }

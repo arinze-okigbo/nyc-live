@@ -402,11 +402,13 @@ function renderAlertsError(envelope) {
   empty.textContent = `Service alerts unavailable: ${message}`;
 }
 
-// layout.js badges the Alerts tab with window.linesNotGood: every line whose status is
-// not "Good service" (planned work in effect included). null when there is no board.
+// layout.js badges the Alerts tab with window.linesNotGood: lines disrupted right now
+// (suspended, delayed or changed), the same number as the "Lines disrupted" tile.
+// Planned work is listed on the board but not badged. null when there is no board.
 function publishLinesNotGood(board) {
   const c = board.counts;
-  window.linesNotGood = c.suspended + c.delays + c.change + c.planned;
+  window.linesNotGood = c.suspended + c.delays + c.change;
+  document.dispatchEvent(new Event("lines-not-good"));
 }
 
 function boardHtml(board) {

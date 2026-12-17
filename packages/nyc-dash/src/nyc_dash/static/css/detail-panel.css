@@ -496,7 +496,7 @@
    have to be hand-offset per line count. The pseudo-element expands only the hit area,
    which is what the baseline is actually about, and it expands into the head's own
    padding and the panel corner, so it can't steal a click from anything else. */
-@media (max-width: 480px) {
+@media (max-width: 900px) {
   .detail-panel-close::after {
     content: "";
     position: absolute;

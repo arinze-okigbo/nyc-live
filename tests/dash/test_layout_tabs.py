@@ -195,8 +195,12 @@ def test_alerts_badge_shows_lines_not_good_only_with_a_live_feed_status(app: Fas
             "() => ['fresh','stale'].includes(document.getElementById('now-alerts').dataset.status)",
             timeout=15_000,
         )
+        # Pin the value: the alerts board republishes its own count on every render,
+        # which would race this assertion under load.
         page.evaluate(
-            "() => { window.linesNotGood = 4; document.dispatchEvent(new Event('lines-not-good')); }"
+            "() => { window.__pinned = 4; Object.defineProperty(window, 'linesNotGood', "
+            "{ configurable: true, get: () => window.__pinned, set: () => {} });"
+            " document.dispatchEvent(new Event('lines-not-good')); }"
         )
         badge = page.locator("#tab-alerts-count")
         assert badge.is_visible()
@@ -205,16 +209,16 @@ def test_alerts_badge_shows_lines_not_good_only_with_a_live_feed_status(app: Fas
         assert "4 lines not in good service" in label
         # Zero or a non-number hides it again.
         page.evaluate(
-            "() => { window.linesNotGood = 0; document.dispatchEvent(new Event('lines-not-good')); }"
+            "() => { window.__pinned = 0; document.dispatchEvent(new Event('lines-not-good')); }"
         )
         assert not badge.is_visible()
         page.evaluate(
-            "() => { window.linesNotGood = 'x'; document.dispatchEvent(new Event('lines-not-good')); }"
+            "() => { window.__pinned = 'x'; document.dispatchEvent(new Event('lines-not-good')); }"
         )
         assert not badge.is_visible()
         # A feed in error means no trustworthy count, so no badge.
         page.evaluate(
-            "() => { window.linesNotGood = 3;"
+            "() => { window.__pinned = 3;"
             " document.getElementById('now-alerts').dataset.status = 'error';"
             " document.dispatchEvent(new Event('lines-not-good')); }"
         )
