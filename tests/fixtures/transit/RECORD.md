@@ -252,3 +252,19 @@ EOF
 
 If a station moves or is renamed upstream, update the expected coordinates in
 `tests/feeds/test_accessibility.py` to the new real rows; do not edit the zip by hand.
+
+## Trip-refresh pair (`trip-refresh-gtfs-g-t0.pb`, `trip-refresh-gtfs-g-t1.pb`)
+
+Two real `nyct%2Fgtfs-g` responses fetched 2026-12-17 at 18:35:31 and 18:39:06 UTC
+(FeedHeader timestamps 1797532521 and 1797532744), used by
+`tests/feeds/test_transit_trip_cache.py`. Each was trimmed by keeping every entity
+(trip_update and vehicle) for a chosen set of trip_ids, nothing else edited:
+
+* both files: the first three trip_ids present in both responses
+  (`078150_G..S`, `078550_G..S14R`, `079250_G..S14R`);
+* t0 only: trips that had left the feed by t1 (`077750_G..S14R`, `078400_G..N14R`);
+* t1 only: the trip that joined the feed after t0 (`087750_G..S14R`).
+
+Re-record by fetching the slug twice a few minutes apart with the curl line in step 1
+and keeping the entities of those three groups of trip_ids.
+
