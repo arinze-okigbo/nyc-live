@@ -1,6 +1,11 @@
 # nyc-mcp: install and tool reference
 
-`nyc-mcp` (`packages/nyc-mcp/src/nyc_mcp/server.py`) is a FastMCP server over the service layer in `src/nyc_live/services/`. This page covers installation, the response shape every tool shares, each tool's parameters and failure behaviour, the DuckDB store policy, and the HTTP transport. The tool docstrings in `server.py` are the source of truth; this page restates them.
+`nyc-mcp` (`packages/nyc-mcp/src/nyc_mcp/server.py`) is a FastMCP server over the service layer in `src/nyc_live/services/`. It exposes 36 tools, 4 prompts and 3 resources (counted on 2026-12-17 with `create_server()` and `list_tools()`, `list_prompts()`, `list_resources()` plus `list_resource_templates()`). This page covers installation, the response shapes, each tool's parameters and failure behaviour, the DuckDB store policy, and the HTTP transport. The tool docstrings (`server.py`, `raw_tools.py`, `semantic_tools.py`) are the source of truth; this page restates them. For the one-paragraph version, see `packages/nyc-mcp/README.md`.
+
+The 36 tools come in two families:
+
+* **Raw feed tools** return an `Envelope[T]` (below): `list_cameras`, `nearby_cameras`, `get_camera_frame`, `subway_arrivals`, `subway_alerts`, `subway_route_shapes`, `bus_positions`, `citibike_status`, `nearby_311`, `weather_now`, `air_quality`, `collisions`, `permitted_events`, `street_closures`, `restaurant_inspections`, `elevator_outages`, `traffic_events_511`, `rail_trips`, `commuter_rail_alerts`, `ferry_trips`, `density_now`, `density_history`, `camera_density_history`, `query_warehouse`.
+* **Question tools** return a `SemanticAnswer` (below), or a small status object for the place tools: `city_now`, `near_me`, `transit_status`, `is_it_unusual`, `what_changed`, `crowd_level`, `history_query`, `data_catalog`, `feed_health`, `locate`, `resolve_place`, plus the legacy `feed_health_v0`.
 
 ## Install
 
@@ -11,11 +16,18 @@ uv sync --all-packages --group dev          # or: just sync
 uv run nyc-mcp --help
 ```
 
-Settings come from the environment or `.env` (`src/nyc_live/config.py`; see `.env.example`). Nothing is required for the public feeds. `MTA_BUS_TIME_API_KEY` and `NY511_API_KEY` unlock the key-gated feeds; without them `feed_health` reports those feeds with `configured: false`.
+Settings come from the environment or `.env` (`src/nyc_live/config.py`; see `.env.example`). Nothing is required for the public feeds. `MTA_BUS_TIME_API_KEY` and `NY511_API_KEY` unlock the key-gated feeds (`mta_bus`, `ny511_cameras`, `ny511_events`); without them those feeds report `not_configured`. The DuckDB file is `$NYC_LIVE_DATA_DIR/nyc_live.duckdb` unless `NYC_LIVE_DUCKDB_PATH` is set; you do not need to set both.
 
 ### Claude Code
 
-Stdio transport, the default:
+Without a clone, straight from GitHub (needs `uv`; add `--system-certs` to `uvx` behind a TLS-intercepting proxy). `NYC_LIVE_DATA_DIR` should point at the directory `nyc-collect backfill` filled, so the server finds the history. This form was run from a clean `HOME` on 2026-12-17 (`docs/evidence/stranger-answer-2026-12-17.md`):
+
+```sh
+claude mcp add nyc-live -e NYC_LIVE_DATA_DIR=$HOME/.nyc-live -- \
+  uvx --from 'git+https://github.com/arinze-okigbo/nyc-live@claude/confident-tesla-krwwhc#subdirectory=packages/nyc-mcp' nyc-mcp
+```
+
+From a checkout, stdio transport, the default:
 
 ```sh
 claude mcp add nyc-live -- uv run --directory /path/to/nyc-live nyc-mcp
@@ -44,18 +56,28 @@ If `uv` is not on the PATH that Claude Desktop inherits, use its absolute path a
 
 ### Streamable HTTP (`--http`)
 
-`packages/nyc-mcp/src/nyc_mcp/__main__.py` accepts `--http`, `--host` (default `127.0.0.1`), `--port` (default `8765`), `--path` (default `/mcp`), and `--log-level`. Logging always goes to stderr because stdout is the MCP wire on stdio.
+`packages/nyc-mcp/src/nyc_mcp/__main__.py` accepts `--http`, `--host` (default `127.0.0.1`), `--port` (default `8765`), `--path` (default `/mcp`), `--token-file`, and `--log-level`. Logging always goes to stderr because stdout is the MCP wire on stdio.
 
 ```sh
 uv run nyc-mcp --http --host 127.0.0.1 --port 8765     # endpoint: http://127.0.0.1:8765/mcp
 claude mcp add --transport http nyc-live http://127.0.0.1:8765/mcp
 ```
 
+Guards on the HTTP transport (`packages/nyc-mcp/src/nyc_mcp/http_guard.py`; `docs/security.md`):
+
+* Bearer tokens come from `NYC_MCP_TOKENS` (comma-separated) and/or `--token-file` (one per line, `#` comments). With tokens configured, a request without a valid `Authorization: Bearer <token>` gets 401. The server refuses to start on a non-loopback `--host` with no token.
+* `NYC_MCP_RATE_LIMIT` is per token, for example `120/min`; the default is 60/min with a burst of 20. Over the limit is 429 with `Retry-After`.
+* Request bodies over 1 MiB get 413.
+* `NYC_MCP_TOOL_TIMEOUT_S` (default 30) bounds each tool call, on stdio too; a hung tool becomes an error naming the tool.
+* `GET /healthz` needs no token.
+
+The Claude Code HTTP form was tested with a token (`Connected`) and with a wrong one (HTTP 401); see `docs/clients.md`.
+
 `just mcp` forwards its arguments to `uv run nyc-mcp`.
 
 ## The Envelope every tool returns
 
-Every data tool returns `nyc_live.contracts.Envelope` serialised with `model_dump(mode="json")`:
+Every raw feed tool returns `nyc_live.contracts.Envelope` serialised with `model_dump(mode="json")`:
 
 ```json
 {
@@ -67,7 +89,8 @@ Every data tool returns `nyc_live.contracts.Envelope` serialised with `model_dum
   "error": null,
   "query": {"lat": 40.7484, "lon": -73.9857, "radius_m": 500.0},
   "total_before_filter": 2103,
-  "truncated": false
+  "truncated": false,
+  "upstream_generated_at": null
 }
 ```
 
@@ -82,6 +105,7 @@ Every data tool returns `nyc_live.contracts.Envelope` serialised with `model_dum
 | `query` | The `GeoQuery` that was applied (`lat`, `lon`, `radius_m`), or `null` if none was. |
 | `total_before_filter` | Size of the whole snapshot before geo and limit filtering. |
 | `truncated` | `true` when `limit` cut the result. |
+| `upstream_generated_at` | The data's own as-of time when the upstream publishes one (for example 311, which runs a day or more behind a fresh fetch). `null` means the upstream gives none, not "now". |
 
 How a client should read it, in order:
 
@@ -164,7 +188,7 @@ When the feed is down: `stale` serves the last counts; `error` means the GBFS ro
 
 Parameters: `lat`, `lon`, `radius_m` (default 1000), `limit` (default 50), `complaint_type` (case-insensitive substring, for example `noise`).
 
-Returns `Envelope[ServiceRequest]` from `FeedName.NYC_311` (5 minute TTL): every request created in the last 24 hours city-wide (`Nyc311Adapter` in `src/nyc_live/feeds/socrata.py`), with `created_at`, `closed_at`, `agency`, `complaint_type`, `descriptor`, `status`, `borough`, `incident_zip`, `incident_address`, `location_type`, and `lat`/`lon` when the city geocoded the request. Ungeocoded requests are kept in the snapshot but dropped whenever a point is given.
+Returns `Envelope[ServiceRequest]` from `FeedName.NYC_311` (5 minute TTL): the newest 20,000 requests city-wide, newest first (`Nyc311Adapter` in `src/nyc_live/feeds/socrata.py`; a recency query, not a calendar window, because the dataset publishes in daily batches and lags the clock by a day or more). `upstream_generated_at` is the newest `created_date`, so it shows how far behind the data is, with `created_at`, `closed_at`, `agency`, `complaint_type`, `descriptor`, `status`, `borough`, `incident_zip`, `incident_address`, `location_type`, and `lat`/`lon` when the city geocoded the request. Ungeocoded requests are kept in the snapshot but dropped whenever a point is given.
 
 When the feed is down: `stale` serves the last page set; `error` means `data.cityofnewyork.us` was unreachable or the rows did not parse.
 
@@ -176,7 +200,9 @@ Returns `Envelope[WeatherReport]` from `FeedName.WEATHER` (5 minute TTL): one re
 
 When the feed is down: a single failing lookup point is skipped and logged; the snapshot still succeeds with the others. `error` means no station could be fetched at all, and `error.message` lists the reason per lookup point.
 
-### `query_warehouse`
+### `query_warehouse` (deprecated)
+
+Deprecated in favour of `history_query` and removed no earlier than v0.4. It still works and its Envelope keys are unchanged, but the response carries a top-level `deprecation` object naming the replacement and the removal version. `history_query` takes no SQL.
 
 Parameters: `sql` (required), `max_rows` (default 500, clamped to 1 to 5000).
 
@@ -186,7 +212,11 @@ When it cannot answer: DML, DDL, multiple statements, or an unknown table produc
 
 ### `feed_health`
 
-No parameters. This is the one tool that does not return an `Envelope`. It returns:
+Parameters: `refresh` (default false). Returns a `SemanticAnswer` with one section per feed (status, last success, last error, consecutive failures) and one for the warehouse. `refresh=false` reads cached state and fetches nothing; `refresh=true` fetches every feed first, respecting TTLs. Key-gated feeds (`mta_bus`, `ny511_cameras`, `ny511_events`) are shown as not configured. Call it first when another tool returns Missing sections or an error status, to see whether one feed or all of them are affected.
+
+### `feed_health_v0`
+
+Deprecated: use `feed_health`. No parameters, no fetch. This is the original plain status object, not an Envelope:
 
 ```json
 {
@@ -198,7 +228,7 @@ No parameters. This is the one tool that does not return an `Envelope`. It retur
 }
 ```
 
-Each entry is a `FeedHealth` from `FeedRegistry.health()` (`src/nyc_live/cache.py`). `status` is `never_fetched` until some tool has read that feed in this process; after that it is `fresh`, `stale`, or `error`. Key-gated feeds (`mta_bus`, `ny511_cameras`) show `configured: false`; no data tool reads them, so they normally stay `never_fetched`. Nothing is fetched by this call. Call it first when other tools return `error` to see whether one feed or all of them are affected.
+Each entry is a `FeedHealth` from `FeedRegistry.health()` (`src/nyc_live/cache.py`). `status` is `never_fetched` until some tool has read that feed in this process; after that it is `fresh`, `stale`, or `error`. Key-gated feeds show `configured: false`.
 
 ### `density_now`
 
@@ -206,7 +236,7 @@ Parameters: `lat`, `lon`, `radius_m` (default 1000), `camera_id`, `window_s` (de
 
 Returns `Envelope[CameraDensity]` from `FeedName.DENSITY` (60 s TTL): one record per camera with samples in the trailing `window_s`, carrying `person_mean`, `vehicle_mean`, `person_max`, `vehicle_max` (counts per frame), `sample_count`, `latest_ts`, `name`, `lat`, `lon`. Computed by `src/nyc_live/services/density.py` from `density_samples` in DuckDB; aggregates only, no imagery.
 
-When it cannot answer: until nyc-vision has written rows, `status="error"`, `error.kind="not_configured"` with a message saying no samples exist in the window. That is the expected answer today, not a fault: the pipeline is built but has never been run against real cameras (`docs/vision.md`), so the table is empty. `error.kind="internal"` means the DuckDB file could not be opened, the query failed, or samples exist but no camera in the window has a location in the `cameras` table.
+When it cannot answer: while `density_samples` has no rows in the window (nyc-vision has not run against this DuckDB file), `status="error"`, `error.kind="not_configured"` with a message saying no samples exist in the window. That is expected on a fresh install, not a fault: only `nyc-vision` writes density (`docs/vision.md`); `nyc-collect` does not. `error.kind="internal"` means the DuckDB file could not be opened, the query failed, or samples exist but no camera in the window has a location in the `cameras` table.
 
 ### `density_history`
 
@@ -220,16 +250,101 @@ Parameters: `camera_id` (required), `since_s` (default 3600), `bucket_s` (option
 
 Returns `Envelope[CameraDensity]`, one record per time bucket over the trailing `since_s` seconds for `camera_id`: `person_mean`, `vehicle_mean`, `person_max`, `vehicle_max`, `sample_count`, `window_start`, `window_end`, `latest_ts`. This is `density_history` narrowed to one required camera with chart-friendly bucketing; use `density_history` directly for multi-camera or geo-filtered queries. `status="error"`, `error.kind="not_configured"` until nyc-vision has written `density_samples` for this camera; `error.kind="internal"` means `camera_id` was empty or the DuckDB file could not be opened.
 
+### `air_quality`
+
+Parameters: `limit` (default 20). `Envelope[AirQualityReading]` from `FeedName.AIR_QUALITY` (Open-Meteo, keyless): `observed_at`, `us_aqi`, `pm2_5`, `pm10`, `ozone`, `nitrogen_dioxide`, and the lat/lon of the model grid point. This is modelled output, not an EPA monitor reading; any pollutant can be `null`.
+
+### `collisions`
+
+Parameters: `lat`, `lon`, `radius_m` (default 500), `borough`, `limit` (default 50). `Envelope[Collision]` from NYPD motor vehicle collisions (Socrata `h9gi-nx95`). Historical, not live: the newest crash is typically 2 to 4 days old, so check `fetched_at` and each `crashed_at`. Ungeocoded crashes are dropped under a geo filter.
+
+### `permitted_events`
+
+Parameters: `borough`, `limit` (default 50). `Envelope[PermittedEvent]` (Socrata `tvpp-9vvx`): parades, street fairs, sports, filming. The dataset has no coordinates, so there is no geo filter; `event_id` is not unique, and recurring permits publish one row per occurrence.
+
+### `street_closures`
+
+Parameters: `lat`, `lon`, `radius_m` (default 1000), `borough`, `limit` (default 50). `Envelope[StreetClosure]` (Socrata `i6b5-j7bu`): construction closures by block, with `lines` (polylines of the closed blocks) and a representative lat/lon.
+
+### `restaurant_inspections`
+
+Parameters: `lat`, `lon`, `radius_m` (default 500), `limit` (default 50). `Envelope[RestaurantInspection]` from DOHMH (6 hour TTL): the latest inspection per restaurant. A `null` grade is a pending or ungraded visit, not a failing grade.
+
+### `elevator_outages`
+
+Parameters: `station` (case-insensitive substring), `limit` (default 100). `Envelope[ElevatorOutage]` from the MTA (5 minute TTL). `is_upcoming` marks a scheduled future outage that is not out yet. `lat`/`lon` are present only when the station could be joined to the static stop list.
+
+### `traffic_events_511`
+
+Parameters: `lat`, `lon`, `radius_m` (default 2000), `limit` (default 100). `Envelope[NY511Event]` from 511NY (2 minute TTL). Key-gated on `NY511_API_KEY`, which NYSDOT issues on request; until it is set every call is `status="error"`, `error.kind="not_configured"`. `error` means 511NY is unavailable, not that the roads are clear.
+
+### `rail_trips`
+
+Parameters: `agency` (required: `lirr` or `metro_north`), `limit` (default 50). `Envelope[TransitTrip]` with realtime `stop_times` (arrival, departure, `delay_s`, `track`). `delay_s` is the upstream's published delay; `null` means not published, never "on time". Metro-North vehicle positions are mostly absent upstream.
+
+### `commuter_rail_alerts`
+
+Parameters: `limit` (default 100). `Envelope[TransitAlert]`, LIRR and Metro-North alerts merged. An empty list with `status="fresh"` means no active alert; with `status="error"` absence of alerts cannot be assumed.
+
+### `ferry_trips`
+
+Parameters: `limit` (default 50). `Envelope[TransitTrip]` for NYC Ferry. Ferry publishes no `delay_s`, so it is always `null`.
+
+## Question tools and the `SemanticAnswer`
+
+The question tools (`src/nyc_live/services/semantic/`, versioned as `SEMANTIC_VERSION` 1.0) return a `SemanticAnswer`, not an Envelope:
+
+| Field | Meaning |
+|-------|---------|
+| `semantic_version`, `tool`, `asked_at` | Shape version, which tool answered, and when. |
+| `scope` | Echo of the resolved inputs (place, borough, window). |
+| `summary` | Short lines. Every number in them also appears in `sections`. |
+| `sections` | Name to either a section (`kind="section"` with `data`, `notes`, `provenance`) or a `Missing` (`kind="missing"` with `feed`, `reason`, `message`). |
+| `provenance` | Every feed or warehouse table used: `feed`, `status`, `fetched_at`, `stale_after`, `record_count`. |
+| `counts` | Headline record counts. |
+
+`Missing.reason` is a feed error kind (`not_configured`, `upstream_http`, ...) or a semantic one: `no_store`, `insufficient_history`, `no_coverage`, `place_not_resolved`, `out_of_scope`. A Missing section is an answer, never a zero or a guess. Report Missing sections and `stale` provenance to the user.
+
+| Tool | Parameters | Answers |
+|------|-----------|---------|
+| `city_now` | `borough` (optional) | What is happening now: 13 sections in the 2026-12-17 run in `docs/evidence/stranger-tools-2026-12-17.txt` (weather, subway, rail, ferry, Citi Bike, 311, collisions, events and so on). |
+| `near_me` | `lat`, `lon` (required), `radius_m` (default 800) | Live data from every feed with located records near a point, nearest first. |
+| `transit_status` | `mode` (`all` default, `subway`, `rail`, `ferry`, `bus`), `line` | Per-line subway status, rail, ferry, and bus availability. Subway delay is a headway proxy, not minutes late; read each section's `notes`. `line` is validated against the 29 NYCT route ids. |
+| `is_it_unusual` | `metric`, `borough`, `at` | Current values against the same-slot baseline over 8 weeks (hour-of-week for hourly metrics, day-of-week for daily). Needs at least 6 samples; fewer is `insufficient_history`, not "normal". `at` (ISO-8601, naive is UTC) judges the stored value for that hour or day against the 8 weeks before it. |
+| `what_changed` | `minutes` (default 60), `since` (ISO-8601, overrides `minutes`), `borough` | What appeared, started or cleared recently. Needs the collector's event log for full coverage. |
+| `crowd_level` | `place` or `lat`+`lon`, `radius_m` (default 400) | Camera detection density near a place against the usual level for this hour of the week, with a low/medium/high confidence from frame and baseline counts. A proxy for crowding, not a headcount. Empty until nyc-vision has written samples. |
+| `history_query` | `metric` (required), `scope_type` (default `city`), `scope_id` (default `nyc`), `start`, `end`, `bucket` (`hour`, `day`, `week`), `agg` (`avg`, `sum`, `min`, `max`, `count`, `median`), `limit` (default 500, server max 2000) | A typed time series from the warehouse. Takes no SQL. `scope_type` is `city`, `borough`, `nta`, `route`, `agency`, `borough_category` or `camera`. A span over 400 days is a tool error. |
+| `data_catalog` | none | Every feed, metric and table with coverage, cadence and current freshness. Call it before choosing a metric. |
+| `feed_health` | `refresh` (default false) | See above. |
+
+Metrics `history_query` and `is_it_unusual` accept (from the tool description; `data_catalog` is the live list): `subway.trains_active`, `subway.alerts_active`, `subway.headway_s_median`, `subway.headway_s_max`, `rail.trips_active`, `rail.delay_s_median`, `rail.alerts_active`, `ferry.trips_active`, `nyc311.requests`, `collisions.crashes`, `collisions.injured`, `citibike.bikes_available`, `citibike.docks_available`, `weather.temperature_c`, `air.us_aqi`, `elevator.outages_active`, `events.permitted_active`, `closures.active`, `density.persons`, `density.vehicles`. Each supports only some scopes; an unsupported metric and scope pair is a tool error. History for most of them comes from `nyc-collect` (`docs/warehouse.md`); `nyc-collect backfill` covers `nyc311.requests`, `collisions.crashes` and `collisions.injured`.
+
+### Place tools
+
+* `locate(lat, lon)` returns `{"status": "ok", "match": {...}, "provenance": [...]}` with the borough and 2020 NTA containing a point. A point outside NYC is a tool error. If the boundaries feed is down the result is `status: "error"`, which is not the same as "outside NYC".
+* `resolve_place(query, limit=5)` resolves a name to coordinates, borough and NTA from subway station, neighborhood, borough, DOT camera and Citi Bike names. Status is `resolved`, `not_resolved` or `error`. Street addresses are not geocoded and the tool never guesses a coordinate.
+
+## Prompts and resources
+
+Prompts (`packages/nyc-mcp/src/nyc_mcp/resources_prompts.py`) that drive the tools above and tell the model to report freshness and Missing sections honestly:
+
+* `morning_brief(borough?)`
+* `commute_check(origin, destination)`
+* `event_scout(borough?, hours?)`
+* `whats_happening()`
+
+Resources: `nyc://now` (`city_now()` as JSON), `nyc://catalog` (`data_catalog()` as JSON), and the template `nyc://borough/{name}/brief` (`city_now(borough=name)`; URL-encode the space in `STATEN ISLAND`).
+
 ## DuckDB store policy
 
-`query_warehouse`, `density_now`, and `density_history` read the DuckDB file at `settings.duckdb_path` (`NYC_LIVE_DUCKDB_PATH`, default `./data/nyc_live.duckdb`). The server is a reader; the policy is `open_store_for_reader` in `src/nyc_live/services/registry.py`:
+`query_warehouse`, `density_now`, `density_history` and the question tools that use history (`history_query`, `is_it_unusual`, `crowd_level`, `what_changed`, `data_catalog`) read the DuckDB file at `settings.duckdb_path`: `$NYC_LIVE_DATA_DIR/nyc_live.duckdb` (default `./data/nyc_live.duckdb`) unless `NYC_LIVE_DUCKDB_PATH` is set. The server is a reader; the policy is `open_store_for_reader` in `src/nyc_live/services/registry.py`:
 
 * If the file exists it is opened read-only, so it can coexist with other readers. Feed telemetry (`feed_fetches`, `camera_frame_fetches`) is not recorded by this process.
 * If the file does not exist yet (fresh checkout, nyc-vision never ran) it is created writable once so the frozen schema (`contracts.DUCKDB_SCHEMA`) exists and the warehouse has tables to describe. In that case telemetry is recorded.
-* If the file cannot be opened at all (another process holds the write lock, corrupt file) the server still starts with `store=None`; the store-backed tools return `status="error"`, `error.kind="internal"` with the reason, and `feed_health.store.open` is `false`.
+* If the file cannot be opened at all (another process holds the write lock, such as a running `nyc-collect run` or `nyc-vision run`, or a corrupt file) the server still starts with `store=None`; the store-backed raw tools return `status="error"`, `error.kind="internal"` with the reason, the question tools report `Missing` with reason `no_store`, and `feed_health_v0`'s `store.open` is `false`.
 
 `Services` (`registry.py`) holds one shared `httpx.AsyncClient`, the `FeedRegistry`, the `CameraFrameSource`, and the store. The server's lifespan builds it on the first session and closes it on shutdown.
 
 ## Tests
 
-`tests/mcp/test_server.py` drives `create_server` in-process with `fastmcp.Client` and fake adapters; `tests/services/` covers the pure functions and the density SQL over an in-memory DuckDB. No network is used by either.
+`tests/mcp/` (`test_server.py`, `test_semantic_tools.py` and others) drives `create_server` in-process with `fastmcp.Client` and fake adapters; `tests/services/` covers the pure functions and the density SQL over an in-memory DuckDB. No network is used by either. `tests/integration/test_phase2_mcp_stdio.py` drives the server over stdio, and `tests/coverage/` asks 36 questions of the live server (`just test-live`).

@@ -1,6 +1,6 @@
 # Connecting MCP clients
 
-**Test status (2026-12-17).** Both Claude Code forms below were run in a throwaway `HOME`,
+**Test status (2026-12-17).** Claude Code over stdio and over HTTP was run in a throwaway `HOME`,
 and `claude mcp list` reported `√ Connected` for each:
 - the stdio form;
 - the HTTP form, against a local `nyc-mcp --http` with a token. With a wrong token,
@@ -21,11 +21,22 @@ Two ways to reach the server:
 Replace `/path/to/nyc-live` with the absolute path of your checkout, and `uv` with the output
 of `which uv` where a client does not inherit your shell PATH. Optional keys
 (`MTA_BUS_TIME_API_KEY`, `NY511_API_KEY`) are read from the environment or from `.env` in the
-checkout; the server is started with `--directory`, so `.env` there is found.
+checkout; the server is started with `--directory`, so `.env` there is found. With the `uvx` form there is no checkout, so pass a key with another `-e NAME=value` on `claude mcp add`.
 
 ## Claude Code
 
-stdio. Tested here: `claude mcp list` → `nyc-live: uv run --directory ... nyc-mcp - √ Connected`.
+stdio, no clone needed. Installed with `uvx` from GitHub in a clean `HOME` and uv cache and
+answered a real question through a Claude Code agent on 2026-12-17
+(`docs/evidence/stranger-answer-2026-12-17.md`). Run `nyc-collect backfill` first if you want
+"is it unusual?" to work (see the README); `NYC_LIVE_DATA_DIR` must be the same directory for
+both. Behind a TLS-intercepting proxy `uvx` needs `--system-certs`.
+
+```sh
+claude mcp add nyc-live -e NYC_LIVE_DATA_DIR=$HOME/.nyc-live -- \
+  uvx --from 'git+https://github.com/arinze-okigbo/nyc-live@claude/confident-tesla-krwwhc#subdirectory=packages/nyc-mcp' nyc-mcp
+```
+
+stdio from a checkout. Tested here: `claude mcp list` → `nyc-live: uv run --directory ... nyc-mcp - √ Connected`.
 
 ```sh
 claude mcp add nyc-live -- uv run --directory /path/to/nyc-live nyc-mcp
@@ -125,5 +136,5 @@ HTTP: POST MCP messages to `https://<host>/mcp` with `Authorization: Bearer <tok
 liveness with `GET https://<host>/healthz`. Both untested here.
 
 To try the server without a client at all, `uv run nyc-mcp --help` prints the flags, and the
-Phase 2 integration tests in `tests/integration/test_phase2_mcp_stdio.py` drive it over stdio
+integration tests in `tests/integration/test_phase2_mcp_stdio.py` drive it over stdio
 with the FastMCP client.

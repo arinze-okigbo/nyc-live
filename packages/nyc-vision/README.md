@@ -18,47 +18,15 @@ What it writes, through the frozen `nyc_live.store.Store` API:
 `nyc_live.services.density`; `nyc_vision.service` re-exports it so there is exactly one
 aggregation and the MCP tool, the dashboard and this package cannot disagree.
 
-## Dependencies the orchestrator must add
+## Dependencies
 
-`ultralytics` and `torch` are imported lazily inside `YoloDetector`, so this package
-imports and its tests pass without them. Running a real detection needs them. Exact
-lines (this is the only change nyc-vision needs to `pyproject.toml`; **cv-engineer does
-not edit it**):
-
-`packages/nyc-vision/pyproject.toml`:
-
-```toml
-dependencies = [
-    "nyc-live",
-    "pillow>=10.0",
-    "numpy>=1.26",
-    "ultralytics>=8.3",
-    "torch>=2.4",
-    "torchvision>=0.19",
-]
-```
-
-root `pyproject.toml`:
-
-```toml
-[tool.uv.sources]
-nyc-live = { workspace = true }
-torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
-torchvision = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
-
-[[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
-explicit = true
-```
-
-Then `just sync`. On macOS the default PyPI torch wheels are used (they include MPS);
-the `pytorch-cpu` index only applies on Linux.
+`ultralytics`, `torch` and `torchvision` are declared in `packages/nyc-vision/pyproject.toml`, with the `pytorch-cpu` index (`https://download.pytorch.org/whl/cpu`) selected for them on Linux, so `uv sync --all-packages --group dev` (or `just sync`) installs them. On 2026-12-17 the environment here had ultralytics 8.4.144 and torch 2.14.0+cpu. On macOS the default PyPI torch wheels are used (they include MPS). They are imported lazily inside `YoloDetector`, so the package and its tests import without them.
 
 ## Configuration
 
-All environment, all optional. Core `NYC_LIVE_*` settings (`NYC_LIVE_DUCKDB_PATH`,
-`NYC_LIVE_DATA_DIR`, HTTP timeouts) come from `nyc_live.config`.
+All environment, all optional. Core `NYC_LIVE_*` settings (`NYC_LIVE_DATA_DIR`, the DuckDB
+path, which is `$NYC_LIVE_DATA_DIR/nyc_live.duckdb` unless `NYC_LIVE_DUCKDB_PATH` is set, and
+HTTP timeouts) come from `nyc_live.config`.
 
 | env var | default | meaning |
 |---------|---------|---------|
@@ -91,11 +59,11 @@ The first run downloads the weights to the ultralytics cache. To avoid that, set
 ## Running
 
 ```bash
-just sync                       # after the dependency lines above are in place
+just sync
 just vision once                # one tick; proves camera list + frames + model + DuckDB
 just vision run                 # tick forever; Ctrl-C stops cleanly mid-interval
-just vision report -- --since 24h
-just vision chart -- --day 2026-09-08 --out docs/vision-rush.png
+just vision report --since 24h
+just vision chart --day 2026-09-08 --out docs/vision-rush.png
 ```
 
 or directly:
@@ -112,10 +80,13 @@ uv run nyc-vision --db ./data/nyc_live.duckdb report --since 24h   # any databas
 DuckDB allows one writer process, so stop `run` before reporting on the same file (or
 point `--db` at a copy).
 
-## The Phase 3 gate
+## The 24 h gate (a runbook; not run)
 
 24 h continuous over >= 50 cameras, < 2 % frame-fetch failure, and a chart showing AM
-and PM rush. On a machine that can reach `webcams.nyctmc.org`:
+and PM rush. **It has not been run**: there is no persistent machine to leave it on, so it is
+never reported as passed (`docs/upgrade-log.md`, 2026-12-17). A shorter run, 60 cameras every
+60 s for at most 110 minutes, is in progress and its results are logged there when it ends
+(`docs/vision.md` has the full runbook). On a machine that can reach `webcams.nyctmc.org`:
 
 ```bash
 # 1. start the pipeline and leave it for a full local day (plus a little)

@@ -4,8 +4,7 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-Every entry below comes from `docs/upgrade-log.md`. Commit hashes are the ones that log cites.
-This file was assembled without shell access, so `git log` was not consulted.
+Every entry below comes from `docs/upgrade-log.md`, except where a commit is named directly. Commit hashes are the ones that log cites or that `git log` shows. The Phase 8 truth pass (2026-12-17) checked the counts and commands in this release against the running code.
 
 ## [0.1.0] - 2026-12-17 (unreleased)
 
@@ -20,7 +19,8 @@ This file was assembled without shell access, so `git log` was not consulted.
 - Agent question layer in `src/nyc_live/services/semantic/`, versioned separately as
   `SEMANTIC_VERSION` 1.0 and `METRICS_VERSION` 1.0: places, now, transit, catalog, compute,
   unusual and history (`9b451a8`, `3f05633`, `ffa215f`, `c498b94`). The MCP surface is
-  36 tools, 3 resources and 4 prompts, per the Phase 3 log.
+  36 tools, 3 resources (two fixed and one template) and 4 prompts, counted again on
+  2026-12-17 with `create_server()`.
 - `history_query`, a typed replacement for raw SQL that takes no SQL.
 - `is_it_unusual` compares a value with same-slot baselines over 8 weeks and needs at least 6
   samples; below that it answers `insufficient_history`.
@@ -47,6 +47,12 @@ This file was assembled without shell access, so `git log` was not consulted.
   - a labelled demo mode (`nyc-dash --demo`) replaying a bundled real snapshot
     (`c18daa4`, `becca77`, `1e87f94`, `4e6eb2c`, `606c283`).
 - `LICENSE` (MIT, as already declared in `pyproject.toml`).
+- A stranger test (2026-12-17): `nyc-collect backfill` and `nyc-mcp` installed with `uvx` from
+  GitHub in a clean `HOME` and uv cache took about 3 minutes in total; the backfill took 160 s;
+  a Claude Code agent with only this server answered "what is happening in NYC right now, and
+  is any of it unusual?" correctly, with sources and freshness, in 50 s
+  (`docs/evidence/stranger-answer-2026-12-17.md`, `f380047`). The dashboard also starts with
+  `uvx ... nyc-dash` and `--demo`.
 - Packaging and distribution files for this release: `deploy/Dockerfile`,
   `deploy/compose.yaml`, `.dockerignore`, `server.json`, `docs/deploy.md`, `docs/clients.md`,
   `docs/security.md`. `server.json` validates against the registry schema 2025-09-29.
@@ -55,7 +61,13 @@ This file was assembled without shell access, so `git log` was not consulted.
 ### Changed
 
 - Dependencies upgraded in the lock to clear every `pip-audit` advisory, including fastmcp
-  4.2, pyjwt 2.15, urllib3 2.8 and pillow 13.
+  4.2, pyjwt 2.15, urllib3 2.8 and pillow 13. A re-run on 2026-12-17 reported no known
+  vulnerabilities; torch and torchvision cannot be audited from the PyTorch CPU index.
+- The DuckDB path follows `NYC_LIVE_DATA_DIR` unless `NYC_LIVE_DUCKDB_PATH` is set, so one
+  variable is enough (`012c784`). Before this, setting only the data dir left the warehouse at
+  `./data`.
+- `nyc-vision` now declares `ultralytics`, `torch` and `torchvision` with the PyTorch CPU index
+  on Linux; the docs no longer ask for manual `pyproject.toml` edits.
 
 - 511NY feeds are key-gated. 511NY replatformed on 2026-12-09 and its keyless JSON events
   API is gone; access is now an approved NYSDOT Data Feed Request (`44575a7`).
@@ -89,12 +101,14 @@ This file was assembled without shell access, so `git log` was not consulted.
 ### Removed
 
 - DOT traffic speeds (`i4gi-tjb9`) and film permits (`tg4x-b46p`) were dropped as stale
-  upstreams that cannot answer a "right now" question. To be re-probed before Phase 8.
+  upstreams that cannot answer a "right now" question. Re-probed 2026-12-17: both are still
+  stale (newest rows 2026-12-11 and 2026-09-17), so they stay dropped.
 
 ### Not done
 
 - The Phase 5 vision gate (24 h over 50 or more cameras) was not run. The owner has no
-  persistent machine, so it is documented with a runbook and never reported as passed.
+  persistent machine, so it is documented with a runbook and never reported as passed. A
+  60-camera run of under 2 h is in progress; its results go in `docs/upgrade-log.md`.
 - The Dockerfile and compose file are unbuilt.
 - No street-address geocoding. Places resolve from station, NTA, borough, camera and Citi
   Bike names.

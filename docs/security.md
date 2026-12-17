@@ -1,13 +1,16 @@
 # Security
 
-This page records what was checked, what was not, and how the controls work. The security pass
-was done in a session with **no shell**, so the Grep tool stood in for `git grep` and nothing
-that needs a process (gitleaks, `pip-audit`, `uv`) was run. Gaps are stated per section.
+This page records what was checked, what was not, and how the controls work. The first
+security pass (Phase 6) was written in a session with no shell. In the Phase 8 truth pass
+(2026-12-17) the `git grep` secret scan and the `pip-audit` run below were repeated with a
+shell and gave the same results. `gitleaks` has still not been run. Gaps are stated per
+section.
 
 ## Secret scan
 
-Run with `git grep` over every tracked file, and `git log -p --all -S` over the history
-(2026-12-17): no matches for either pattern set below. An earlier ripgrep pass over the
+Run with `git grep` over every tracked file (repeated 2026-12-17 in the Phase 8 pass: no
+matches for either pattern set below), and earlier with `git log -p --all -S` over the history
+(not repeated in Phase 8): no matches for either pattern set below. An earlier ripgrep pass over the
 working tree, excluding `.git`, `.venv` and `uv.lock`, also found nothing:
 
 | Pattern | Result |
@@ -32,7 +35,8 @@ Run on 2026-12-17 against `uv.lock` with `pip-audit` 2.10.1. The first pass foun
 advisories in authlib, certifi, dnspython, fastmcp, filelock, joserfc, opentelemetry-api,
 pillow, pyjwt, setuptools and urllib3. All were upgraded in the lock
 (`uv lock -P <pkg> ...`). The mcp, vision and services tests (457) pass on the new lock.
-The second pass printed **`No known vulnerabilities found`**. torch and torchvision come
+The second pass printed **`No known vulnerabilities found`**, and a re-run on 2026-12-17 in the
+Phase 8 pass (pip-audit 2.10.1, 823 lines of exported requirements) printed it again. torch and torchvision come
 from the PyTorch CPU index, so `pip-audit` can't audit them. They are used only by
 `nyc-vision`, which the Docker image excludes. To repeat:
 
@@ -63,18 +67,26 @@ keys.
 stdio needs no authentication: the client starts the process and owns its pipes.
 `nyc-mcp --http` is a network service and is configured by environment:
 
-* `NYC_MCP_TOKENS`: the bearer tokens the server accepts. Clients send
+* `NYC_MCP_TOKENS`: the bearer tokens the server accepts, comma-separated. `--token-file`
+  adds tokens from a file, one per line, with `#` comments. Clients send
   `Authorization: Bearer <token>`. Generate one with
   `python -c "import secrets;print(secrets.token_urlsafe(32))"`. `deploy/compose.yaml`
-  refuses to start `mcp` when it is unset.
-* `NYC_MCP_RATE_LIMIT`: the per-token request limit.
-* `GET /healthz`: liveness. The compose healthcheck assumes it needs no token.
+  refuses to start `mcp` when it is unset. A request without a valid token gets 401 with
+  `WWW-Authenticate: Bearer realm="nyc-mcp"`; token values are never logged.
+* The server refuses to start on a non-loopback `--host` with no token.
+* `NYC_MCP_RATE_LIMIT`: per token, written like `60/min` (units `sec`, `min`, `hour`; default
+  60/min with a burst of 20). Over the limit is 429 with `Retry-After`. A bad value is a startup
+  error.
+* Request bodies over 1 MiB get 413.
+* `NYC_MCP_TOOL_TIMEOUT_S` (default 30): a tool call that runs longer fails with an error naming
+  the tool. This applies to stdio as well.
+* `GET /healthz`: liveness, no token needed. The compose healthcheck relies on it.
 
-The exact token-list syntax, the rate-limit format and the rejection responses are defined in
-the `packages/nyc-mcp/src/nyc_mcp/` auth code. This page does not restate them because it was
-written before that code could be read; check `uv run nyc-mcp --help` and the tests under
-`tests/mcp/`. Always put the server behind TLS (`docs/deploy.md`, Caddy), since a bearer token
-sent over plain HTTP is readable on the wire. The dashboard has no authentication of its own.
+The code is `packages/nyc-mcp/src/nyc_mcp/http_guard.py`; its tests are
+`tests/mcp/test_http_auth.py`. The Claude Code HTTP form was run with a valid token
+(`Connected`) and with a wrong one (HTTP 401); see `docs/clients.md`. Always put the server
+behind TLS (`docs/deploy.md`, Caddy), since a bearer token sent over plain HTTP is readable on
+the wire. The dashboard has no authentication of its own.
 
 ## Input validation
 

@@ -5,7 +5,10 @@ FastAPI + MapLibre GL / deck.gl dashboard over the `nyc-live` service layer.
 ```bash
 just dash                       # or: uv run nyc-dash
 uv run nyc-dash --host 0.0.0.0 --port 9000 --reload --log-level debug
+uv run nyc-dash --demo          # replay the bundled recording
 ```
+
+Without a clone: `uvx --from 'git+https://github.com/arinze-okigbo/nyc-live@claude/confident-tesla-krwwhc#subdirectory=packages/nyc-dash' nyc-dash` (add `--demo` for the replay). Tested; add `--system-certs` to `uvx` behind a TLS-intercepting proxy.
 
 Then open <http://127.0.0.1:8080>. API docs are at `/docs`.
 
@@ -21,13 +24,16 @@ empty with the error attached, and the corresponding map layer is hidden.
 | `GET /api/<feed>` | that feed's `contracts.Envelope`, serialised unchanged |
 | `GET /api/health` | `FeedRegistry.health()` plus the DuckDB store state |
 | `GET /api/stream` | Server-Sent Events, one envelope per feed per cycle |
-| `GET /` | the single-page dashboard (`index.html`, `app.js`, `style.css`) |
+| `GET /api/semantic/*`, `GET /api/nyc_311/grid` | question answers and the 311 grid (below) |
+| `GET /` | the single-page dashboard (`static/index.html`, 13 scripts in `static/js/`, 9 stylesheets in `static/css/`) |
 
 Feed keys (aliases in brackets): `dot_cameras` (`cameras`), `density`, `subway_arrivals`
 (`subway`), `mta_subway` (`subway_trips`), `mta_subway_stops` (`subway_stops`, `stops`),
 `mta_subway_alerts` (`subway_alerts`, `alerts`), `citibike` (`bikes`), `nyc_311` (`311`),
 `dohmh_inspections` (`inspections`), `weather`, `mta_bus` (`bus`), `ny511_cameras`
-(`ny511`).
+(`ny511`), `ny511_events` (`incidents`), `mta_elevator_outages` (`elevators`, `ada`),
+`air_quality`, `mta_subway_shapes` (`subway_shapes`) and `camera_density_history`. The full
+table with defaults is in `docs/dashboard.md`.
 
 Every feed response is the whole envelope:
 
@@ -77,19 +83,24 @@ stream does not bypass the cache: `CachedFeed` still enforces each feed's TTL.
 **Polling fallback.** Every event name is also a `GET /api/<feed>` endpoint returning the
 identical envelope, so a client that cannot hold an SSE connection open (no `EventSource`,
 a buffering proxy, a stream error) polls those endpoints on the same cadence instead.
-`app.js` switches to `setInterval` polling on the first `EventSource` error and shows
-"polling" in the connection pill.
+`static/js/data-sync.js` switches to `setInterval` polling on the first `EventSource` error and
+shows "polling every 15s" in the connection pill.
 
 ## Frontend
 
-One `index.html`, one `app.js`, one `style.css`; no build step. MapLibre GL and deck.gl are
-loaded from pinned CDN URLs (`unpkg.com/maplibre-gl@4.7.1`, `unpkg.com/deck.gl@9.0.0`) and
-the basemap is OpenFreeMap's keyless `liberty` style — no API key anywhere.
+One `index.html` plus plain scripts and stylesheets; no build step (file list in
+`docs/dashboard.md`). MapLibre GL and deck.gl are loaded from pinned CDN URLs
+(`unpkg.com/maplibre-gl@4.7.1`, `unpkg.com/deck.gl@9.0.0`) and the basemap is OpenFreeMap's
+keyless `liberty` style, so the map needs `unpkg.com` and `tiles.openfreemap.org`. No API key
+anywhere.
 
-Layers: subway trains at their next stop's coordinates (ScatterplotLayer, stop coordinates
-come from the static stops feed — nothing is interpolated between stations), camera density
-(HeatmapLayer over nyc-vision aggregates), 311 requests (ScatterplotLayer), Citi Bike
-stations coloured by how full they are, DOT camera locations, and a weather badge.
+The sidebar has Now, Alerts and Layers tabs (Shift+1/2/3). Layers (`FEEDS` in
+`map-layers.js`): subway trains at their next stop's coordinates (stop coordinates come from the
+static stops feed; nothing is interpolated between stations), air quality, Citi Bike stations
+coloured by how full they are, 311 requests (city-zoom clusters, then points), crowd density
+(HeatmapLayer over nyc-vision aggregates), DOT camera locations, elevator outages, buses, 511NY
+incidents and restaurant grades, plus a weather badge. Only subway trains and air quality are on
+by default.
 
 Degradation is per layer, driven only by `envelope.status`: `fresh` shows the record count
 and fetch time, `stale` keeps the last good records on the map and shows "last good
@@ -156,5 +167,7 @@ whose `data` states its own bucket, aggregate and window. `--demo` cannot be com
 `tests/dash/` drives the app through `TestClient` / `httpx.ASGITransport` with fake
 adapters behind the real `CachedFeed`, so no network and no on-disk DuckDB is touched.
 `tests/dash/test_first_paint.py` is the browser half of the Phase 4 gate (first paint under
-2 s on a warm cache) and needs the `playwright` package plus reachable `unpkg.com` /
-`tiles.openfreemap.org`; it skips with a reason naming whichever is missing.
+2 s on a warm cache). It needs the `playwright` package (in the `dev` group) plus reachable
+`unpkg.com` / `tiles.openfreemap.org`, and skips with a reason naming whichever is missing. On
+2026-12-17 it ran here with 2 passed and 3 skipped because `unpkg.com` was unreachable.
+`docs/upgrade-log.md` (Phase 7) records a warm first paint of 160 to 276 ms in the lane runs.

@@ -1,18 +1,20 @@
 # Warehouse: collection, backfill, retention
 
-History lives in one DuckDB file (`NYC_LIVE_DUCKDB_PATH`, default `./data/nyc_live.duckdb`).
+History lives in one DuckDB file: `$NYC_LIVE_DATA_DIR/nyc_live.duckdb` (default `./data/nyc_live.duckdb`), or `NYC_LIVE_DUCKDB_PATH` if you set it. Setting only `NYC_LIVE_DATA_DIR` is enough; the DuckDB path follows it.
 `history_query`, `is_it_unusual`, `crowd_level` and `data_catalog` read it. Without it
 they return `Missing(no_store)` or `Missing(insufficient_history)`, never invented values.
 
 ## Fill it
 
 ```bash
-just collect backfill --weeks 10       # 311 + collisions history from NYC Open Data (~2 min)
+just collect backfill --weeks 10       # 311 + collisions history from NYC Open Data (--weeks defaults to 10; 125 s to 160 s measured)
 just collect once                      # one live tick, printed as JSON
 just collect run --duration 90m --interval 5m
 just collect status                    # rows and newest timestamp per table
 just collect retention                 # archive old days to Parquet, then delete
 ```
+
+Without a clone, the same commands run through `uvx` (`packages/nyc-collect/README.md`). A backfill from a clean machine took 160 s on 2026-12-17 and gave 8-week baselines for 311 and collisions; an earlier live run took 125 s (`docs/upgrade-log.md`, Phase 4).
 
 `run` and `once` exit 1 when every source failed. A failed feed is listed under
 `failures` and writes nothing: no zeros, no stale refresh.
@@ -50,7 +52,7 @@ arrive later for an archived day become `<day>.<n>.parquet`.
 
 DuckDB allows one writer process. While `nyc-collect run` is going, the MCP server and
 the dashboard can't open the file from another process, so they report `no_store`.
-Run collection between sessions, or point the readers at a copy.
+Run collection between sessions, or point the readers at a copy. This holds for `nyc-vision run` too.
 
 ## Historical questions answered from the warehouse alone
 

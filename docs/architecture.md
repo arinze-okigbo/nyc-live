@@ -35,9 +35,13 @@
                                                   through services/density.py
 ```
 
-All three packages are built. What has and has not been verified against real upstreams is in
-`README.md` under Status; the two long-running gates (Phase 3's 24 h run, Phase 4's first
-paint) are documented in `docs/vision.md` and `docs/dashboard.md` and have not been run.
+The diagram shows the original feed set and the three original packages. The full feed list is
+`ADAPTER_SPECS` in `src/nyc_live/feeds/__init__.py` (22 feeds in the 2026-12-17 `just smoke`: 19
+OK, 3 key-gated skips). Two things were added since: the question layer
+(`src/nyc_live/services/semantic/`, which the MCP question tools and the dashboard's
+`/api/semantic/*` both call) and `packages/nyc-collect` (history collection, backfill and
+retention into the DuckDB file). What works and what is blocked is in the `README.md` table; the
+24 h vision gate is a runbook in `docs/vision.md` and has not been run.
 
 ## Principles
 
@@ -56,9 +60,9 @@ paint) are documented in `docs/vision.md` and `docs/dashboard.md` and have not b
 
 ## Storage
 
-DuckDB file at `NYC_LIVE_DUCKDB_PATH`. `nyc-vision` is the only writer of `density_samples` and `camera_frame_fetches`; the cache writes `feed_fetches`. Append-only tables are archived daily to Parquet under `NYC_LIVE_DATA_DIR/archive/<table>/<day>.parquet`. `query_warehouse` is SELECT-only over an allowlist of tables.
+DuckDB file at `$NYC_LIVE_DATA_DIR/nyc_live.duckdb`, or `NYC_LIVE_DUCKDB_PATH` when that is set (`Settings` in `src/nyc_live/config.py`). `nyc-vision` is the only writer of `density_samples` and `camera_frame_fetches`; the cache writes `feed_fetches` when it holds a writable store; `nyc-collect` writes `metric_samples`, `city_events_log` and the raw history tables (`docs/warehouse.md`). Archives go to Parquet under `NYC_LIVE_DATA_DIR/archive/<table>/<day>.parquet`. `query_warehouse` (deprecated) is SELECT-only over an allowlist of tables; `history_query` takes no SQL.
 
-The sections above are the Phase 0 baseline.
+The sections above are the Phase 0 baseline. The sections below say what each later phase added.
 
 ## Phase 1: adapters
 
@@ -74,11 +78,11 @@ Three adapters. `SubwayTripsAdapter` (`mta_subway`, 30 s) fetches the eight NYCT
 
 ### `feeds/cameras.py` (NYC DOT)
 
-`CameraListAdapter` (`dot_cameras`, 10 min) reads the JSON list at `settings.dot_cameras_base/` and maps rows into `Camera`, accepting both camelCase and snake_case key variants because the endpoint could not be probed from the build sandbox. A row missing `id`, `name`, `lat`, or `lon` is skipped and counted; if every row is missing them the fetch raises `UPSTREAM_PARSE` naming the keys it looked for, and if no row carries an online flag the cameras are reported offline rather than guessed online. The adapter also honours its own TTL as a minimum upstream interval. `CameraFrameSource` implements `FrameSource`: `get_frame(camera_id)` returns the buffered frame if it is younger than `CAMERA_FRAME_MIN_INTERVAL` (2 s), otherwise waits on a per-camera `RateLimiter` and fetches `{base}/{id}/image`. Frames are validated by JPEG magic bytes (a non-JPEG body is `UPSTREAM_PARSE`); a 404 is `NOT_FOUND` and evicts the buffer entry, since DOT ids rotate. The buffer holds at most `FRAME_BUFFER_MAX_FRAMES_PER_CAMERA` (1) frame per camera in memory and evicts anything older than `FRAME_BUFFER_MAX_AGE` (10 minutes); nothing is written to disk. Every upstream attempt appends a `CameraFrameFetch` row to an in-memory deque (capped at 10,000) that the caller drains with `drain_telemetry()`; the module never opens DuckDB.
+`CameraListAdapter` (`dot_cameras`, 10 min) reads the JSON list at `settings.dot_cameras_base/` and maps rows into `Camera`, accepting both camelCase and snake_case key variants (written when the endpoint could not be probed; it has since returned 979 cameras in `just smoke` on 2026-12-17). A row missing `id`, `name`, `lat`, or `lon` is skipped and counted; if every row is missing them the fetch raises `UPSTREAM_PARSE` naming the keys it looked for, and if no row carries an online flag the cameras are reported offline rather than guessed online. The adapter also honours its own TTL as a minimum upstream interval. `CameraFrameSource` implements `FrameSource`: `get_frame(camera_id)` returns the buffered frame if it is younger than `CAMERA_FRAME_MIN_INTERVAL` (2 s), otherwise waits on a per-camera `RateLimiter` and fetches `{base}/{id}/image`. Frames are validated by JPEG magic bytes (a non-JPEG body is `UPSTREAM_PARSE`); a 404 is `NOT_FOUND` and evicts the buffer entry, since DOT ids rotate. The buffer holds at most `FRAME_BUFFER_MAX_FRAMES_PER_CAMERA` (1) frame per camera in memory and evicts anything older than `FRAME_BUFFER_MAX_AGE` (10 minutes); nothing is written to disk. Every upstream attempt appends a `CameraFrameFetch` row to an in-memory deque (capped at 10,000) that the caller drains with `drain_telemetry()`; the module never opens DuckDB.
 
-### `feeds/ny511.py` (511NY cameras, deferred)
+### `feeds/ny511.py` (511NY cameras and events, key-gated)
 
-`Ny511CamerasAdapter` (`ny511_cameras`, 10 min) is key-gated on `NY511_API_KEY`. When configured it calls `https://511ny.org/api/getcameras?key=...&format=json`, maps the statewide list into `Camera` records using `cameras.py`'s parsing helpers, and keeps only rows inside the NYC bbox. The field mapping is unverified live. The key is sent as a query parameter and never appears in error messages or logged URLs.
+`Ny511CamerasAdapter` (`ny511_cameras`, 10 min) and `NY511EventsAdapter` (`ny511_events`, 2 min) are both key-gated on `NY511_API_KEY`, which NYSDOT issues on request (https://511ny.org/help/24). 511NY replatformed around 2026-12-09 and the old keyless events API now serves HTML; the events URL is `NYC_LIVE_NY511_EVENTS_URL`. Without a key both report `not_configured` and `just smoke` skips them. With a key the adapters keep only rows inside the NYC bbox. **Unverified:** the field mapping has never been run against a keyed 511NY response, because no key has been available to this project. The key is sent as a query parameter and never appears in error messages or logged URLs.
 
 ### `feeds/micromobility.py` (Citi Bike GBFS)
 
@@ -86,7 +90,7 @@ Three adapters. `SubwayTripsAdapter` (`mta_subway`, 30 s) fetches the eight NYCT
 
 ### `feeds/civic.py`, `feeds/socrata.py` (311 and DOHMH inspections)
 
-`civic.py` only re-exports the three civic adapter classes so the registry has one import path. `socrata.py` holds a shared SoDA 2.1 base adapter that pages with `$limit=20000` and `$offset` while a page is exactly full, capped at 10 pages (200k rows, logged when hit). `X-App-Token` is sent only when `SOCRATA_APP_TOKEN` is set. Socrata floating timestamps carry no zone and NYC datasets publish them in America/New_York, so `parse_floating_timestamp` localises there and converts to UTC, and `format_floating_timestamp` renders `$where` literals in NYC local time so the window compares correctly. `Nyc311Adapter` (`nyc_311`, 5 min) selects every request created in the last 24 hours, ordered by `created_date DESC, unique_key DESC` so paging is stable on ties; rows without coordinates are kept (`ServiceRequest` is `MaybeLocated`) and rows outside the bbox are dropped. `InspectionsAdapter` (`dohmh_inspections`, 6 h) selects one row per violation for inspections in the last 90 days with non-null coordinates, which also excludes the dataset's `1900-01-01` never-inspected placeholder; the `0,0` coordinate placeholder is dropped.
+`civic.py` only re-exports the three civic adapter classes so the registry has one import path. `socrata.py` holds a shared SoDA 2.1 base adapter that pages with `$limit=20000` and `$offset` while a page is exactly full, capped at a per-adapter `max_pages` (10 by default, 200k rows, logged when hit). `X-App-Token` is sent only when `SOCRATA_APP_TOKEN` is set. Socrata floating timestamps carry no zone and NYC datasets publish them in America/New_York, so `parse_floating_timestamp` localises there and converts to UTC, and `format_floating_timestamp` renders `$where` literals in NYC local time so the window compares correctly. `Nyc311Adapter` (`nyc_311`, 5 min) takes the newest 20,000 requests (one page, `max_pages = 1`), ordered by `created_date DESC, unique_key DESC` so paging is stable on ties. It is a recency query rather than a 24 h window because the dataset publishes in daily batches and lags the clock by a day or more; `upstream_generated_at` is the newest `created_date`; rows without coordinates are kept (`ServiceRequest` is `MaybeLocated`) and rows outside the bbox are dropped. `InspectionsAdapter` (`dohmh_inspections`, 6 h) selects one row per violation for inspections in the last 90 days with non-null coordinates, which also excludes the dataset's `1900-01-01` never-inspected placeholder; the `0,0` coordinate placeholder is dropped.
 
 ### `feeds/weather.py` (weather.gov)
 
@@ -112,11 +116,11 @@ Each takes envelopes or a store and returns an envelope; none fetches an upstrea
 
 ### Density with no samples
 
-`density_samples` is empty until nyc-vision has run against real cameras, which has not happened yet. Both density functions then return `status="error"`, `error.kind="not_configured"` with a message naming the empty window; they never return an empty success. A missing store is `error.kind="internal"`. The MCP tools pass the cached DOT camera list as the location fallback (`camera_fallback` in `server.py`), and the dashboard passes the same list from `api.py::_density`.
+`density_samples` is empty until nyc-vision has run against the DuckDB file you are reading. Both density functions then return `status="error"`, `error.kind="not_configured"` with a message naming the empty window; they never return an empty success. A missing store is `error.kind="internal"`. The MCP tools pass the cached DOT camera list as the location fallback (`camera_fallback` in `server.py`), and the dashboard passes the same list from `api.py::_density`.
 
 ### `packages/nyc-mcp`
 
-`server.py::create_server(services=None, settings=None)` builds the FastMCP server; its lifespan builds `Services` on the first session unless a pre-built one is injected (tests). Tools are registered in four groups (cameras, subway, civic, store-backed) and each returns `Envelope.model_dump(mode="json")`, except `get_camera_frame` (image block plus envelope) and `feed_health` (a plain status dict). Feed failures are never MCP `isError`; that is reserved for invalid arguments. `__main__.py` is the `nyc-mcp` console script: stdio by default, `--http` for Streamable HTTP, logging to stderr. Install instructions and the per-tool reference are in `docs/mcp.md`.
+`server.py::create_server(services=None, settings=None)` builds the FastMCP server; its lifespan builds `Services` on the first session unless a pre-built one is injected (tests). The server has 36 tools: the raw feed tools (`server.py`, `raw_tools.py`) each return `Envelope.model_dump(mode="json")`, except `get_camera_frame` (image block plus envelope); the question tools (`semantic_tools.py`) return a `SemanticAnswer`; `feed_health_v0` is the legacy plain status dict. `resources_prompts.py` adds 4 prompts and 3 resources. Feed failures are never MCP `isError`; that is reserved for invalid arguments. `__main__.py` is the `nyc-mcp` console script: stdio by default, `--http` for Streamable HTTP, logging to stderr. `http_guard.py` adds bearer tokens, a per-token rate limit, a body cap, `/healthz` and a per-tool timeout (`docs/mcp.md`). Install instructions and the per-tool reference are in `docs/mcp.md`.
 
 ## Phase 3: vision
 
@@ -124,7 +128,7 @@ Each takes envelopes or a store and returns an envelope; none fetches an upstrea
 
 ### `detector.py`
 
-`Detector` is a protocol over "JPEG bytes in, per-class counts out". `YoloDetector` imports `ultralytics` and `torch` lazily inside `_load()`, so the package and its tests import on a machine with neither and `just check` stays green; only a real detection needs the wheels (the exact `pyproject.toml` lines the orchestrator must add are in `packages/nyc-vision/README.md` and repeated in `docs/vision.md`). The model is loaded once and `detect()` holds a lock, so one instance can be handed to `asyncio.to_thread` from several tasks. `COCO_CLASS_MAP` keeps only the six `contracts.DetectionClass` members; every other COCO class is dropped. `summarize_boxes` is a pure function over the class ids, confidences and boxes, clamping box-area fraction into [0, 1] so a box overhanging the frame cannot produce a value the frozen `DensitySample` bounds would reject. `FakeDetector` (`model_name` prefixed `fake:`, `is_synthetic = True`) exists so the pipeline and the store writes can be tested without torch, and is never wired into a real run.
+`Detector` is a protocol over "JPEG bytes in, per-class counts out". `YoloDetector` imports `ultralytics` and `torch` lazily inside `_load()`, so the package and its tests import on a machine with neither and `just check` stays green; only a real detection needs the wheels. `ultralytics`, `torch` and `torchvision` are now declared in `packages/nyc-vision/pyproject.toml`, with the PyTorch CPU index for Linux. The model is loaded once and `detect()` holds a lock, so one instance can be handed to `asyncio.to_thread` from several tasks. `COCO_CLASS_MAP` keeps only the six `contracts.DetectionClass` members; every other COCO class is dropped. `summarize_boxes` is a pure function over the class ids, confidences and boxes, clamping box-area fraction into [0, 1] so a box overhanging the frame cannot produce a value the frozen `DensitySample` bounds would reject. `FakeDetector` (`model_name` prefixed `fake:`, `is_synthetic = True`) exists so the pipeline and the store writes can be tested without torch, and is never wired into a real run.
 
 ### `sampling.py`
 
@@ -138,17 +142,24 @@ One tick: refresh and stratify the camera list, upsert the selection into `camer
 
 `report.py` measures the gate off the tables and nothing else: `frame_failure_rate` over `camera_frame_fetches`, `cameras_covered` over `density_samples`, and `hourly_rush` for the local-hour profile. An empty window returns zero counts and `None` timestamps and fails the gate rather than reporting 0 %. Every query selects `epoch_ms(ts)` and converts in Python, because DuckDB needs `pytz` to hand back a `TIMESTAMPTZ` and that is not a dependency; local-hour bucketing uses `zoneinfo`, which also keeps the SQL free of the ICU extension. `chart.py` draws the two polylines with Pillow (matplotlib is not a dependency), leaves hours with no frames as gaps, and raises `NoChartData` rather than writing an empty chart. `__main__.py` is the `nyc-vision` console script with `run`, `once`, `report` and `chart`; `run` and `once` open DuckDB read-write, `report` and `chart` open it read-only.
 
+## Later phases: question layer, collector, HTTP guards
+
+* **Question layer** (`src/nyc_live/services/semantic/`): `types.py` (`SemanticAnswer`, `Section`, `Missing`, `Provenance`), `metrics.py` (the metric catalog and baseline constants), `now.py` (`city_now`, `near_me`), `transit.py`, `unusual.py`, `history.py` (`history_query`, no SQL, bound parameters only), `catalog.py`, `compute.py`; `services/places.py` resolves names. Baselines are same-slot over 8 weeks and need at least 6 samples. Details: `docs/mcp.md`.
+* **`packages/nyc-collect`**: `runner.py` (a tick writes `metric_samples` and raw tables), `events.py` (the `city_events_log` observer), `backfill.py` (Socrata 311 and collisions in 14-day slices), `retention.py` (Parquet archive, then delete), `cli.py` (`run`, `once`, `backfill`, `retention`, `status`). `run` holds the DuckDB write lock for its whole duration. `docs/warehouse.md`.
+* **HTTP guards** on `nyc-mcp --http`: see `docs/mcp.md` and `docs/security.md`.
+* **Dashboard additions**: `/api/semantic/*`, `/api/nyc_311/grid` and a recorded demo mode (`semantic.py`, `grid.py`, `demo.py` in `nyc_dash`). `docs/dashboard.md`.
+
 ## Phase 4: dashboard
 
 `packages/nyc-dash` is a pure consumer of `nyc_live.services`. It never imports `nyc_live.feeds`, never touches an upstream, and never fabricates a record. Full reference in `docs/dashboard.md`.
 
 ### `api.py`
 
-A table of `FeedRoute` records (key, `FeedName`, label, handler, geo support, default limit and radius, aliases, description) is the single source of the dashboard's endpoints, the `/api` index and the SSE event names. Handlers call the same service functions the MCP tools call (`nearby`, `subway_arrivals`, `alerts_near`, `density_now`) and return the `Envelope` untouched; the HTTP layer only serialises it. `not_registered` and `crashed` produce honest error envelopes for a missing adapter module or an unexpected handler exception, so a hole in the registry is visible rather than blank. `health_payload` returns `FeedRegistry.health()` plus the store state in the same shape as the MCP `feed_health` tool.
+A table of `FeedRoute` records (key, `FeedName`, label, handler, geo support, default limit and radius, aliases, description) is the single source of the dashboard's endpoints, the `/api` index and the SSE event names. Handlers call the same service functions the MCP tools call (`nearby`, `subway_arrivals`, `alerts_near`, `density_now`) and return the `Envelope` untouched; the HTTP layer only serialises it. `not_registered` and `crashed` produce honest error envelopes for a missing adapter module or an unexpected handler exception, so a hole in the registry is visible rather than blank. `health_payload` returns `FeedRegistry.health()` plus the store state in the same shape as the MCP `feed_health_v0` tool.
 
 ### `app.py`
 
-`create_app(services=None)` builds the `Services` in the lifespan unless one is injected (tests pass a pre-built one, so no network and no on-disk DuckDB is touched). Routes: `/api` (the route table), `/api/health`, `/api/stream`, `/api/{feed}`, and the static page mounted at `/`. A down feed is HTTP 200 with `status="error"` because the browser needs the envelope to render the layer's pill; 4xx is reserved for bad requests (unknown key, `lat` without `lon`, a geo filter on a feed whose records have no coordinates, out-of-range arguments).
+`create_app(services=None, demo=None)` builds the `Services` in the lifespan unless one is injected (tests pass a pre-built one, so no network and no on-disk DuckDB is touched); with a demo snapshot no `Services` are built at all. Routes: `/api` (the route table), `/api/health`, `/api/stream`, `/api/semantic/{city_now,transit_status,is_it_unusual,history}`, `/api/nyc_311/grid`, `/api/{feed}`, and the static page mounted at `/`. A down feed is HTTP 200 with `status="error"` because the browser needs the envelope to render the layer's pill; 4xx is reserved for bad requests (unknown key, `lat` without `lon`, a geo filter on a feed whose records have no coordinates, out-of-range arguments).
 
 ### `stream.py`
 
@@ -156,4 +167,4 @@ A table of `FeedRoute` records (key, `FeedName`, label, handler, geo support, de
 
 ### `static/`
 
-One `index.html`, no build step, and a set of plain deferred scripts loaded in dependency order (`static/js/`: `utils.js`, `icons.js`, `state.js`, `map-layers.js`, `alerts-banner.js`, `status-panel.js`, `detail-panel.js`, `search.js`, `data-sync.js`, `app.js`) plus several stylesheets (`static/css/`: `tokens.css`, `chrome.css`, `layers-panel.css`, `search.css`, `detail-panel.css`, `alerts-banner.css`). MapLibre GL 4.7.1 and deck.gl 9.0.0 come from pinned unpkg URLs and the basemap is OpenFreeMap's keyless `liberty` style, so no API key exists anywhere. Each layer's pill is driven by `envelope.status` and nothing else: `fresh` shows the count and time, `stale` keeps the last good records and shows when they were good plus the refresh error, `error` hides the layer and shows the message. Nothing is ever drawn from placeholder data. If the CDN is unreachable a banner says so and the pills keep working without a map. Full reference to the interactive features (search, borough filter, service alerts, shareable URLs, the detail panel, mobile layout) is in `docs/dashboard.md`.
+One `index.html`, no build step, and a set of plain deferred scripts loaded in dependency order (`static/js/`, 13 files including `map-layers.js`, `data-sync.js`, `layout.js`, `legend.js`, `insights.js`, `detail-panel.js`, `search.js` and `app.js`, loaded last) plus nine stylesheets in `static/css/`. MapLibre GL 4.7.1 and deck.gl 9.0.0 come from pinned unpkg URLs and the basemap is OpenFreeMap's keyless `liberty` style, so no API key exists anywhere. Each layer's pill is driven by `envelope.status` and nothing else: `fresh` shows the count and time, `stale` keeps the last good records and shows when they were good plus the refresh error, `error` hides the layer and shows the message. Nothing is ever drawn from placeholder data. If the CDN is unreachable a banner says so and the pills keep working without a map. Full reference to the interactive features (search, borough filter, service alerts, shareable URLs, the detail panel, mobile layout) is in `docs/dashboard.md`.

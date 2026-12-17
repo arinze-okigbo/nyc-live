@@ -10,10 +10,10 @@ Camera ids are UUIDs and rotate. The list is refreshed on
 ``DEFAULT_TTL[FeedName.DOT_CAMERAS]``; a 404 on a frame is surfaced as
 ``ErrorKind.NOT_FOUND`` so callers refresh the list instead of retrying blindly.
 
-FIELD MAPPING ASSUMPTIONS (confirm on the first live run)
----------------------------------------------------------
-The list endpoint could not be probed from the sandbox this module was written in,
-so upstream field names are mapped defensively from the known public shape. Both
+FIELD MAPPING
+-------------
+Written before the list endpoint could be probed; confirmed live since (`just smoke`
+returned 979 cameras on 2026-12-17). Upstream field names are mapped defensively. Both
 camelCase and snake_case variants are accepted; the first present key wins:
 
     Camera.id        <- "id"

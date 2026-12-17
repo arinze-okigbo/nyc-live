@@ -11,7 +11,17 @@ contradict it.
 ```bash
 just dash                       # or: uv run nyc-dash
 uv run nyc-dash --host 0.0.0.0 --port 9000 --reload --log-level debug
+uv run nyc-dash --demo          # replay the bundled recording; no feeds fetched
 ```
+
+Without a clone (tested, served at <http://127.0.0.1:8080>; add `--system-certs` to `uvx` behind a TLS-intercepting proxy):
+
+```bash
+uvx --from 'git+https://github.com/arinze-okigbo/nyc-live@claude/confident-tesla-krwwhc#subdirectory=packages/nyc-dash' nyc-dash          # live
+uvx --from 'git+https://github.com/arinze-okigbo/nyc-live@claude/confident-tesla-krwwhc#subdirectory=packages/nyc-dash' nyc-dash --demo   # replay
+```
+
+Flags (`uv run nyc-dash --help`): `--host`, `--port`, `--reload`, `--log-level {critical,error,warning,info,debug,trace}`, `--demo [DIR]`. `nyc-dash record-demo --out DIR` records the current live state as a demo snapshot.
 
 The default bind is `127.0.0.1:8080` (`packages/nyc-dash/src/nyc_dash/__main__.py`). Open
 <http://127.0.0.1:8080> for the page and `/docs` for the generated OpenAPI reference.
@@ -33,6 +43,8 @@ With no store the `density` endpoint answers `status="error"`, `error.kind="inte
 | `GET /api/<feed>` | that feed's `contracts.Envelope`, serialised unchanged |
 | `GET /api/health` | `FeedRegistry.health()` plus the DuckDB store state |
 | `GET /api/stream` | Server-Sent Events, one envelope per feed per cycle |
+| `GET /api/semantic/city_now`, `/transit_status`, `/is_it_unusual`, `/history` | the MCP question tools' `SemanticAnswer` over HTTP (see `packages/nyc-dash/README.md` for parameters) |
+| `GET /api/nyc_311/grid?zoom=8..16&borough=` | the whole cached 311 snapshot binned into the city-zoom clusters the page draws |
 | `GET /` | the single page (`static/index.html` plus the `static/js/` and `static/css/` assets) |
 | `GET /docs` | FastAPI's OpenAPI page |
 
@@ -54,6 +66,11 @@ Feed keys, with aliases in brackets (`api.py::ROUTES`):
 | `weather` | `weather` | yes | 10 | 50 000 m |
 | `mta_bus` (`bus`) | `mta_bus` | yes | 1000 | 1000 m |
 | `ny511_cameras` (`ny511`) | `ny511_cameras` | yes | 1000 | 1000 m |
+| `ny511_events` (`incidents`) | `ny511_events` | yes | 1000 | 1000 m |
+| `mta_elevator_outages` (`elevators`, `ada`) | `mta_elevator_outages` | yes | 500 | 1000 m |
+| `air_quality` | `air_quality` | yes | none | 50 000 m |
+
+(Table from `api.ROUTES`, read 2026-12-17. `mta_bus`, `ny511_cameras` and `ny511_events` answer `status="error"`, `error.kind="not_configured"` until their key is set.)
 
 Query arguments, where the service layer supports them: `lat`, `lon`, `radius_m`, `limit`,
 plus `stop_id` and `horizon_s` for `subway_arrivals`, `complaint_type` for `nyc_311`, and
@@ -68,7 +85,7 @@ hour, which is what the map's camera-click trend chart does). `mta_subway_shapes
 lat/lon of its own (each record is a polyline, not a point), so it is not geo-filterable
 either; the frontend fetches it once at boot rather than filtering it.
 
-`GET /api/health` returns the same shape as the MCP `feed_health` tool: `checked_at`, a
+`GET /api/health` returns the same shape as the MCP `feed_health_v0` tool: `checked_at`, a
 `store` object (`path`, `open`, `read_only`) and a `feeds` list of `FeedHealth` entries
 (`feed`, `configured`, `status`, `ttl_s`, `last_ok_at`, `last_error`,
 `consecutive_failures`, `record_count`). It fetches nothing. A feed no tool has read yet in
@@ -161,17 +178,51 @@ and `map-layers.js::renderLayers`):
 A layer with no data is absent, never a placeholder shape or a filled-in value, and one feed
 failing changes nothing about any other layer. If the dashboard API itself is unreachable,
 `fetchFeed` synthesises an `error` envelope saying "dashboard API unreachable" for that layer
-rather than inventing records. Layers are toggleable; `subway_arrivals`, `density`, `nyc_311`
-and `citibike` are on by default, and `dot_cameras`, `dohmh_inspections` and `mta_bus` are off
-(opt-in: they are either dense data or, for buses, off unless the user searches for a route --
-see "Search" below). The static subway route-shape backdrop (`mta_subway_shapes`) is not one
+rather than inventing records. Layers are toggleable on the Layers tab. Only `subway_arrivals`
+(subway trains) and `air_quality` are on by default; Citi Bike, 311, crowd density, traffic
+cameras, elevator outages, buses, traffic incidents and restaurant grades start off
+(`defaultVisible` in `FEEDS`, `map-layers.js`). Selecting a bus route in search switches the
+`mta_bus` layer on -- see "Search" below. The static subway route-shape backdrop (`mta_subway_shapes`) is not one
 of these toggleable layers at all; it always draws once fetched.
 
 The weather badge follows the same rule: `error` shows "weather unavailable" with the message
 in the tooltip, and `stale` appends "last good HH:MM:SS". `density` is `error` with
-`kind="not_configured"` until nyc-vision has written `density_samples` rows, so the heatmap is
-simply hidden and the panel says why. `tests/dash/test_degradation.py` covers the per-feed
+`kind="not_configured"` while `density_samples` has no rows (nyc-vision has not run against this
+DuckDB file), so the heatmap is simply hidden and the panel says why. `tests/dash/test_degradation.py` covers the per-feed
 behaviour server-side and `tests/dash/test_frontend.py` asserts the strings in `app.js`.
+
+## Sidebar tabs, the Right-now tiles and the insights card
+
+The sidebar has three tabs, `Now`, `Alerts` and `Layers` (`static/js/layout.js`). Shift+1, Shift+2
+and Shift+3 switch tabs, because plain digits toggle layers. The selected tab is kept as `?tab=`
+in the query string, not in the hash, which stays `#zoom/lat/lon`.
+
+* **Now**: tiles for trains running, active alerts, bikes available and the weather badge, then
+  an "Anything unusual?" card and sparklines (`static/js/insights.js`). The card reads
+  `/api/semantic/is_it_unusual` and the sparklines read `/api/semantic/history`, so they use the
+  same baselines as the MCP tools. A `Missing` answer is shown as missing with its reason (for
+  example `insufficient_history` or `no_store`), and no history means no sparkline.
+* **Alerts**: the line status board and the active alert list (see "Service alerts and route
+  highlighting"). The tab badge counts lines disrupted now (suspended, delayed or changed);
+  planned work is listed but not counted. Status does not rely on the alert `effect` field,
+  which was null on all 200 of 200 live alerts when checked (`docs/upgrade-log.md`, Phase 7).
+* **Layers**: the layer toggles and the borough filter.
+
+A map legend (`static/js/legend.js`) explains the marker colours; it starts collapsed on phones.
+Subway trains are drawn at their next stop, not interpolated between stations, and the tooltip
+says so. At city zoom the 311 layer shows numbered clusters from `/api/nyc_311/grid`, which count
+every located request the adapter holds rather than one 1,000-row page.
+
+## Demo mode
+
+`nyc-dash --demo [DIR]` serves a recording instead of live feeds, with no `Services` built. The
+header shows an amber badge with the recording time and the connection chip reads "Replay".
+Envelopes keep their original `fetched_at`, `stale_after` and `status`, so an old recording
+reads as stale and is never re-stamped as fresh. Each feed is capped at 600 records and flagged
+`truncated`. Query arguments are ignored for feeds, and a semantic query that was not recorded
+is 404. `--demo` cannot be combined with `--reload`. The bundled recording is in
+`packages/nyc-dash/src/nyc_dash/demo_snapshot/`; `nyc-dash record-demo --out DIR` makes a new one.
+Details: `packages/nyc-dash/README.md`.
 
 ## Search
 
@@ -254,12 +305,10 @@ instead of leaving stale data on screen.
 
 ## Mobile layout
 
-Below 900px width, `chrome.css` stacks the map above the sidebar panel instead of placing them
-side by side. Below 480px the panel becomes a docked bottom sheet: the map fills the full
-viewport underneath and the panel overlays its bottom edge with its own independent scroll and
-a drag-handle affordance, so the map never moves while the sheet's own contents (search,
-borough filter, alerts, layers) scroll independently of it. Map controls grow to a 44px touch
-target at this width.
+Below 900px width the sidebar becomes a bottom sheet over a full-width map (`static/css/layout.css`,
+`layout.js`). It snaps to three heights, peek, half and full, set through `--sheet-h`, and has
+its own scroll, so the map never moves while the sheet's contents scroll. The header compresses
+below 600px and the legend starts collapsed.
 
 ## Color palette
 
@@ -274,15 +323,16 @@ were accepted rather than solved by drifting away from the real MTA colors.
 
 ## Frontend assets
 
-One `index.html`, no build step, and a set of plain `<script defer>` files loaded in
-dependency order (`static/js/`): `utils.js`, `icons.js`, `state.js` (shared mutable state:
-the map instance, the per-feed `state` map, and cross-file globals like `highlightedRoute`
-and `selectedBorough`), `map-layers.js` (marker colors, the deck.gl layer builders, the `FEEDS`
-table), `alerts-banner.js`, `status-panel.js` (the sidebar layer list and header badges),
-`detail-panel.js`, `search.js`, `data-sync.js` (fetch/poll/SSE wiring), and `app.js` (boot,
-loaded last). Stylesheets (`static/css/`): `tokens.css`, `chrome.css`, `layers-panel.css`,
-`search.css`, `detail-panel.css`, `alerts-banner.css`. The map libraries are loaded from
-pinned CDN URLs:
+One `index.html`, no build step, and 13 plain `<script defer>` files loaded in
+dependency order (`static/js/`; the order is `index.html`'s and `tests/dash/test_frontend.py`
+pins it): `utils.js`, `icons.js`, `state.js` (shared mutable state: the map instance, the
+per-feed `state` map, and cross-file globals like `highlightedRoute` and `selectedBorough`),
+`map-layers.js` (marker colors, the deck.gl layer builders, the `FEEDS` table), `alerts-banner.js`,
+`status-panel.js` (the sidebar layer list and header badges), `detail-panel.js`, `search.js`,
+`legend.js`, `insights.js`, `layout.js`, `data-sync.js` (fetch/poll/SSE wiring), and `app.js`
+(boot, loaded last). Nine stylesheets in `static/css/`: `tokens.css`, `chrome.css`,
+`layout.css`, `layers-panel.css`, `search.css`, `detail-panel.css`, `alerts-banner.css`,
+`legend.css`, `insights.css`. The map libraries are loaded from pinned CDN URLs:
 
 * `https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css` and `.../maplibre-gl.js`
 * `https://unpkg.com/deck.gl@9.0.0/dist.min.js`
@@ -295,17 +345,17 @@ unavailable and the data layers keep updating.
 
 Toggleable layers (`FEEDS` in `map-layers.js`): subway trains drawn at their next stop's
 coordinates (a ScatterplotLayer coloured by route; the coordinates come from the static stops
-feed, nothing is interpolated between stations), camera density (a HeatmapLayer weighted by
-person mean plus vehicle mean), 311 requests, Citi Bike stations coloured by how full they are
-(zoomed-out stations decluttered by shrinking and fading near-empty ones), DOT camera
-locations, restaurant inspections coloured by grade, and MTA buses coloured by the subway line
-palette their route falls back to. Underneath all of these, static GTFS subway route shapes
+feed, nothing is interpolated between stations), air quality, Citi Bike stations coloured by
+how full they are, 311 requests (city-zoom clusters, then points), crowd density (a
+HeatmapLayer weighted by person mean plus vehicle mean), DOT camera locations, elevator
+outages, MTA buses coloured by the subway line palette their route falls back to, 511NY traffic
+incidents, and restaurant inspections coloured by grade. Underneath all of these, static GTFS subway route shapes
 (`mta_subway_shapes`) draw as a dim, always-on PathLayer backdrop; they are not one of the
 toggleable `FEEDS` entries. The weather badge lives in the header, not on the map.
 
 ## Measured numbers
 
-Server-side timings measured in the build sandbox during the Phase 4 gate run. They are
+Server-side timings measured in the build sandbox during the Phase 4 gate run (not re-measured in the Phase 8 pass; Phase 7 added endpoints that are not in this table). They are
 response times from the app only: no upstream fetch and no browser rendering is included.
 
 | Path | Measured |
@@ -317,34 +367,21 @@ response times from the app only: no upstream fetch and no browser rendering is 
 | `/api/stream` to the `ready` event | 6.8 ms |
 | `/api/stream` full cycle (every feed plus `health`) | 17.2 ms |
 
-**First paint under 2 s has not been measured.** The gate needs a real browser loading the
-page, and `unpkg.com` and `tiles.openfreemap.org` are both answered with HTTP 403 by the build
-sandbox egress proxy, so the map cannot paint there and the number would be meaningless. It is
-not guessed anywhere.
+**Browser first paint.** `docs/upgrade-log.md` (Phase 7) records a warm first paint of 160 to 276 ms across the lane runs. That number was not reproduced for this page: on 2026-12-17 `tests/dash/test_first_paint.py` ran here with 2 passed and 3 skipped, because `unpkg.com` was unreachable from this machine (TLS certificate verify failed), so the paint test cannot run. The Phase 4 gate figure in the table above is server-side only.
 
 ### Running the first-paint gate
 
-`tests/dash/test_first_paint.py` is the browser half of the Phase 4 gate. It needs two things
-the build sandbox did not have:
+`tests/dash/test_first_paint.py` is the browser half of the Phase 4 gate. It needs:
 
-1. The `playwright` Python package. It is not in `pyproject.toml` yet; add `playwright>=1.56`
-   to the dev group. Pin below 1.62: the Chromium already installed at `/opt/pw-browsers` is
-   revision 1194, which the 1.56.x line expects and 1.62 does not, so a newer playwright would
-   try to download a browser.
+1. The `playwright` Python package, which is in the `dev` dependency group (`playwright>=1.47`) and installed by `uv sync --all-packages --group dev`, and a Chromium it can launch.
 2. Reachable `unpkg.com` and `tiles.openfreemap.org`.
 
-Do not run `playwright install`; point the existing browser at it instead:
-
 ```bash
-PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers uv run pytest tests/dash/test_first_paint.py -s
+uv run playwright install chromium     # first time only, if no Chromium is present
+uv run pytest tests/dash/test_first_paint.py -s
 ```
 
-The measured number is printed as `first-contentful-paint (warm cache): NNN ms` and the test
-fails above 2000 ms. Both conditions are checked at runtime and the tests skip with a reason
-naming whatever is missing, so they never pass silently. The file holds four tests: first
-paint on a warm cache, updates arriving over SSE without a page refresh, honest degradation
-when the map libraries are blocked, and the polling fallback when `/api/stream` is blocked.
-The last two need only playwright, since they block the CDN on purpose.
+The measured number is printed as `first-contentful-paint (warm cache): NNN ms` and the test fails above 2000 ms. Both conditions are checked at runtime and the tests skip with a reason naming whatever is missing, so they never pass silently. The file holds five tests: first paint on a warm cache, updates arriving over SSE without a page refresh, honest degradation when the map libraries are blocked, the polling fallback when `/api/stream` is blocked, and wheel zoom through every tier with all layers on logging no errors (2 passed, 3 skipped on 2026-12-17). The degradation and polling tests need only playwright, since they block the CDN on purpose.
 
 ## Tests
 
@@ -354,4 +391,4 @@ behind the real `CachedFeed`, so no network and no on-disk DuckDB is touched: `t
 `test_degradation.py` (per-feed fresh, stale and error behaviour), `test_frontend.py` (reads
 every file under `static/js/` and `static/css/` and asserts on the degradation strings, the
 script load order, and the search/borough/alerts/detail-panel behaviour described above),
-`test_cli.py`, and `test_first_paint.py` (the browser gate above, marked `slow`).
+`test_cli.py`, `test_semantic_api.py`, `test_grid.py` and `test_demo.py` (the semantic endpoints, the 311 grid and demo mode), the Phase 7 panel, layout and legend tests, and `test_first_paint.py` (the browser gate above, marked `slow`).

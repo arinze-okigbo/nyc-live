@@ -27,8 +27,9 @@ requests without a descriptive one; set a real contact address), `SOCRATA_APP_TO
 `MTA_BUS_TIME_API_KEY`, `NY511_API_KEY`. The two key-gated feeds report `not_configured` when
 their key is empty. Keys come from the environment only; see `docs/security.md`.
 
-`NYC_LIVE_DATA_DIR` and `NYC_LIVE_DUCKDB_PATH` do not follow each other (`docs/upgrade-log.md`,
-Phase 4). The image and compose file set both to `/data`.
+The DuckDB file defaults to `$NYC_LIVE_DATA_DIR/nyc_live.duckdb` (commit `012c784`), so setting
+`NYC_LIVE_DATA_DIR` alone is enough. The image and compose file still set both to `/data`, which
+is harmless.
 
 ## The DuckDB lock, and why collect is a profile
 
@@ -83,8 +84,8 @@ and watch `docker stats` on the first day before you rely on it.
    python -c "import secrets;print(secrets.token_urlsafe(32))"
    ```
 
-   The accepted format of `NYC_MCP_TOKENS` (single token, comma-separated list, labels) is
-   defined by the nyc-mcp auth code; see `docs/security.md` and `uv run nyc-mcp --help`.
+   `NYC_MCP_TOKENS` takes one token or a comma-separated list (`--token-file` takes one per
+   line); see `docs/security.md`.
    Set `NYC_LIVE_USER_AGENT` in `.env` too. Never commit `.env`; `.gitignore` and
    `.dockerignore` both exclude it.
 

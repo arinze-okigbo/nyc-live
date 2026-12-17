@@ -5,7 +5,7 @@ Every upstream nyc-live reads, with its auth, rate limit, terms, and observed ca
 How to read this page:
 
 * **Measured** means an agent recorded it from live responses, with the date given.
-* **Unverified** means nobody has yet read the terms or license text from the publisher. Do not cite these until Phase 8 (truth pass) checks them from a browser.
+* **Unverified** means nobody has yet read the terms or license text from the publisher. Do not cite these as settled. The Phase 8 truth pass (2026-12-17) could read the NWS terms page and re-probe two stale datasets from a shell, but not the NYC Open Data terms page (HTTP 403).
 * Fixture provenance (exact curl commands, trim scripts, hashes) lives in each `tests/fixtures/<area>/RECORD.md`.
 
 All requests send the configured `NYC_LIVE_USER_AGENT`. Every adapter goes through `nyc_live.http.get_with_retry`, which retries 5xx and 429 with backoff and treats a 404 as fatal.
@@ -14,7 +14,7 @@ All requests send the configured `NYC_LIVE_USER_AGENT`. Every adapter goes throu
 
 | Feed (`FeedName`) | Upstream | Key | Terms status |
 |---|---|---|---|
-| `subway_trips`, `subway_alerts` | MTA GTFS-rt | none | MTA terms (quoted below) |
+| `mta_subway`, `mta_subway_alerts`, `mta_subway_stops`, `mta_subway_shapes` | MTA GTFS-rt | none | MTA terms (quoted below) |
 | `mta_elevator_outages` | MTA NYCT E&E JSON | none | MTA terms |
 | `mta_bus` | MTA Bus Time SIRI | `MTA_BUS_TIME_API_KEY` | MTA terms |
 | `lirr`, `metro_north`, `commuter_rail_alerts` | MTA GTFS-rt + static GTFS | none | MTA terms |
@@ -22,8 +22,8 @@ All requests send the configured `NYC_LIVE_USER_AGENT`. Every adapter goes throu
 | `citibike` | Lyft GBFS | none | not re-checked this phase |
 | `dot_cameras` | NYC DOT webcams | none | not re-checked this phase |
 | `ny511_cameras`, `ny511_events` | 511NY | `NY511_API_KEY` (by request) | 511NY developer agreement |
-| `service_requests_311`, `dohmh_inspections`, `collisions`, `permitted_events`, `street_closures`, `boundaries` | NYC Open Data (Socrata) | optional `SOCRATA_APP_TOKEN` | **unverified** |
-| `weather` | api.weather.gov | none (User-Agent required) | **unverified**: "public domain" is inferred |
+| `nyc_311`, `dohmh_inspections`, `collisions`, `permitted_events`, `street_closures`, `boundaries` | NYC Open Data (Socrata) | optional `SOCRATA_APP_TOKEN` | **unverified** |
+| `weather` | api.weather.gov | none (User-Agent required) | NWS use policy quoted below (read 2026-12-17) |
 | `air_quality` | Open-Meteo air quality | none | not re-checked this phase |
 
 ## MTA (subway, bus, elevators, LIRR, Metro-North)
@@ -40,7 +40,7 @@ The terms at https://www.mta.info/developers/terms-and-conditions (updated Mar 1
 
 * Realtime base: `https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds`, one path per line group, plus `camsys%2Fsubway-alerts`.
 * Static: `https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip`.
-* Keyless. Live in Phase 1 (see `docs/upgrade-log.md`).
+* Keyless. Returned data in `just smoke` on 2026-12-17 (`mta_subway` 894 trips, `mta_subway_alerts` 204, `mta_subway_stops` 1488, `mta_subway_shapes` 261).
 
 ### Elevator and escalator outages
 
@@ -126,12 +126,12 @@ These notes apply to every Socrata dataset below.
   * The `license` field in `/api/views/<id>.json` is null for all of these datasets.
   * The NYC Open Data terms page (https://opendata.cityofnewyork.us/overview/#termsofuse) returned 403 to the sandbox.
   * https://www.nyc.gov/main/terms-of-use loads, but those are the general site terms, not dataset licensing.
-  * Check the terms page from a browser before Phase 8.
+  * Re-checked 2026-12-17 from a shell: `https://opendata.cityofnewyork.us/overview/` redirects to an `nyc.gov/opendata` page that still returns HTTP 403 here. The terms remain **unverified**; read them from a browser before relying on or redistributing this data.
 
 | Dataset | ID | Publisher | Observed cadence and lag | TTL |
 |---|---|---|---|---|
 | 311 Service Requests | `erm2-nwe9` | 311 | Publish lag about 35 h, measured live; exposed as `upstream_generated_at` | see `DEFAULT_TTL` |
-| DOHMH Restaurant Inspections | `43nn-pn8j` | DOHMH | Phase 1 | see `DEFAULT_TTL` |
+| DOHMH Restaurant Inspections | `43nn-pn8j` | DOHMH | Probed 2026-12-17: `rowsUpdatedAt` 2026-12-16 23:06 UTC, newest `inspection_date` 2026-12-15 | see `DEFAULT_TTL` |
 | Motor Vehicle Collisions – Crashes | `h9gi-nx95` | NYPD | Newest `crash_date` was 3 days old on 2026-12-17 (about 63 h); daily batches of 200–275 | 1 h |
 | Permitted Event Information | `tvpp-9vvx` | CECM | Forward-dated (5,412 future rows); no coordinates | 1 h |
 | Street Closures by Block | `i6b5-j7bu` | NYC DOT | `rowsUpdatedAt` 2026-12-15; "every few days" is unverified | 6 h |
@@ -160,7 +160,7 @@ Quirks downstream code must respect, all measured on 2026-12-17:
 * `/points/{lat},{lon}` returns grid links. Central Park is OKX/34,45. `forecastHourly` was added in Phase 2.
 * Auth: none, but https://www.weather.gov/documentation/services-web-api requires a User-Agent.
 * Rate limit, quoted from that page: "The rate limit is not public information, but allows a generous amount for typical use." Throttled requests can be retried "typically within 5 seconds".
-* **License: unverified.** It is a US Government service with no fees. "Public domain" is inferred; nobody found a quotable line.
+* **License:** the NWS page https://www.weather.gov/disclaimer (read 2026-12-17) says: "The information on National Weather Service (NWS) Web pages are in the public domain, unless specifically noted otherwise, and may be used without charge for any lawful purpose so long as you do not: 1) claim it is your own (e.g., by claiming copyright for NWS information -- see below), 2) use it in a manner that implies an endorsement or affiliation with NOAA/NWS, or 3) modify its content and then present it as official government material." That page covers NWS web pages; whether it extends to `api.weather.gov` responses is an inference, not a quote.
 * Hourly forecast: regenerated roughly hourly (`cache-control: max-age=1080, s-maxage=3600`). It has 156 periods, about 162 KB; the adapter keeps the next 24.
   * NWS still serves periods that have already ended, so the adapter skips them.
 * Station selection:
@@ -171,12 +171,12 @@ Quirks downstream code must respect, all measured on 2026-12-17:
 
 | Source | Why |
 |---|---|
-| DOT traffic speeds `i4gi-tjb9` | No rows after 2026-12-11; stale |
-| Film permits `tg4x-b46p` | Newest entry 2026-09-14; stale |
+| DOT traffic speeds `i4gi-tjb9` | No rows after 2026-12-11; stale. Re-probed 2026-12-17: `max(data_as_of)` is still 2026-12-11T13:13:17, `rowsUpdatedAt` 2026-12-11 |
+| Film permits `tg4x-b46p` | Stale. Re-probed 2026-12-17: `max(enteredon)` is 2026-09-17T15:03:15 (the earlier note said 2026-09-14), about three months old, although `rowsUpdatedAt` was refreshed on 2026-12-17 |
 | 511NY new-site backend | Terms of Use forbid automated extraction outside the developer agreement |
 
-## Open questions (for the user / Phase 8)
+## Open questions (for the user)
 
 1. **NYC Ferry `/vehicleposition`:** it is served publicly but not listed on the developer page. Without it, ferry trips have no positions. It is in use for now, flagged here, and needs a decision before release.
 2. **MTA extension field 1005** (track and status text on LIRR and Metro-North): decoding it needs either the MTA `.proto` or approval to read an undocumented field.
-3. **NYC Open Data terms and NWS license:** both must be read from a browser and quoted here before Phase 8.
+3. **NYC Open Data terms:** still unread (HTTP 403 to a shell on 2026-12-17); read from a browser and quote here. The NWS use policy is now quoted above.
