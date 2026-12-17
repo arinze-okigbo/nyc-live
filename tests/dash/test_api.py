@@ -23,6 +23,7 @@ ENVELOPE_KEYS = {
     "query",
     "total_before_filter",
     "truncated",
+    "upstream_generated_at",  # contracts 0.2.0: the data's own as-of time (publish lag)
 }
 
 

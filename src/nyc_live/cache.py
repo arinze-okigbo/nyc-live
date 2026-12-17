@@ -126,6 +126,7 @@ class CachedFeed[RecordT: BaseModel]:
             records=list(snap.records) if snap else [],
             error=self._last_error if status != "fresh" else None,
             total_before_filter=len(snap.records) if snap else None,
+            upstream_generated_at=snap.upstream_generated_at if snap else None,
         )
 
     def health(self) -> FeedHealth:
