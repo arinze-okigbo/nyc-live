@@ -51,3 +51,30 @@ Running record of decisions, dead ends and upstream quirks for the upgrade in
 - `just smoke`: exit 0. 12 OK; SKIP `ny511_cameras`, `mta_bus`, `ny511_events` (key-gated).
 - `just test-live -p no:randomly`: 22 passed, 2 skipped (bus key not visible to this session;
   511NY access is granted on request), exit 0.
+
+## 2026-12-17 (Phase 2)
+
+- **Contracts 0.2.0 / schema v2 frozen** (`b40509a`), lead-only, before any fan-out. Additive
+  only. Records were shaped from live probes:
+  - LIRR publishes per-stop `delay` on 1586/1648 StopTimeUpdates, Metro-North on 208/3592,
+    NYC Ferry on none. `delay_s=None` means "not published", never "on time".
+  - Metro-North vehicle positions carry no coordinates, so lat/lon stay None.
+  - Permitted events have no coordinates; they're never placed at a centroid.
+  - `Envelope.upstream_generated_at` now carries the data's own as-of time, so 311's lag
+    reaches tools.
+  - Two dashboard tests pin the exact Envelope key set; they were updated for the one new
+    key.
+- **Dropped as stale upstreams:** DOT traffic speeds `i4gi-tjb9` (Socrata `rowsUpdatedAt`
+  2026-12-11; 0 rows with `data_as_of` after 2026-12-16) and film permits `tg4x-b46p` (newest
+  `enteredon` 2026-09-14). Neither can answer a "right now" question. Re-probe before
+  Phase 8.
+- **Commuter-rail bbox rule:** a LIRR or Metro-North trip is kept if it serves at least one
+  stop inside the NYC bbox. An out-of-city vehicle position is kept only inside the metro
+  sanity box (lat 40.0–42.5, lon −75.5 to −71.5); otherwise it's set to None and counted.
+- **New upstream URLs are Settings fields** (`21a13b3`): LIRR/MNR static GTFS (S3
+  `rrgtfsfeeds`), NYC Ferry GTFS-rt and static (HTTPS works). Realtime LIRR/MNR use
+  `mta_gtfs_base` slugs.
+- **Fan-out (3 write lanes):** feed-transit (rail.py, ferry.py); feed-civic A (collisions.py,
+  events.py; sole owner of socrata.py this phase); feed-civic B (weather hourly,
+  boundaries.py). Registry entries and docs/data-sources.md are compiled by the lead at the
+  join.
