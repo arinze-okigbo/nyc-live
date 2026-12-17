@@ -224,3 +224,40 @@ Join findings in `is_it_unusual`, fixed in `c4600df`:
   (historical mode), so "was last Sunday unusual?" is answered from the warehouse alone.
   The MCP tool exposes `at`.
 - Naming a metric now includes every borough scope, as it already did for routes.
+
+Collection run, 2026-12-17 20:48 to 22:18Z: 19 ticks of about 600 metric rows and about
+23.2k table rows each. Two sources failed on every tick, and both failures are expected:
+`ny511_events` is not configured, and `metrics:density` has no vision run.
+
+- Final table counts: `bike_station_status` 50,380, `city_events_log` 1,594,
+  `metric_samples` 6,847, `service_requests_311` 20,000, `subway_positions` 9,908,
+  `weather_observations` 11.
+- Finding: 243 `subway_positions` rows had a timestamp in the future. MTA stamps
+  scheduled, not-yet-started trips ahead of time. The collector now skips any vehicle
+  stamped more than 1 minute after `fetched_at` (`d157769`). I deleted those rows from
+  the local warehouse.
+
+Backfill: `nyc-collect backfill` ran live in 125 s with 22 requests and no failures. It
+stored 5,208 rows of `nyc311.requests` and 420 each of `collisions.crashes` and
+`collisions.injured`, covering 72 days.
+
+Historical questions, answered from the warehouse alone with
+`uv run python scripts/history_questions.py --run` (exit 0):
+
+- Q1, 311 requests per borough per day, Dec 10 to 15. Six buckets per borough, each
+  with a sample count. Example: BROOKLYN 3496, 3577, 3041, 2842, 3838, 3292.
+- Q2, was Sunday 2026-12-13 unusual for collisions? Citywide 211 against a median of
+  222 (p10 192.7, p90 237.2, n=8) is usual. Borough results:
+  - BRONX 21 and BROOKLYN 63 were below usual.
+  - QUEENS 73 was above usual (range 55.2 to 70.6).
+  - 3 of 6 comparisons were unusual.
+- Q3, hourly Citi Bike availability and subway alerts, last three hours. Bikes:
+  32166, 32049, 31806. Alerts: 29, 32, 34.
+
+Phase 4 gate, run on a clean worktree at `9ae1a60`:
+
+- `just check`: 1263 passed, 73 skipped.
+- `just smoke`: 19 OK, 3 SKIP (`ny511_cameras`, `mta_bus`, `ny511_events`).
+- `just test-live`: 68 passed, 2 skipped.
+
+Phase 4 status: green.
