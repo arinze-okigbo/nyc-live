@@ -190,7 +190,7 @@ def test_detection_result_zero_stats_for_absent_class() -> None:
 
 @pytest.mark.slow
 @pytest.mark.skipif(
-    importlib.util.find_spec("ultralytics") is None,
+    importlib.util.find_spec("ultralytics") is None or importlib.util.find_spec("torch") is None,
     reason="ultralytics/torch are not installed in this environment",
 )
 def test_real_yolo_detector_runs_on_a_synthetic_frame(
