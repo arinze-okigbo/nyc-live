@@ -49,15 +49,17 @@ def test_archives_old_days_then_deletes(store: Store, tmp_path: Path) -> None:
     assert n(store, "subway_positions") == 2
 
 
-def test_existing_archive_day_is_skipped_but_still_deleted(store: Store, tmp_path: Path) -> None:
+def test_late_rows_for_archived_day_go_to_a_part_file(store: Store, tmp_path: Path) -> None:
     put_subway(store, datetime(2026, 8, 29, 10, 0, tzinfo=UTC))
     existing = tmp_path / "subway_positions" / "2026-08-29.parquet"
     existing.parent.mkdir(parents=True)
     existing.write_bytes(b"sentinel")
 
     rep = apply_retention(store, tmp_path, now=NOW)
-    assert "subway_positions" not in rep.archived
     assert existing.read_bytes() == b"sentinel"  # never overwritten
+    (part,) = rep.archived["subway_positions"]
+    assert part.name == "2026-08-29.1.parquet"
+    assert parquet_rows(store, part) == 1  # late row archived, not dropped
     assert rep.deleted["subway_positions"] == 1
 
 
