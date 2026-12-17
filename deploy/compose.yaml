@@ -1,0 +1,81 @@
+# UNBUILT IN THE DEVELOPMENT ENVIRONMENT: no Docker daemon was available when this file was
+# written. It has never been run. See docs/deploy.md.
+#
+# Usage, from the repository root:
+#   cp .env.example .env     # then set NYC_MCP_TOKENS and NYC_LIVE_USER_AGENT
+#   docker compose -f deploy/compose.yaml up -d --build
+#
+# DuckDB allows one writer process (docs/warehouse.md, "Locking"):
+#   "While `nyc-collect run` is going, the MCP server and the dashboard can't open the file
+#    from another process, so they report `no_store`."
+# The collect service is therefore behind the "collect" profile and is not started by `up`.
+# Stop mcp and dash before running it; docs/deploy.md has the sequence.
+
+x-nyc-env: &nyc-env
+  NYC_LIVE_USER_AGENT: ${NYC_LIVE_USER_AGENT:-nyc-live/0.1 (https://github.com/arinze-okigbo/nyc-live)}
+  NYC_LIVE_DATA_DIR: /data
+  NYC_LIVE_DUCKDB_PATH: /data/nyc_live.duckdb
+  SOCRATA_APP_TOKEN: ${SOCRATA_APP_TOKEN:-}
+  MTA_BUS_TIME_API_KEY: ${MTA_BUS_TIME_API_KEY:-}
+  NY511_API_KEY: ${NY511_API_KEY:-}
+
+services:
+  # One-shot: creates /data/nyc_live.duckdb with the schema. Without it, the first reader to
+  # start would open the file read-write (src/nyc_live/services/registry.py::
+  # open_store_for_reader) and hold the write lock for its whole life.
+  init:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: nyc-live:local
+    command: ["nyc-collect", "status"]
+    environment: *nyc-env
+    volumes:
+      - nyc-data:/data
+    restart: "no"
+
+  mcp:
+    image: nyc-live:local
+    command: ["nyc-mcp", "--http", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *nyc-env
+      NYC_MCP_TOKENS: ${NYC_MCP_TOKENS:?set NYC_MCP_TOKENS in .env (see docs/deploy.md)}
+      # Optional: add NYC_MCP_RATE_LIMIT here to change the per-token limit (docs/security.md).
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - nyc-data:/data
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  dash:
+    image: nyc-live:local
+    command: ["nyc-dash", "--host", "0.0.0.0", "--port", "8080"]
+    environment: *nyc-env
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - nyc-data:/data
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  collect:
+    image: nyc-live:local
+    profiles: ["collect"]
+    command: ["nyc-collect", "run", "--duration", "1h", "--interval", "5m"]
+    environment: *nyc-env
+    volumes:
+      - nyc-data:/data
+    restart: "no"
+
+volumes:
+  nyc-data:

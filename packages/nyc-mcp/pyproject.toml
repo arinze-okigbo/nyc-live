@@ -2,8 +2,24 @@
 name = "nyc-mcp"
 version = "0.1.0"
 description = "nyc-mcp: MCP server exposing NYC live civic data as tools (FastMCP)."
+readme = "README.md"
+license = "MIT"
 requires-python = ">=3.12,<3.13"
-dependencies = ["nyc-live", "fastmcp>=2.0"]
+keywords = ["mcp", "model-context-protocol", "nyc", "open-data", "gtfs", "fastmcp"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: GIS",
+  "Typing :: Typed",
+]
+dependencies = ["nyc-live", "fastmcp>=2.0", "uvicorn>=0.30"]
+
+[project.urls]
+Homepage = "https://github.com/arinze-okigbo/nyc-live"
+Repository = "https://github.com/arinze-okigbo/nyc-live"
+Issues = "https://github.com/arinze-okigbo/nyc-live/issues"
 
 [project.scripts]
 nyc-mcp = "nyc_mcp.__main__:main"

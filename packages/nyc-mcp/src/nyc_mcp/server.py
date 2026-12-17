@@ -54,6 +54,7 @@ from nyc_live.contracts import (
 )
 from nyc_live.services import Services
 from nyc_mcp._helpers import dump, error_env, geo, keep, legacy_feed_health
+from nyc_mcp.http_guard import ToolTimeoutMiddleware, tool_timeout_from_env
 from nyc_mcp.raw_tools import register_raw_tools
 from nyc_mcp.resources_prompts import register_prompts, register_resources
 from nyc_mcp.semantic_tools import register_semantic_tools
@@ -176,8 +177,16 @@ def _frame_result(env: Envelope[Any], frame: CameraFrame | None) -> ToolResult:
     return ToolResult(content=[image, text], structured_content=payload)
 
 
-def create_server(services: Services | None = None, *, settings: Settings | None = None) -> FastMCP:
-    """Build the FastMCP server. Pass `services` to bypass the lifespan (tests)."""
+def create_server(
+    services: Services | None = None,
+    *,
+    settings: Settings | None = None,
+    tool_timeout_s: float | None = None,
+) -> FastMCP:
+    """Build the FastMCP server. Pass `services` to bypass the lifespan (tests).
+
+    Every tool call is bounded by `tool_timeout_s` (default `NYC_MCP_TOOL_TIMEOUT_S`, 30 s).
+    """
     state = _State(services, settings)
 
     @asynccontextmanager
@@ -194,6 +203,11 @@ def create_server(services: Services | None = None, *, settings: Settings | None
             await state.close()
 
     mcp = FastMCP(SERVER_NAME, instructions=INSTRUCTIONS, lifespan=lifespan)
+    mcp.add_middleware(
+        ToolTimeoutMiddleware(
+            tool_timeout_s if tool_timeout_s is not None else tool_timeout_from_env()
+        )
+    )
     _register_camera_tools(mcp, state)
     _register_subway_tools(mcp, state)
     _register_civic_tools(mcp, state)

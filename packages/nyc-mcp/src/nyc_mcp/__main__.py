@@ -7,11 +7,25 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
+from pathlib import Path
+
+import uvicorn
 
 from nyc_live.config import get_settings
 from nyc_mcp import __version__
+from nyc_mcp.http_guard import (
+    DEFAULT_BURST,
+    build_http_app,
+    is_loopback,
+    parse_rate_limit,
+    parse_tokens,
+    tool_timeout_from_env,
+)
 from nyc_mcp.server import create_server
+
+log = logging.getLogger("nyc_mcp")
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
@@ -25,6 +39,9 @@ def build_parser() -> argparse.ArgumentParser:
             "DuckDB warehouse). Speaks stdio by default; use --http for Streamable HTTP."
         ),
         epilog=(
+            "HTTP auth: NYC_MCP_TOKENS (comma-separated) or --token-file; required when --host is\n"
+            "not loopback. NYC_MCP_RATE_LIMIT (default 60/min, burst 20) is per token;\n"
+            "NYC_MCP_TOOL_TIMEOUT_S (default 30) bounds each tool call.\n\n"
             "Register with Claude Code:\n"
             "  claude mcp add nyc-live -- uv run --directory <repo> nyc-mcp\n"
             "Reads NYC_LIVE_* / *_API_KEY settings from the environment or .env "
@@ -46,6 +63,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--path", default="/mcp", help="URL path for --http (default /mcp)")
     p.add_argument(
+        "--token-file",
+        type=Path,
+        default=None,
+        help="file of bearer tokens for --http, one per line (adds to NYC_MCP_TOKENS)",
+    )
+    p.add_argument(
         "--log-level",
         default="INFO",
         choices=["DEBUG", "INFO", "WARNING", "ERROR"],
@@ -61,18 +84,38 @@ def main(argv: list[str] | None = None) -> None:
         stream=sys.stderr,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    server = create_server(settings=get_settings())
     if args.http:
-        server.run(
-            transport="http",
-            host=args.host,
-            port=args.port,
+        try:
+            tokens = parse_tokens(os.environ.get("NYC_MCP_TOKENS"), args.token_file)
+            rate = parse_rate_limit(os.environ.get("NYC_MCP_RATE_LIMIT"))
+            timeout = tool_timeout_from_env()
+        except (OSError, ValueError) as e:
+            print(f"nyc-mcp: {e}", file=sys.stderr)
+            raise SystemExit(2) from None
+        if not tokens and not is_loopback(args.host):
+            print(
+                f"nyc-mcp: refusing to serve --http on non-loopback host {args.host!r} with no "
+                "bearer token. Set NYC_MCP_TOKENS or pass --token-file.",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        if not tokens:
+            log.warning("serving --http on loopback with NO authentication (no tokens configured)")
+        server = create_server(settings=get_settings(), tool_timeout_s=timeout)
+        app = build_http_app(
+            server,
             path=args.path,
-            show_banner=False,
-            log_level=args.log_level.lower(),
+            tokens=tokens,
+            version=__version__,
+            rate_per_s=rate,
+            burst=DEFAULT_BURST,
         )
-    else:
-        server.run(transport="stdio", show_banner=False, log_level=args.log_level.lower())
+        uvicorn.run(
+            app, host=args.host, port=args.port, log_level=args.log_level.lower(), lifespan="on"
+        )
+        return
+    server = create_server(settings=get_settings(), tool_timeout_s=tool_timeout_from_env())
+    server.run(transport="stdio", show_banner=False, log_level=args.log_level.lower())
 
 
 if __name__ == "__main__":

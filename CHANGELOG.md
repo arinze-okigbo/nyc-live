@@ -1,0 +1,103 @@
+# Changelog
+
+All notable changes to this project are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+Every entry below comes from `docs/upgrade-log.md`. Commit hashes are the ones that log cites.
+This file was assembled without shell access, so `git log` was not consulted.
+
+## [0.1.0] - 2026-12-17 (unreleased)
+
+### Added
+
+- Feed adapters beyond the original set, with a Phase 2 gate of 19 feeds OK and 3 key-gated
+  skips in `just smoke`: collisions, permitted events, street closures, neighborhood
+  boundaries, LIRR, Metro-North, commuter-rail alerts, NYC Ferry, and hourly weather
+  (`8587068`, `8737d5a`, `1efc1b2`). Sources and caveats are in `docs/data-sources.md`.
+- Contracts 0.2.0 and schema v2, additive only. `Envelope.upstream_generated_at` carries a
+  feed's own as-of time, so 311 lag reaches tools (`b40509a`).
+- Agent question layer in `src/nyc_live/services/semantic/`, versioned separately as
+  `SEMANTIC_VERSION` 1.0 and `METRICS_VERSION` 1.0: places, now, transit, catalog, compute,
+  unusual and history (`9b451a8`, `3f05633`, `ffa215f`, `c498b94`). The MCP surface is
+  36 tools, 3 resources and 4 prompts, per the Phase 3 log.
+- `history_query`, a typed replacement for raw SQL that takes no SQL.
+- `is_it_unusual` compares a value with same-slot baselines over 8 weeks and needs at least 6
+  samples; below that it answers `insufficient_history`.
+- Coverage suite `tests/coverage`: 36 of 36 questions answered live at the Phase 3 gate
+  (`c3e9530`, `3be165b`).
+- `nyc-collect` with `run`, `once`, `retention` and `status`, the `city_events_log` observer
+  and the raw history tables (`1e0e2ac`).
+- `nyc-collect backfill`: Socrata backfill of 311 and collisions history in 14-day slices
+  (`1f80b4f`). One live run took 125 s and stored 5,208 rows of `nyc311.requests` and 420
+  each of `collisions.crashes` and `collisions.injured`, covering 72 days.
+- Retention with Parquet archives; rows that arrive late for an archived day are archived as
+  `<day>.<n>.parquet` (`a3ea8d1`).
+- `nyc-mcp --http` guards: bearer tokens (`NYC_MCP_TOKENS` or `--token-file`), a per-token
+  rate limit (`NYC_MCP_RATE_LIMIT`, default 60/min), a 1 MiB body cap, a per-tool timeout
+  (`NYC_MCP_TOOL_TIMEOUT_S`, default 30 s), and an open `GET /healthz`. The server refuses to
+  start on a non-loopback host with no token.
+- Per-NTA density rollups with frame counts (`958306d`), and density confidence
+  (low/medium/high) from frame and baseline sample counts in `crowd_level` (`6bb2fd3`).
+- Dashboard upgrades:
+  - sidebar tabs and a line status board;
+  - sparklines and an "Anything unusual?" card from the semantic layer;
+  - a legend, and a full-feed 311 grid at city zoom;
+  - a bottom sheet on phones;
+  - a labelled demo mode (`nyc-dash --demo`) replaying a bundled real snapshot
+    (`c18daa4`, `becca77`, `1e87f94`, `4e6eb2c`, `606c283`).
+- `LICENSE` (MIT, as already declared in `pyproject.toml`).
+- Packaging and distribution files for this release: `deploy/Dockerfile`,
+  `deploy/compose.yaml`, `.dockerignore`, `server.json`, `docs/deploy.md`, `docs/clients.md`,
+  `docs/security.md`. `server.json` validates against the registry schema 2025-09-29.
+  The Docker files have not been built.
+
+### Changed
+
+- Dependencies upgraded in the lock to clear every `pip-audit` advisory, including fastmcp
+  4.2, pyjwt 2.15, urllib3 2.8 and pillow 13.
+
+- 511NY feeds are key-gated. 511NY replatformed on 2026-12-09 and its keyless JSON events
+  API is gone; access is now an approved NYSDOT Data Feed Request (`44575a7`).
+- `feed_health` is additive over its legacy keys (`25d68a4`).
+- `query_warehouse` is deprecated in favour of `history_query` and carries a top-level
+  `deprecation` key; its Envelope keys are unchanged.
+- Weather picks the nearest in-bbox station and retries a transient empty station list.
+  The 311 cap is by design, and its lag is measured on `upstream_generated_at` (`3b62695`).
+- `Store.upsert_metric_samples` uses multi-row INSERTs of 500 rows instead of per-row
+  `executemany`, which cost about 6 ms a row (`87fc2e0`).
+
+### Fixed
+
+- Smoke run: an unexpected adapter exception is now one FAIL line instead of a crashed run
+  (`efe2f00`).
+- Dashboard: SSE per-feed params, reconnect and truncation-aware counts (`21c188f`); honest
+  detail-panel missing states, disarmed search, clearable bus highlight, refreshing subway
+  trip cache (`d869e13`); server-side trip refresh pinned (`7ecfb44`).
+- Elevator outages with empty `trainno` are kept; they are real (New Dorp, SIR) (`b6a0925`).
+- Integration harness runs the app, requests and `aclose` on one event loop (`34518e0`).
+- `transit_status` rejected valid lines that had no live trains; it now validates against
+  all 29 NYCT route_ids.
+- `is_it_unusual` judged values in today's slot, dropped the oldest same-slot sample, said
+  "nothing unusual" when zero comparisons were possible, and ignored `at` for the stored
+  samples (`c4600df`).
+- The collector wrote `subway_positions` rows stamped in the future (MTA stamps scheduled,
+  not-yet-started trips ahead of time); it now skips any vehicle stamped more than 1 minute
+  after `fetched_at` (`d157769`).
+- A flaky dashboard SSE outage browser test that sampled mid-reconnect (`76fd764`).
+
+### Removed
+
+- DOT traffic speeds (`i4gi-tjb9`) and film permits (`tg4x-b46p`) were dropped as stale
+  upstreams that cannot answer a "right now" question. To be re-probed before Phase 8.
+
+### Not done
+
+- The Phase 5 vision gate (24 h over 50 or more cameras) was not run. The owner has no
+  persistent machine, so it is documented with a runbook and never reported as passed.
+- The Dockerfile and compose file are unbuilt.
+- No street-address geocoding. Places resolve from station, NTA, borough, camera and Citi
+  Bike names.
+- MTA extension 1005 (track and status text) is not decoded.
+- With `MTA_BUS_TIME_API_KEY` and `NY511_API_KEY` unset, `mta_bus`, `ny511_cameras` and
+  `ny511_events` report `not_configured` and are skipped by `just smoke`.
