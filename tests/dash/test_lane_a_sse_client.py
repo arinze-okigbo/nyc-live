@@ -241,7 +241,11 @@ def test_stream_outage_polls_only_while_down_then_returns_to_sse(app: FastAPI) -
             # server is gone: the page must poll, with a reconnect pending, and never
             # stack a second poll loop however many reconnects fail
             page.wait_for_selector('#connection-badge[data-mode="polling"]', timeout=15_000)
-            page.wait_for_function("() => window.__eventSources >= 3", timeout=15_000)
+            # wait for the settled between-attempts state: sampling right after the 3rd
+            # EventSource is constructed can land mid-attempt (readyState 0) on a loaded box
+            page.wait_for_function(
+                "() => window.__eventSources >= 3 && source === null", timeout=15_000
+            )
             down = page.evaluate(TRANSPORT_SNAPSHOT)
             assert down["polling"] and down["source"] is None and down["intervals"] == 1, down
             # honest degradation while the API is unreachable, never fabricated data
