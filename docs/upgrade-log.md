@@ -261,3 +261,57 @@ Phase 4 gate, run on a clean worktree at `9ae1a60`:
 - `just test-live`: 68 passed, 2 skipped.
 
 Phase 4 status: green.
+
+## Phase 7: dashboard upgrades (2026-12-17)
+
+Four lanes (api, map, panels, layout), merged in `c18daa4`, `becca77`, `1e87f94`,
+`4e6eb2c` and integrated in `606c283`. Full dash suite 232 passed. Warm first paint
+160 to 276 ms across lane runs.
+
+Decisions:
+
+- **Train motion was not built.** A `subway_arrivals` record has only the next stop and
+  its ETA. The service drops past stop times, so no previous stop or departure time
+  reaches the client. Animating between stops would invent positions. Dots stay at the
+  next stop, and the tooltip says so.
+- **The line status board doesn't rely on `effect`.** `effect` was null on 200 of 200
+  live alerts. Status comes from the MTA id kind (`planned_work` versus `alert`), the
+  active period and the header text. Planned work never shows as Suspended, because the
+  adapter collapses active periods into one span.
+- **The Alerts tab badge counts lines disrupted now** (suspended, delayed or changed),
+  the same number as the "Lines disrupted" tile. Planned work is listed on the board
+  but not counted in the badge.
+- **The alerts page went from 200 to 400.** 202 alerts were active live, so 200 was
+  already cutting the list short.
+- **311 at city zoom uses a server-side grid** (`/api/nyc_311/grid`). The clusters count
+  every located request the adapter holds (19,675 of 20,000), not one 1,000-row page.
+- **The selected tab is stored as `?tab=` in the query string, not the hash.** The hash
+  must stay `#zoom/lat/lon`, which `app.js` rewrites on every map move.
+- **Tabs switch with Shift+1/2/3**, because 1 to 9 already toggle layers.
+- **Demo mode:** an amber badge shows the recording time, the status chip reads
+  "Replay", and feeds read stale because they keep their original timestamps. Records
+  are capped at 600 per feed and flagged as truncated. The snapshot was re-recorded
+  with the warehouse unlocked: 16 semantic answers, none Missing.
+- **Phones and tablets:** under 900 px the sidebar becomes a bottom sheet with three
+  heights, and the legend starts collapsed.
+
+## Phase 5: vision coverage (in progress, 2026-12-17)
+
+- `webcams.nyctmc.org` is reachable from this sandbox now; it was blocked during
+  Phase 3. `nyc-vision once --cameras 10`: 10 of 10 cameras OK, 60 samples, 4.2 s, on
+  CPU with `yolo11n.pt`.
+- Collection run: started 22:36Z with 60 cameras every 60 s and a 110-minute cap,
+  writing to `data/runs/vision-2026-12-17.duckdb`. Results will be logged when it ends.
+- Per-NTA rollups (958306d): camera density samples now
+  carry `nta` and `borough`. NTA samples are the frame-weighted mean over the NTA's
+  cameras, with `n` equal to the frames behind it. When boundaries are down, camera
+  values remain and the rollup is reported as Missing.
+- Confidence: `density_confidence(frames, baseline_n)` grades readings low, medium or
+  high:
+  - Low below 5 frames, high from 30 frames.
+  - A baseline with fewer than 8 samples caps the level at medium; fewer than 6 makes
+    it low.
+  - `crowd_level` reports the confidence on the detections section, on each camera row
+    and on each comparison.
+  - `density_now` and `density_history` return the frozen `CameraDensity` records, so
+    they carry `sample_count` but no confidence field.
