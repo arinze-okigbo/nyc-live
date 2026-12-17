@@ -160,3 +160,30 @@ Dead: DEP beach `8ndv-hxh2` → 404; harbor water `5uug-f49n` newest row **2006*
   residential street at 03:00 is effectively individual observation. Proposal:
   store the row, but have `services/density.py` return counts below k as `<k`.
   Needs a `docs/privacy.md` update. **Accepted in principle — not yet built.**
+
+## Current cycle checkpoint (rewrite each cycle)
+
+**Goal:** the user's /goal "Drive nyc-live to finished product", phases 2–8 of
+docs/upgrade-plan.md. The user is not to be asked anything; log decisions in
+docs/upgrade-log.md.
+
+- Phase 2: DONE, green at `76fd764`.
+- Phase 3: DONE, green at `25d68a4`. Pushed `563d777`; PR #2 comment posted.
+- Phase 4: interface committed at `4253e37`: store history writers plus the nyc-collect
+  scaffold.
+  In flight (sonnet; briefs reuse scratchpad/briefs/common.md):
+  - collect-A: events.py, tables.py, runner.py, retention.py and cli.py, with
+    tests/collect/test_{events,tables,runner,retention,cli}.py.
+  - collect-B: backfill.py, with tests/collect/test_backfill*.py and
+    tests/fixtures/collect/.
+- Next at the join:
+  1. Commit per lane.
+  2. Run a live backfill of 10 weeks into data/nyc_live.duckdb.
+  3. Start `nyc-collect run --duration 90m --interval 5m` in the background.
+  4. Answer 3 historical questions from the warehouse alone, with sample counts:
+     - 311 per borough per day (history_query)
+     - the latest crash day vs its weekday baseline (is_it_unusual collisions.crashes)
+     - Citi Bike and alerts over the collection run (history_query hourly)
+  5. Run the full gate, log it, push, and post on PR #2.
+- Phase 7 backlog: camera markers don't redraw after a wheel zoom.
+- Phase 8 backlog: README and docs/mcp.md still describe 15 tools.

@@ -185,3 +185,42 @@ Carried to later phases:
 - README and `docs/mcp.md` still describe the 15-tool surface. They get rewritten in the
   Phase 8 truth pass (36 tools, 3 resources, 4 prompts).
 - The camera markers on the dashboard don't redraw after a wheel zoom (Phase 7).
+
+## Phase 4: warehouse collectors and backfill (2026-12-17)
+
+Lanes, run in parallel with disjoint files:
+
+- collect-A (`1e0e2ac`): `nyc-collect` run/once/retention/status, the `city_events_log`
+  observer, and the raw tables. 54 offline tests.
+- collect-B (`1f80b4f`): Socrata backfill for 311 and collisions. 13 offline tests plus
+  1 live test, with real trimmed fixtures (window Mar 3–10 2026, across the DST change).
+
+Decisions:
+
+- Stale envelopes count as no evidence. A stale snapshot never refreshes `last_seen` or
+  writes raw rows. Metric samples follow `current_samples` as before.
+- Upcoming elevator outages are excluded from the events log until they actually start.
+- The backfill queries Socrata in 14-day slices. A single 70-day aggregate timed out:
+  16.6 s for the day×borough query and 67.6 s for the top-15 types, against the 15 s
+  client timeout. The top 15 is summed exactly on our side across slices.
+- The newest published day is never written, since it may be incomplete. Collisions'
+  `crash_date` is midnight-only, so its newest day is always held back.
+- Retention archives rows that arrive late for an already-archived day as
+  `<day>.<n>.parquet` (`a3ea8d1`). Lane A's version skipped them, then deleted them
+  unarchived.
+- `Store.upsert_metric_samples` now uses multi-row INSERTs of 500 rows, last duplicate
+  wins (`87fc2e0`). Per-row `executemany` cost about 6 ms a row.
+- `NYC_LIVE_DUCKDB_PATH` doesn't follow `NYC_LIVE_DATA_DIR`. Set both, or neither.
+- `nyc-collect run` holds the DuckDB write lock for its whole duration. DuckDB allows no
+  reader from another process meanwhile, so query between runs or from the same process.
+
+Join findings in `is_it_unusual`, fixed in `c4600df`:
+
+- Values were judged in today's slot. 311 and collisions lag by days, so a Sunday count
+  was compared with a Thursday baseline. Each value is now compared in its own slot.
+- The baseline window started at `at - 8 weeks` instead of that bucket's start, so it
+  dropped the oldest same-slot sample (7 instead of 8).
+- `at` only moved the baseline. Now `at` reads the stored samples for that bucket
+  (historical mode), so "was last Sunday unusual?" is answered from the warehouse alone.
+  The MCP tool exposes `at`.
+- Naming a metric now includes every borough scope, as it already did for routes.
