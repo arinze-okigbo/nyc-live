@@ -54,9 +54,9 @@ def test_baseline_same_slot_window_and_own_bucket_excluded(store: Store) -> None
     put(store, "subway.trains_active", HOUR - timedelta(weeks=1, days=1), 999.0)  # other weekday
     b = baseline(store, "subway.trains_active", "city", "nyc", NOW, weeks=8)
     assert b is not None
-    # k=8 (80) starts before at - 8 weeks (15:20Z) so only k=1..7 count
-    assert b.n_samples == 7
-    assert (b.median, b.p10, b.p90) == (40.0, 16.0, 64.0)
+    # window floors to the bucket 8 weeks back, so k=1..8 count and k=9 (90) does not
+    assert b.n_samples == 8
+    assert (b.median, b.p10, b.p90) == (45.0, 17.0, 73.0)
     assert b.slot == "Tue 11:00 America/New_York"
     assert b.window_end == HOUR
 
@@ -159,6 +159,32 @@ async def test_no_baseline_at_all_says_cannot_tell_not_nothing_unusual(store: St
     assert ans.counts["usual"] == 0 and ans.counts["unusual"] == 0
     assert any(s.startswith("Cannot tell yet") for s in ans.summary)
     assert not any("Nothing looks unusual" in s for s in ans.summary)
+
+
+SUNDAY = datetime(2026, 9, 6, 4, 0, tzinfo=UTC)  # NY midnight, Sun 2026-09-06 (EDT)
+
+
+async def test_historical_mode_reads_the_warehouse_alone(store: Store) -> None:
+    for k in range(1, 9):
+        put(store, "nyc311.requests", SUNDAY - timedelta(weeks=k), 100.0 + k)
+    put(store, "nyc311.requests", SUNDAY + timedelta(days=1), 9999.0)  # Monday: other slot
+    put(store, "nyc311.requests", SUNDAY, 300.0, n=300)
+    svc = make_services([], store=store)  # no feeds at all: nothing live can be used
+    ans = await is_it_unusual(svc, metric="nyc311.requests", at=SUNDAY + timedelta(hours=15))
+    sec = ans.sections["nyc311.requests@city:nyc"]
+    assert isinstance(sec, Section)
+    assert sec.data["value"] == 300.0 and sec.data["verdict"] == "above usual"
+    assert sec.data["baseline"]["slot"] == "Sun America/New_York"
+    assert sec.data["baseline"]["n_samples"] == 8
+    assert sec.provenance[-1].feed == "warehouse:metric_samples"
+    assert ans.scope["mode"] == "historical"
+
+
+async def test_historical_mode_with_nothing_stored_says_so(store: Store) -> None:
+    svc = make_services([], store=store)
+    ans = await is_it_unusual(svc, metric="nyc311.requests", at=SUNDAY)
+    assert ans.counts["samples"] == 0
+    assert any(s.startswith("No stored values") for s in ans.summary)
 
 
 async def test_store_none_reports_current_and_no_store_missing() -> None:

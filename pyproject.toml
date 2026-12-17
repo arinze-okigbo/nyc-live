@@ -75,6 +75,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["T20", "PLR", "ASYNC"]
 "src/nyc_live/smoke.py" = ["T20"]
+"scripts/**" = ["T20"]
 "packages/*/src/*/__main__.py" = ["T20"]
 
 [tool.ruff.lint.isort]

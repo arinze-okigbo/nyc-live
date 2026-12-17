@@ -88,7 +88,7 @@ def baseline(
     """Same-slot baseline from metric_samples; None when no rows at all.
 
     Slot = hour-of-week (hourly metrics) or day-of-week (daily metrics) in
-    America/New_York. Window = the `weeks` weeks before `at`, excluding `at`'s own bucket
+    America/New_York. Window = the `weeks` weeks before `at`'s bucket, excluding `at`'s own bucket
     (and anything later). `n_samples` may be below MIN_BASELINE_SAMPLES; callers decide.
     """
     if at.tzinfo is None:
@@ -100,7 +100,8 @@ def baseline(
     except KeyError as exc:
         raise ValueError(str(exc.args[0])) from None
     end = _bucket_start(mdef.cadence, at)
-    start = at - timedelta(weeks=weeks)
+    # Floor to a bucket start so the oldest same-slot bucket of the window is included.
+    start = _bucket_start(mdef.cadence, end - timedelta(weeks=weeks))
     local = at.astimezone(NY)
     dow = local.isoweekday()
     common: list[Any] = [metric, scope_type, scope_id, start, end, _TZ, dow]
@@ -210,6 +211,28 @@ def _notes_for(metric: str) -> list[str]:
     return [x for x in (d.proxy_note, d.lag_note) if x]
 
 
+_STORED_SQL = """
+SELECT metric, scope_type, scope_id, ts, value, n, borough, nta, source_feed, collector
+FROM metric_samples WHERE metric = ? AND ts = ?
+"""
+
+
+def _stored_samples(store: Store, metric: str | None, at: datetime) -> list[MetricSample]:
+    """Stored samples for the bucket containing `at` (one bucket per metric cadence)."""
+    out: list[MetricSample] = []
+    for name in [metric] if metric else sorted(METRICS_BY_NAME):
+        ts = _bucket_start(METRICS_BY_NAME[name].cadence, at)
+        for row in store.execute(_STORED_SQL, [name, ts]):
+            m, st, sid, rts, value, n, borough, nta, feed, collector = row
+            out.append(
+                MetricSample(
+                    metric=m, scope_type=st, scope_id=sid, ts=rts, value=float(value),
+                    n=int(n), borough=borough, nta=nta, source_feed=feed, collector=collector,
+                )
+            )  # fmt: skip
+    return out
+
+
 def _provs_for(source_feed: str, provs: list[Provenance]) -> list[Provenance]:
     return [p for p in provs if p.feed == source_feed]
 
@@ -226,11 +249,12 @@ def _dedupe(provs: list[Provenance]) -> list[Provenance]:
 
 
 def _wanted(s: MetricSample, metric: str | None, borough: str | None) -> bool:
-    """City, agency and the requested borough always; route/camera/nta only if `metric` named."""
+    """City and agency always; a borough if requested, or every borough when `metric` is
+    named; route/camera/nta only if `metric` is named."""
     if s.scope_type in ("city", "agency"):
         return True
     if s.scope_type == "borough":
-        return borough is not None and s.scope_id == borough
+        return s.scope_id == borough if borough is not None else metric is not None
     if s.scope_type == "borough_category":
         return metric is not None and borough is not None and s.scope_id.startswith(f"{borough}|")
     return metric is not None  # route, camera, nta
@@ -243,7 +267,11 @@ async def is_it_unusual(  # noqa: PLR0912, PLR0915
     borough: str | None = None,
     at: datetime | None = None,
 ) -> SemanticAnswer:
-    """Compare current values to same-slot baselines; default checks every metric.
+    """Compare values to same-slot baselines; default checks every metric.
+
+    Live mode (no `at`): current values from the feeds, each compared in its own slot.
+    Historical mode (`at` given, store open): the stored samples for the bucket containing
+    `at`, so "was last Sunday unusual?" is answered from the warehouse alone.
 
     Sections are keyed `<metric>@<scope_type>:<scope_id>`. Each carries the current value,
     the verdict ("above usual" above p90, "below usual" below p10, else "usual"), the ratio
@@ -260,9 +288,16 @@ async def is_it_unusual(  # noqa: PLR0912, PLR0915
     if when.tzinfo is None:
         raise ValueError("`at` must be timezone-aware")
 
-    samples, provs, missing = await current_samples(
-        services, [metric] if metric else None, collector="semantic.is_it_unusual"
-    )
+    historical = at is not None and services.store is not None
+    if historical:
+        assert services.store is not None
+        samples = _stored_samples(services.store, metric, when)
+        provs: list[Provenance] = []
+        missing: list[Missing] = []
+    else:
+        samples, provs, missing = await current_samples(
+            services, [metric] if metric else None, collector="semantic.is_it_unusual"
+        )
     chosen = [s for s in samples if _wanted(s, metric, borough)]
     chosen.sort(key=lambda s: (s.metric, s.scope_type != "city", s.scope_type, s.scope_id))
     truncated = max(0, len(chosen) - MAX_SECTIONS)
@@ -310,7 +345,9 @@ async def is_it_unusual(  # noqa: PLR0912, PLR0915
         ]
     else:
         for s in chosen:
-            b = baseline(store, s.metric, s.scope_type, s.scope_id, when, weeks=DEFAULT_WEEKS)
+            # Each value is compared in its own slot: daily feeds lag (collisions, 311), so
+            # the newest value can belong to a day other than today.
+            b = baseline(store, s.metric, s.scope_type, s.scope_id, s.ts, weeks=DEFAULT_WEEKS)
             key = _key(s.metric, s.scope_type, s.scope_id)
             n = b.n_samples if b is not None else 0
             if b is None or n < MIN_BASELINE_SAMPLES:
@@ -319,7 +356,7 @@ async def is_it_unusual(  # noqa: PLR0912, PLR0915
                 continue
             data = _comparison_data(s.metric, s.scope_type, s.scope_id, s.value, s.n, s.ts, b)
             sp = _provs_for(s.source_feed, provs)
-            sp.append(provenance_from_table(_WARE, rows=n, newest=None))
+            sp.append(provenance_from_table(_WARE, rows=n, newest=s.ts if historical else None))
             sections[key] = Section(provenance=sp, data=data, notes=_notes_for(s.metric))
             if data["verdict"] == "usual":
                 usual += 1
@@ -327,7 +364,12 @@ async def is_it_unusual(  # noqa: PLR0912, PLR0915
                 unusual.append((key, data))
         compared = usual + len(unusual)
         summary = [_summary_line(d) for _k, d in unusual]
-        if compared == 0:
+        if historical and not chosen:
+            summary.append(
+                f"No stored values for the bucket containing {when.isoformat()}: the "
+                "warehouse has nothing to compare for that time."
+            )
+        elif compared == 0:
             summary.append(
                 f"Cannot tell yet: no metric has a baseline. {lacking} current value(s) lacked "
                 f"enough history (need {MIN_BASELINE_SAMPLES} same-slot samples); collectors "
@@ -368,7 +410,12 @@ async def is_it_unusual(  # noqa: PLR0912, PLR0915
             "metric": metric,
             "borough": borough,
             "at": when.isoformat(),
-            "note": "current values are live; `at` selects the baseline slot",
+            "mode": "historical" if historical else "live",
+            "note": (
+                "values are the stored samples for the bucket containing `at`"
+                if historical
+                else "current values are live; each is compared in its own time slot"
+            ),
         },
         summary=summary,
         counts=counts,

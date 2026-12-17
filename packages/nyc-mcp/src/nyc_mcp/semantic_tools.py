@@ -151,6 +151,9 @@ def register_semantic_tools(mcp: FastMCP, get: GetServices) -> None:
             "baseline (hour-of-week for hourly metrics, day-of-week for daily ones, over "
             "the last 8 weeks) and flags large deviations. `metric` optionally names one "
             f"metric (default: check all); `borough` optionally narrows ({BOROUGH_TEXT}). "
+            "`at` (ISO-8601, naive = UTC) switches to historical mode: the stored values "
+            "for the hour or day containing `at` are judged against the 8 weeks before "
+            "it, from the warehouse alone (e.g. 'was last Sunday's crash count unusual?'). "
             f"Valid metrics: {metric_catalog_text()}. {SHAPE_TEXT} {FRESHNESS_TEXT} "
             "Failure modes: metrics without enough history are Missing with "
             "`insufficient_history` (at least 6 matching samples are required), not "
@@ -159,10 +162,11 @@ def register_semantic_tools(mcp: FastMCP, get: GetServices) -> None:
         )
     )
     async def is_it_unusual(
-        *, metric: str | None = None, borough: str | None = None
+        *, metric: str | None = None, borough: str | None = None, at: datetime | None = None
     ) -> dict[str, Any]:
         try:
-            return dump_answer(await sem.is_it_unusual(get(), metric=metric, borough=borough))
+            ans = await sem.is_it_unusual(get(), metric=metric, borough=borough, at=aware(at))
+            return dump_answer(ans)
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
 

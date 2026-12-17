@@ -138,12 +138,22 @@ CASES: list[tuple[str, dict[str, Any], str, dict[str, Any]]] = [
         "crowd_level",
         {"place": None, "lat": 40.7, "lon": -74.0, "radius_m": 100.0},
     ),
-    ("is_it_unusual", {}, "is_it_unusual", {"metric": None, "borough": None}),
+    ("is_it_unusual", {}, "is_it_unusual", {"metric": None, "borough": None, "at": None}),
     (
         "is_it_unusual",
         {"metric": "air.us_aqi", "borough": "BRONX"},
         "is_it_unusual",
-        {"metric": "air.us_aqi", "borough": "BRONX"},
+        {"metric": "air.us_aqi", "borough": "BRONX", "at": None},
+    ),
+    (
+        "is_it_unusual",
+        {"metric": "collisions.crashes", "at": "2026-12-13T12:00:00"},
+        "is_it_unusual",
+        {
+            "metric": "collisions.crashes",
+            "borough": None,
+            "at": datetime(2026, 12, 13, 12, 0, tzinfo=UTC),
+        },
     ),
     (
         "history_query",
