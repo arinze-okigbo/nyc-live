@@ -45,7 +45,8 @@ def _series_line(ans: SemanticAnswer) -> str:
     if isinstance(sec, Missing):
         return f"MISSING {sec.reason}"
     d = sec.data
-    pts = ", ".join(f"{p['ts'][:10]}={p['value']:.0f}" for p in d["series"])
+    stamp = (lambda t: t[11:16] + "Z") if d["bucket"] == "hour" else (lambda t: t[:10])
+    pts = ", ".join(f"{stamp(p['ts'])}={p['value']:.0f}" for p in d["series"])
     n = sum(p["n_samples"] for p in d["series"])
     return f"{d['scope_id']}: {pts}  (buckets={d['row_count']}, samples={n})"
 
@@ -96,7 +97,7 @@ async def main(argv: list[str]) -> int:
                     bucket="hour", agg="avg",
                 )  # fmt: skip
                 ok &= not isinstance(_first_section(a), Missing)
-                print(f"  {metric}:", _series_line(a).replace("T", " "))
+                print(f"  {metric}:", _series_line(a))
     finally:
         await services.aclose()
         store.close()

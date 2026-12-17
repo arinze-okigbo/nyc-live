@@ -172,3 +172,27 @@ async def test_down_feed_is_failure_not_rows(settings: Settings) -> None:
     assert "bike_station_status" not in rows
     assert "bike_station_status" in failures
     assert "weather_observations" in rows
+
+
+async def test_subway_vehicles_stamped_in_the_future_are_not_stored(
+    settings: Settings, store: Store
+) -> None:
+    # Shape seen live 2026-12-17: a trip assigned for later carries a vehicle stamped with
+    # its scheduled start (an hour ahead) and no status. Hand-built input.
+    later = SubwayTrip(
+        trip_id="109800_F..S54R",
+        route_id="F",
+        feed_slug="gtfs-bdfm",
+        direction="S",
+        stop_times=[],
+        vehicle=VehiclePosition(
+            current_stop_id=None, status=None, timestamp=datetime.now(UTC) + timedelta(hours=1)
+        ),
+    )
+    reg = FeedRegistry(
+        [CachedFeed(StaticAdapter(FeedName.MTA_SUBWAY, [*positioned_trips(), later]))]
+    )
+    rows, _failures = await snapshot_tables(make_services(reg, store, settings))
+    _cols, data = rows["subway_positions"]
+    assert "109800_F..S54R" not in [r[0] for r in data]
+    assert [r[0] for r in data] == ["t1", "t2"]

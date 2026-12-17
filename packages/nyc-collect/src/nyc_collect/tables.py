@@ -10,18 +10,28 @@ Column mappings (all names are the exact DDL columns in contracts.DUCKDB_SCHEMA)
 * service_requests_311: one row per ServiceRequest, last_seen_at = fetched_at; the
   writer upserts so status / closed_at refresh.
 * subway_positions: one row per SubwayTrip that has a `vehicle`; ts = vehicle.timestamp,
-  else fetched_at; direction/current_stop_id/status from the trip and vehicle.
+  else fetched_at; direction/current_stop_id/status from the trip and vehicle. Vehicles
+  stamped more than a minute after the fetch (trips not started yet) are skipped.
 Nothing in these four tables is unmappable from the record models.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
+from datetime import timedelta
 from typing import Any
 
 from nyc_collect.events import failure_reason, fetch_envelopes
 from nyc_live.contracts import Envelope, FeedName
 from nyc_live.services.registry import Services
+
+log = logging.getLogger(__name__)
+
+# The MTA feed lists trips assigned for later in the day with a vehicle whose timestamp is
+# the scheduled start (observed 2026-12-17: trip 109800_* = 18:18 local, stamped an hour
+# ahead, no status). Those are not observed positions, so they are not stored.
+FUTURE_VEHICLE_TOLERANCE = timedelta(minutes=1)
 
 TableRows = dict[str, tuple[tuple[str, ...], list[Sequence[Any]]]]
 """table -> (columns, rows) ready for Store.insert_rows."""
@@ -132,9 +142,18 @@ def _311_rows(env: Envelope[Any]) -> list[Sequence[Any]]:
 
 def _subway_rows(env: Envelope[Any]) -> list[Sequence[Any]]:
     rows: list[Sequence[Any]] = []
+    future = 0
     for t in env.records:
         v = t.vehicle
         if v is None:
+            continue
+        fetched = env.fetched_at
+        if (
+            v.timestamp is not None
+            and fetched is not None
+            and v.timestamp > fetched + FUTURE_VEHICLE_TOLERANCE
+        ):
+            future += 1
             continue
         rows.append(
             (
@@ -146,6 +165,8 @@ def _subway_rows(env: Envelope[Any]) -> list[Sequence[Any]]:
                 v.status.value if v.status is not None else None,
             )
         )
+    if future:
+        log.info("subway_positions: skipped %d vehicles stamped in the future", future)
     return rows
 
 
