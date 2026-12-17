@@ -16,7 +16,6 @@ from datetime import timedelta
 from pathlib import Path
 
 import httpx
-from fastapi.testclient import TestClient
 from fastmcp import Client
 
 from nyc_dash.api import health_payload
@@ -33,7 +32,14 @@ from nyc_live.services import Services, build_services, density_now, open_servic
 from nyc_live.store import Store
 from nyc_mcp.server import create_server
 from nyc_vision.report import cameras_covered
-from tests.integration.conftest import CAM_A, REPO_ROOT, check_envelope, parse_iso, seed_density
+from tests.integration.conftest import (
+    CAM_A,
+    REPO_ROOT,
+    asgi_client,
+    check_envelope,
+    parse_iso,
+    seed_density,
+)
 
 # --------------------------------------------------------------------------- feed_health
 
@@ -434,9 +440,11 @@ async def test_mta_subway_alerts_endpoint_reports_the_true_total_when_the_limit_
             settings = integration_settings.model_copy(update={"mta_gtfs_base": base})
             services = build_services(settings, open_store=False, strict=True)
             try:
-                with TestClient(create_app(services)) as client:
-                    small = client.get("/api/mta_subway_alerts", params={"limit": 5}).json()
-                    full = client.get("/api/mta_subway_alerts", params={"limit": 200}).json()
+                async with asgi_client(create_app(services)) as client:
+                    small = (await client.get("/api/mta_subway_alerts", params={"limit": 5})).json()
+                    full = (
+                        await client.get("/api/mta_subway_alerts", params={"limit": 200})
+                    ).json()
             finally:
                 await services.aclose()
     finally:
