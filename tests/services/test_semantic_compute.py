@@ -302,15 +302,57 @@ async def test_density_store_none_is_missing_and_store_rows_become_samples(store
     store.execute(
         "INSERT INTO cameras VALUES ('c1', 'nyc_dot', 'Cam', 40.75, -73.98, true, ?, ?)", [t, t]
     )
-    svc2 = make_services([], store=store)
+    # c2 sits in the same NTA with 3 frames; c3 is outside every NTA.
+    for i, persons in enumerate((1, 1, 1)):
+        ts = t - timedelta(seconds=10 * (i + 1))
+        store.insert_density_samples(
+            [
+                DensitySample(
+                    camera_id="c2", ts=ts, cls=DetectionClass.PERSON, count=persons, model="m"
+                )
+            ]
+        )
+    store.insert_density_samples(
+        [DensitySample(camera_id="c3", ts=t, cls=DetectionClass.PERSON, count=9, model="m")]
+    )
+    store.execute(
+        "INSERT INTO cameras VALUES ('c2', 'nyc_dot', 'Cam2', 40.76, -73.99, true, ?, ?),"
+        " ('c3', 'nyc_dot', 'Cam3', 40.60, -73.80, true, ?, ?)",
+        [t, t, t, t],
+    )
+    square = [(40.70, -74.02), (40.70, -73.95), (40.80, -73.95), (40.80, -74.02), (40.70, -74.02)]
+    nta = Boundary(
+        kind=BoundaryKind.NTA,
+        id="MN0502",
+        name="Midtown",
+        borough="Manhattan",
+        lat=40.75,
+        lon=-73.98,
+        polygons=[[square]],
+    )
+    svc2 = make_services([static(FeedName.BOUNDARIES, [nta])], store=store)
     samples2, provs, missing2 = await current_samples(svc2, ["density.persons", "density.vehicles"])
     assert missing2 == []
-    assert by(samples2, "density.persons")[("camera", "c1")].value == 4.0
+    persons = by(samples2, "density.persons")
+    assert persons[("camera", "c1")].value == 4.0
+    assert persons[("camera", "c1")].nta == "MN0502"
+    assert persons[("camera", "c1")].borough == "MANHATTAN"
+    assert persons[("camera", "c3")].nta is None
     assert by(samples2, "density.vehicles")[("camera", "c1")].value == 2.0
-    assert by(samples2, "density.persons")[("camera", "c1")].ts == datetime(
-        2026, 9, 8, 15, 0, tzinfo=UTC
-    )
-    assert provs[0].feed == "density"
+    assert persons[("camera", "c1")].ts == datetime(2026, 9, 8, 15, 0, tzinfo=UTC)
+    # NTA = frame-weighted mean over its cameras (c1: 1 frame of 4, c2: 3 frames of 1);
+    # n counts frames, so confidence can be read from it. c3 contributes nothing.
+    rolled = persons[("nta", "MN0502")]
+    assert rolled.n == 4
+    assert rolled.value == pytest.approx((4 * 1 + 1 * 3) / 4)
+    assert "density" in {p.feed for p in provs}
+
+    # boundaries down: camera values remain, the NTA rollup is a Missing
+    svc3 = make_services([DownAdapter(FeedName.BOUNDARIES)], store=store)
+    samples3, _, missing3 = await current_samples(svc3, ["density.persons"])
+    assert ("camera", "c1") in by(samples3, "density.persons")
+    assert ("nta", "MN0502") not in by(samples3, "density.persons")
+    assert {m.feed for m in missing3} == {"boundaries"}
 
 
 async def test_unknown_metric_raises() -> None:

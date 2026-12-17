@@ -126,6 +126,40 @@ def _assign_boroughs(
     return out
 
 
+_NTA_CACHE: dict[tuple[float, float], tuple[str, str | None] | None] = {}
+"""Point -> (NTA 2020 code, borough). Cameras do not move."""
+
+
+def _assign_ntas(
+    points: Iterable[tuple[float, float]], boundaries: Sequence[Boundary]
+) -> dict[tuple[float, float], tuple[str, str | None] | None]:
+    """Like `_assign_boroughs`, for NTA polygons: point -> (NTA code, borough) or None."""
+    index: list[tuple[tuple[str, str | None], tuple[float, float, float, float], Any]] = []
+    for b in boundaries:
+        if b.kind is not BoundaryKind.NTA:
+            continue
+        tag = (b.id, _borough(b.borough) if b.borough else None)
+        for poly in b.polygons:
+            ring = poly[0]
+            lats = [p[0] for p in ring]
+            lons = [p[1] for p in ring]
+            index.append((tag, (min(lats), min(lons), max(lats), max(lons)), poly))
+    out: dict[tuple[float, float], tuple[str, str | None] | None] = {}
+    for lat, lon in points:
+        key = (round(lat, 5), round(lon, 5))
+        if key in _NTA_CACHE:
+            out[(lat, lon)] = _NTA_CACHE[key]
+            continue
+        found: tuple[str, str | None] | None = None
+        for tag, (a, b_, c, d), poly in index:
+            if a <= lat <= c and b_ <= lon <= d and polygon_contains(poly, lat, lon):
+                found = tag
+                break
+        _NTA_CACHE[key] = found
+        out[(lat, lon)] = found
+    return out
+
+
 # ---------------------------------------------------------------------------
 # context
 # ---------------------------------------------------------------------------
@@ -180,6 +214,7 @@ class _Ctx:
         *,
         source_feed: FeedName | None = None,
         borough: str | None = None,
+        nta: str | None = None,
     ) -> None:
         self.samples.append(
             MetricSample(
@@ -190,7 +225,7 @@ class _Ctx:
                 value=float(value),
                 n=int(n),
                 borough=borough,
-                nta=None,
+                nta=nta,
                 source_feed=(source_feed or d.source_feed).value,
                 collector=self.collector,
             )
@@ -533,11 +568,44 @@ async def _density(c: _Ctx, defs: list[MetricDef]) -> list[Provenance]:
         for d in defs:
             c.missing.append(missing_from_envelope(env, message=f"{d.name}: {env.error.message}"))
         return [prov]
+    # NTA rollup: frames from every camera inside the NTA, weighted by frame count, so
+    # `n` is the number of sampled frames behind the mean (the confidence input).
+    where: dict[tuple[float, float], tuple[str, str | None] | None] = {}
+    benv = c.envs.get(FeedName.BOUNDARIES)
+    provs = [prov]
+    if env.records and benv is not None and benv.status != "error":
+        where = await asyncio.to_thread(
+            _assign_ntas, [(r.lat, r.lon) for r in env.records], benv.records
+        )
+    elif env.records:
+        msg = "density NTA rollups skipped: NTA boundaries are unavailable"
+        c.missing.append(
+            missing_from_envelope(benv, message=msg)
+            if benv is not None
+            else Missing(feed=FeedName.BOUNDARIES.value, reason="no_coverage", message=msg)
+        )
     for d in defs:
+        groups: dict[tuple[str, str | None], list[tuple[float, int]]] = defaultdict(list)
         for rec in env.records:
             v = rec.person_mean if d.name == "density.persons" else rec.vehicle_mean
-            c.add(d, "camera", rec.camera_id, c.hour, v, rec.sample_count)
-    return [prov]
+            tag = where.get((rec.lat, rec.lon))
+            c.add(
+                d,
+                "camera",
+                rec.camera_id,
+                c.hour,
+                v,
+                rec.sample_count,
+                borough=tag[1] if tag else None,
+                nta=tag[0] if tag else None,
+            )
+            if tag is not None and rec.sample_count > 0:
+                groups[tag].append((v, rec.sample_count))
+        for (nta, borough), vals in sorted(groups.items()):
+            frames = sum(n for _, n in vals)
+            mean = sum(v * n for v, n in vals) / frames
+            c.add(d, "nta", nta, c.hour, mean, frames, borough=borough, nta=nta)
+    return provs
 
 
 _SYNC: dict[str, Callable[[_Ctx, MetricDef], None]] = {
@@ -560,7 +628,7 @@ _SYNC: dict[str, Callable[[_Ctx, MetricDef], None]] = {
 
 def _feeds_for(d: MetricDef) -> set[FeedName]:
     if d.name.startswith("density."):
-        return set()
+        return {FeedName.BOUNDARIES}  # NTA rollups; density itself is read from the store
     if d.name in ("rail.trips_active", "rail.delay_s_median"):
         return set(_RAIL_AGENCY_FEEDS.values())
     if d.name == "rail.alerts_active":
