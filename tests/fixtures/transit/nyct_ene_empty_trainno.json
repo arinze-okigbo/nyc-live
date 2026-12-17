@@ -1,0 +1,30 @@
+[
+  {
+    "station": "New Dorp",
+    "borough": "",
+    "trainno": "",
+    "equipment": "EL788",
+    "equipmenttype": "EL",
+    "serving": "Near SW corner of New Dorp Ln and New Dorp Plaza for access to St. George-bound platform.",
+    "ADA": "Y",
+    "outagedate": "12/17/2026 10:00:00 PM",
+    "estimatedreturntoservice": "12/18/2026 06:00:00 AM",
+    "reason": "Inspection",
+    "isupcomingoutage": "Y",
+    "ismaintenanceoutage": "N"
+  },
+  {
+    "station": "New Dorp",
+    "borough": "",
+    "trainno": "",
+    "equipment": "EL787",
+    "equipmenttype": "EL",
+    "serving": "Near SE corner of New Dorp Ln and New Dorp Plaza for access to Tottenville-bound platform.",
+    "ADA": "Y",
+    "outagedate": "12/17/2026 10:00:00 PM",
+    "estimatedreturntoservice": "12/18/2026 06:00:00 AM",
+    "reason": "Inspection",
+    "isupcomingoutage": "Y",
+    "ismaintenanceoutage": "N"
+  }
+]

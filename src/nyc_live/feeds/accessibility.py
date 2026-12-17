@@ -36,6 +36,16 @@ Field mapping (real row shape, verified live 2026-09-09)
   values run from ``"F"`` to ``"A/C/E/N/Q/R/W/1/2/3/7/S"``, and include the non-subway
   token ``"LIRR"``). It is split on ``/`` and kept verbatim, LIRR included -- that is
   what MTA published about the station.
+* An empty ``trainno`` maps to ``routes == []`` and the row is kept. Live 2026-12-17:
+  2 of 145 rows (``EL787``/``EL788``, New Dorp, both upcoming overnight inspections)
+  had ``trainno: ""``. New Dorp is a Staten Island Railway station and those were the
+  only SIR rows in the payload, so MTA has published no ``trainno`` token for SIR at
+  all. Routes are deliberately NOT back-filled from static GTFS: ``routes`` is what MTA
+  published about the outage, the contract has no way to mark a value as derived, and
+  GTFS's route id (``SI``) is not a token this feed has ever used (``S`` here means a
+  shuttle). The station join still works -- with no routes to filter on, ``match_station``
+  falls back to the name alone, still guarded by the complex-radius spread check, and
+  "New Dorp" names exactly one GTFS station (``S22``).
 * ``equipmenttype`` is ``"EL"``/``"ES"`` -> ``ElevatorEquipmentType``. Anything else is
   dropped with a WARNING naming the value: the frozen enum has no "other" member, and
   silently coercing an unknown type to "elevator" would be a lie to a rider who needs a
@@ -601,7 +611,7 @@ class ElevatorOutagesAdapter:
         log.info(
             "mta_elevator_outages: %d outages (%d out now, %d upcoming); placed %d/%d "
             "(%d unique, %d within a complex); unplaced: %d unknown station, "
-            "%d route contradiction, %d ambiguous beyond %.0f m",
+            "%d route contradiction, %d ambiguous beyond %.0f m; %d with no trainno",
             len(records),
             sum(not o.is_upcoming for o in records),
             sum(o.is_upcoming for o in records),
@@ -613,6 +623,7 @@ class ElevatorOutagesAdapter:
             stats.route_contradiction,
             stats.spread_too_wide,
             STATION_COMPLEX_RADIUS_M,
+            sum(not o.routes for o in records),
         )
         return Snapshot[ElevatorOutage](
             feed=self.name,

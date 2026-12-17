@@ -3,7 +3,8 @@ NYC_LIVE_TESTS=1.
 
 Thresholds are deliberately well below what was measured on 2026-09-09 (136 outages,
 58 currently out / 78 upcoming, 133 placed = 97.8%) so a normal day never fails the
-gate, while a feed that has genuinely changed shape does.
+gate, while a feed that has genuinely changed shape does. Re-measured 2026-12-17:
+145 outages, 21 currently out / 124 upcoming, 2 with an empty `trainno`.
 """
 
 from __future__ import annotations
@@ -69,7 +70,17 @@ async def test_live_elevator_outages(client: httpx.AsyncClient, settings: Settin
     assert len(routes) >= 15
     # trainno really is multi-route: a station complex lists every line it serves
     assert max(len(o.routes) for o in snap.records) >= 4
-    assert all(o.routes for o in snap.records)
+    # An empty `trainno` is real upstream data (2/145 on 2026-12-17: the two New Dorp
+    # SIR elevators, EL787/EL788) and maps honestly to routes == []. So the gate is a
+    # bound, not "every row": nearly all rows carry routes, and no empty or padded token
+    # ever leaks into a non-empty list.
+    without_routes = [o for o in snap.records if not o.routes]
+    assert len(without_routes) <= 0.1 * len(snap.records), (
+        f"{len(without_routes)}/{len(snap.records)} outages have no trainno: "
+        f"{sorted({(o.station, o.equipment_id) for o in without_routes})}"
+    )
+    assert all(r and r == r.strip() for o in snap.records for r in o.routes)
+    assert all(len(o.routes) == len(set(o.routes)) for o in snap.records)
 
 
 async def test_live_upcoming_and_active_outages_are_both_present_and_distinct(
