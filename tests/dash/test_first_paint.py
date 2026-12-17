@@ -59,6 +59,8 @@ def launch_chromium(pw: object) -> Any:
 pytestmark = pytest.mark.slow
 
 FIRST_PAINT_BUDGET_MS = 2000.0
+# Layer pills are waited on as `attached`, not visible: since the Phase 7 sidebar tabs the
+# Layers list is hidden behind its tab on load, and the assertion is the pill's status.
 CDN_PROBES = (
     "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js",
     "https://unpkg.com/deck.gl@9.0.0/dist.min.js",
@@ -138,7 +140,9 @@ def test_first_paint_under_two_seconds_on_a_warm_cache(app: FastAPI) -> None:
             assert fcp < FIRST_PAINT_BUDGET_MS, f"first paint {fcp:.0f} ms exceeds the 2 s gate"
             # the map and the live data must actually arrive, not just the shell
             page.wait_for_selector("#map canvas", timeout=15_000)
-            page.wait_for_selector('#pill-citibike[data-status="fresh"]', timeout=15_000)
+            page.wait_for_selector(
+                '#pill-citibike[data-status="fresh"]', state="attached", timeout=15_000
+            )
         finally:
             browser.close()
 
@@ -174,9 +178,13 @@ def test_page_degrades_when_the_map_libraries_are_blocked(app: FastAPI) -> None:
             page.goto(base, wait_until="load")
             page.wait_for_selector("#banner:not([hidden])", timeout=15_000)
             assert "unpkg.com" in (page.text_content("#banner") or "")
-            page.wait_for_selector('#pill-citibike[data-status="fresh"]', timeout=15_000)
+            page.wait_for_selector(
+                '#pill-citibike[data-status="fresh"]', state="attached", timeout=15_000
+            )
             # density has no samples in the test store: the pill must say error, honestly
-            page.wait_for_selector('#pill-density[data-status="error"]', timeout=15_000)
+            page.wait_for_selector(
+                '#pill-density[data-status="error"]', state="attached", timeout=15_000
+            )
             assert "nyc-vision" in (page.text_content("#detail-density") or "")
             # updates still arrive over SSE with no map on the page
             page.wait_for_selector('#connection-badge[data-mode="live"]', timeout=15_000)
@@ -195,7 +203,9 @@ def test_polling_fallback_when_the_sse_stream_is_unavailable(app: FastAPI) -> No
                 page.route(pattern, lambda route: route.abort())
             page.goto(base, wait_until="load")
             page.wait_for_selector('#connection-badge[data-mode="polling"]', timeout=15_000)
-            page.wait_for_selector('#pill-citibike[data-status="fresh"]', timeout=15_000)
+            page.wait_for_selector(
+                '#pill-citibike[data-status="fresh"]', state="attached", timeout=15_000
+            )
         finally:
             browser.close()
 
@@ -216,7 +226,9 @@ def test_wheel_zoom_through_every_tier_with_all_layers_on_logs_no_errors(app: Fa
             page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
             page.goto(base, wait_until="load")
             page.wait_for_selector("#map.ready", timeout=15_000)
-            page.wait_for_selector('#pill-citibike[data-status="fresh"]', timeout=15_000)
+            page.wait_for_selector(
+                '#pill-citibike[data-status="fresh"]', state="attached", timeout=15_000
+            )
             page.evaluate(
                 "() => { for (const f of FEEDS) {"
                 " const c = document.getElementById(`toggle-${f.key}`);"

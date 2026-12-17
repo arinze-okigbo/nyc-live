@@ -1,1 +1,236 @@
-/* Map legend. Owner: Phase 7 lane map. */
+/*
+ * Map legend (js/legend.js) and the map's own control labels. Small and quiet: a dark
+ * card bottom-left of the map, muted ink, one line per layer that is on.
+ * Tokens only (css/tokens.css); the swatch colours come inline from the map's own
+ * constants so the legend never drifts from what is drawn.
+ */
+
+.map-legend {
+  position: absolute;
+  left: var(--space-lg);
+  bottom: var(--space-lg);
+  z-index: var(--z-popover);
+  max-width: min(320px, calc(100% - 2 * var(--space-lg)));
+  max-height: calc(100% - 2 * var(--space-lg) - 160px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  padding: var(--space-sm) var(--space-lg) var(--space-lg);
+  background: var(--overlay-strong);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-tight);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.map-legend[hidden] { display: none; }
+
+.map-legend.is-collapsed {
+  padding: 0;
+  background: none;
+  border: none;
+  box-shadow: none;
+  overflow: visible;
+}
+
+/* --- Head ------------------------------------------------------------------- */
+.lg-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0 calc(-1 * var(--space-2xs)) var(--space-xs) 0;
+}
+.lg-title {
+  font-size: var(--font-size-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-lg);
+  text-transform: uppercase;
+  color: var(--text);
+}
+.lg-tier {
+  font-size: var(--font-size-2xs);
+  color: var(--muted);
+}
+.lg-tier::before { content: "·"; margin-right: var(--space-sm); }
+
+.lg-toggle {
+  font: inherit;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.lg-toggle:hover { color: var(--text); }
+.lg-toggle:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+
+.lg-close {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+}
+.lg-close:hover { background: var(--text-tint); }
+
+.lg-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  height: 32px;
+  padding: 0 var(--space-lg);
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+  background: var(--overlay-strong);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+.lg-open::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: conic-gradient(#ee352e 0 25%, #00933c 0 50%, #0039a6 0 75%, #fccc0a 0);
+}
+
+/* --- Rows ------------------------------------------------------------------- */
+.lg-list { list-style: none; margin: 0; padding: 0; }
+.lg-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: var(--space-lg);
+}
+.lg-row { display: contents; }
+.lg-row > * { padding: var(--space-2xs) 0; min-height: 24px; }
+.lg-name { color: var(--text); font-size: var(--font-size-sm); display: flex; align-items: center; }
+.lg-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs) var(--space-lg);
+  font-size: var(--font-size-2xs);
+}
+.lg-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  white-space: nowrap;
+}
+.lg-key > span:last-child:empty { display: none; }
+.lg-scale { font-size: var(--font-size-2xs); }
+
+.lg-foot {
+  margin: var(--space-xs) 0 0;
+  padding-top: var(--space-xs);
+  border-top: 1px solid var(--line);
+  font-size: var(--font-size-2xs);
+  line-height: var(--leading-snug);
+}
+
+/* --- Swatches --------------------------------------------------------------- */
+.lg-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(10, 12, 16, 0.85);
+}
+.lg-dot + .lg-dot { margin-left: calc(-1 * var(--space-3xs)); }
+.lg-disc {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+.lg-disc .icon { width: 11px; height: 11px; color: inherit; vertical-align: 0; }
+.lg-ramp {
+  flex: 0 0 auto;
+  width: 48px;
+  height: 8px;
+  border-radius: var(--radius-2xs);
+}
+.lg-line {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 3px;
+  border-radius: var(--radius-pill);
+  opacity: 0.7;
+}
+.lg-cluster {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  font-size: 9px;
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+}
+
+/* --- Map controls: labelled tooltips --------------------------------------------
+   The recenter and copy-link buttons (map-layers.js) and MapLibre's zoom buttons get a
+   quick text label on hover/focus, to the right of the control stack. The native title
+   is kept for assistive tech and as a fallback. */
+/* The labels sit outside the group, so it must not clip; the end buttons take over the
+   group's rounding so their hover wash still stops at the corners. */
+#map .maplibregl-ctrl-group:has(button[data-tip]) { overflow: visible; }
+#map .maplibregl-ctrl-group:has(button[data-tip]) > button:first-child {
+  border-top-left-radius: calc(var(--radius-md) - 1px);
+  border-top-right-radius: calc(var(--radius-md) - 1px);
+}
+#map .maplibregl-ctrl-group:has(button[data-tip]) > button:last-child {
+  border-bottom-left-radius: calc(var(--radius-md) - 1px);
+  border-bottom-right-radius: calc(var(--radius-md) - 1px);
+}
+#map .maplibregl-ctrl-group button[data-tip] { position: relative; }
+#map .maplibregl-ctrl-group button[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: calc(100% + var(--space-sm));
+  top: 50%;
+  transform: translate(-4px, -50%);
+  padding: var(--space-2xs) var(--space-sm);
+  white-space: nowrap;
+  font: var(--font-size-sm) / var(--leading-tight) var(--font-sans);
+  color: var(--text);
+  background: var(--overlay-strong);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+}
+#map .maplibregl-ctrl-group button[data-tip]:hover::after,
+#map .maplibregl-ctrl-group button[data-tip]:focus-visible::after {
+  opacity: 1;
+  transform: translate(0, -50%);
+}
+#map .maplibregl-ctrl-group button.map-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+}
+#map .maplibregl-ctrl-group button.map-ctrl-btn svg { width: 16px; height: 16px; }
+#map .maplibregl-ctrl-group button.map-ctrl-btn.is-copied { color: var(--fresh); }
+#map .maplibregl-ctrl-group button.map-ctrl-btn.is-error { color: var(--error); }
+
+@media (prefers-reduced-motion: reduce) {
+  #map .maplibregl-ctrl-group button[data-tip]::after { transition: none; }
+}
+
+@media (max-width: 760px) {
+  .map-legend { left: var(--space-sm); bottom: var(--space-sm); max-width: calc(100% - 2 * var(--space-sm)); }
+  #map .maplibregl-ctrl-group button[data-tip]::after { display: none; }
+}

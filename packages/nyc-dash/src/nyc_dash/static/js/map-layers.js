@@ -323,10 +323,17 @@ function compactCount(n) {
 // one, so two layers that share a hue family (311 red, elevator outages red) stay
 // distinguishable when both are on.
 function clusterLayers(id, records, color, noun, ring) {
-  const { clusters, labelled } = gridClusters(records, currentZoom);
+  return clusterLayersFrom(id, gridClusters(records, currentZoom), color, noun, ring, null);
+}
+
+/** The drawing half of clusterLayers, shared with the server-side 311 grid: `binned` is
+ * `{clusters, labelled}`; `extra` adds props (e.g. the grid's freshness) the tooltip reads. */
+function clusterLayersFrom(id, binned, color, noun, ring, extra) {
+  const { clusters, labelled } = binned;
   const ink = ring ? color : contrastInk(color);
   return [
     new deck.ScatterplotLayer({
+      ...(extra || {}),
       id: `${id}-cluster`,
       markerKey: `${id}-cluster`,
       aggregateOf: id,
@@ -651,10 +658,128 @@ function densityLayer(envelope) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// 311 at city zoom: the whole feed, not the loaded page.
+//
+// The browser loads one page of 311 requests (FEEDS query, limit=1000) for the dots and
+// markers, but the cached snapshot holds every request the adapter fetched (~20,000).
+// Below the neighbourhood tier the clusters come from `GET /api/nyc_311/grid` (contract
+// §2), which bins that full snapshot server-side at the integer zoom, so the city view
+// counts every request. data-sync.js owns the fetch (sync311Grid); this file only reads
+// `grid311` and decides whether it may be drawn.
+//
+// If the endpoint is missing (404) or errors, the clusters fall back to the loaded page
+// and `nyc311GridInfo` says "N of M", so the sidebar never passes the page off as the city.
+// ---------------------------------------------------------------------------
+const GRID_311_MIN_ZOOM = 8;
+const GRID_311_MAX_ZOOM = 16;
+
+// Last good grid response: { zoom, borough, payload, clusters, labelled }. Kept across
+// zoom levels so a wheel zoom shows the previous level's clusters until the new level
+// arrives, instead of flickering to the page fallback. Never kept across a borough change.
+let grid311 = null;
+// Why the grid is not in use ("endpoint unavailable (HTTP 404)", the feed's own error...),
+// or null while it is.
+let grid311Problem = null;
+
+/** The integer zoom the grid endpoint is asked for at the current view. */
+function grid311Zoom() {
+  return Math.max(GRID_311_MIN_ZOOM, Math.min(GRID_311_MAX_ZOOM, Math.floor(currentZoom)));
+}
+
+/** The grid to draw right now, or null to fall back to the loaded page. */
+function usable311Grid() {
+  if (!grid311 || grid311.borough !== selectedBorough) return null;
+  return grid311;
+}
+
+/** What the sidebar's 311 row and the legend need to say about the city view.
+ * Published as `window.nyc311GridInfo` (read by status-panel.js / the legend):
+ *   source  "grid" (full snapshot) or "page" (client clusters over the loaded page)
+ *   total   requests in the feed (grid total_records, else the envelope's own total)
+ *   located requests with coordinates (grid located_records, else located page records)
+ *   shown   requests the city clusters actually count
+ *   problem why the grid is not in use, or null
+ *   clustered true when the map currently draws 311 as city clusters (below zoom 12);
+ *           false at neighbourhood/street zoom, where the loaded page is drawn as dots */
+function publish311GridInfo(envelope) {
+  const grid = usable311Grid();
+  let info;
+  if (grid) {
+    const p = grid.payload;
+    info = {
+      source: "grid",
+      total: p.total_records,
+      located: p.located_records,
+      shown: grid.clusters.reduce((sum, c) => sum + c.count, 0),
+      zoom: p.zoom,
+      borough: selectedBorough,
+      fetched_at: p.fetched_at,
+      status: p.status,
+      problem: null,
+    };
+  } else if (envelope) {
+    const page = boroughFiltered(located(envelope.records), "borough");
+    const total =
+      typeof envelope.total_before_filter === "number" && selectedBorough === "all"
+        ? Math.max(envelope.total_before_filter, envelope.records.length)
+        : envelope.records.length;
+    info = {
+      source: "page",
+      total,
+      located: page.length,
+      shown: page.length,
+      zoom: null,
+      borough: selectedBorough,
+      fetched_at: envelope.fetched_at,
+      status: envelope.status,
+      problem: grid311Problem,
+    };
+  } else {
+    info = null;
+  }
+  if (info) info.clustered = zoomTier(currentZoom) === "city";
+  window.nyc311GridInfo = info;
+  return info;
+}
+
+/** Store a grid response for (zoom, borough). Cells are binned once here, so the layer
+ * always gets the same arrays for the same response (deck.gl diffs `data` by identity). */
+function set311Grid(zoom, borough, payload) {
+  const clusters = payload.cells.map((c) => ({
+    lon: c.lon,
+    lat: c.lat,
+    count: c.count,
+    top_type: c.top_type,
+  }));
+  grid311 = { zoom, borough, payload, clusters, labelled: clusters.filter((c) => c.count > 1) };
+  grid311Problem = null;
+}
+
+function set311GridProblem(reason) {
+  grid311 = null;
+  grid311Problem = reason;
+}
+
 // City: numbered clusters. Requests pile up on the same blocks, and the count per area
 // is the signal at this scale; a dot per request was a red rash over the whole city.
 function layer311(envelope) {
   const data = boroughFiltered(located(envelope.records), "borough");
+  if (zoomTier(currentZoom) === "city") {
+    if (typeof sync311Grid === "function") sync311Grid();
+    const grid = usable311Grid();
+    if (grid) {
+      if (!grid.clusters.length) return null;
+      return clusterLayersFrom(
+        "nyc311",
+        grid,
+        STATUS_CRITICAL,
+        ["311 request", "311 requests"],
+        false,
+        { aggregateSource: "grid", aggregateFetchedAt: grid.payload.fetched_at }
+      );
+    }
+  }
   return tieredPointLayer({
     id: "nyc311",
     iconKey: "nyc_311",
@@ -1006,7 +1131,14 @@ const FEEDS = [
     defaultVisible: false,
     z: 40,
     build: layer311,
-    count: (env) => boroughCountLabel(env.records, "borough", "requests"),
+    // At city zoom the clusters may count the full feed (the 311 grid), not the page.
+    count: (env) => {
+      const info = window.nyc311GridInfo;
+      if (zoomTier(currentZoom) === "city" && info && info.source === "grid") {
+        return `${info.located.toLocaleString()} located requests on map · full feed`;
+      }
+      return boroughCountLabel(env.records, "borough", "requests");
+    },
   },
   {
     key: "density",
@@ -1134,6 +1266,25 @@ function renderLayersNow() {
     lastRenderedTier = tier;
     if (typeof refreshZoomHints === "function") refreshZoomHints();
   }
+  announce311GridInfo();
+  // Cheap when nothing changed: legend.js diffs a signature of (tier, visible layers).
+  if (typeof refreshLegend === "function") refreshLegend();
+}
+
+// Publishes window.nyc311GridInfo and, when it changed, tells the sidebar: the 311 row
+// is re-rendered through setPill (status-panel.js) and a `nyc311gridinfo` event fires
+// on window for anything else that shows the count.
+let last311InfoSignature = "";
+
+function announce311GridInfo() {
+  const entry = state.get("nyc_311");
+  const envelope = entry && entry.envelope && entry.envelope.status !== "error" ? entry.envelope : null;
+  const info = publish311GridInfo(envelope);
+  const signature = JSON.stringify(info);
+  if (signature === last311InfoSignature) return;
+  last311InfoSignature = signature;
+  if (envelope && typeof setPill === "function") setPill("nyc_311", envelope);
+  window.dispatchEvent(new CustomEvent("nyc311gridinfo", { detail: info }));
 }
 
 let renderScheduled = false;
@@ -1166,6 +1317,18 @@ function aggregateMembers(object) {
 function aggregateTooltip(object, layer) {
   const members = aggregateMembers(object);
   const [one, many] = layer.props.aggregateNoun || ["record", "records"];
+  if (layer.props.aggregateSource === "grid") {
+    // A server-side cell over the full 311 snapshot: no member records, just the count,
+    // the most common complaint and when the snapshot was fetched.
+    const n = object.count || 0;
+    const top = object.top_type ? `<br/>most common: ${escapeHtml(object.top_type)}` : "";
+    const asOf = layer.props.aggregateFetchedAt
+      ? ` · as of ${escapeHtml(hhmmss(layer.props.aggregateFetchedAt))}`
+      : "";
+    return {
+      html: `<b>${n.toLocaleString()}</b> ${escapeHtml(n === 1 ? one : many)}${top}<br/><span class="tt-hint">full feed${asOf} · click to zoom in</span>`,
+    };
+  }
   const n = members.length;
   let extra = "";
   if (layer.props.aggregateOf === "citibike") {
@@ -1196,10 +1359,18 @@ function tooltip({ object, layer: drawn }) {
   if (drawn.props && drawn.props.aggregateOf) return aggregateTooltip(object, drawn);
   const layer = { id: layerKey(drawn) };
   if (layer.id === "subway") {
+    // The dot sits AT the train's next stop: the feed carries the next stop and its ETA,
+    // not the stop the train left or when, so a position between stops would be a guess.
+    // The minutes are counted from the predicted arrival time, so they stay true as the
+    // snapshot ages; the clock time is the prediction itself.
+    const due = Date.parse(object.arrival);
+    const mins = Number.isFinite(due) ? Math.max(0, Math.round((due - Date.now()) / 60000)) : null;
+    const when = mins == null ? "" : mins === 0 ? "due now" : `due in ${mins} min`;
+    const clock = Number.isFinite(due) ? ` (${escapeHtml(hhmmss(object.arrival))})` : "";
     return {
-      html: `<b>${escapeHtml(object.route_id)}</b> to ${escapeHtml(
+      html: `<b>${escapeHtml(object.route_id)} train</b> · next stop ${escapeHtml(
         object.stop_name || object.stop_id
-      )}<br/>in ${Math.round(object.eta_s / 60)} min · click for the full stop list`,
+      )}<br/>${when}${clock}<br/><span class="tt-hint">drawn at its next stop · click for the stop list</span>`,
     };
   }
   if (layer.id === "density") {
@@ -1269,6 +1440,33 @@ function tooltip({ object, layer: drawn }) {
   return null;
 }
 
+// Map-control glyphs: inline 16px SVGs in the icons.js style (stroke = currentColor), so
+// the controls read as one family with the sidebar pictograms. RECENTER is a house: the
+// "home view" convention most map UIs use for "back to the default extent".
+const CONTROL_SVG = {
+  recenter:
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.4 8 2.8l5.5 4.6M4.2 6.2v6.6a.7.7 0 0 0 .7.7h2.2V10h1.8v3.5h2.2a.7.7 0 0 0 .7-.7V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  link:
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.9.9M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.9-.9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  check:
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  warn:
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.6 14 13H2L8 2.6Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 6.6v3M8 11.4v.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+};
+
+/** One labelled control button: `label` is the aria-label and title, `tip` the short
+ * visible label legend.css shows beside the control on hover and keyboard focus. */
+function controlButton(glyph, label, tip) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "map-ctrl-btn";
+  button.title = label;
+  button.dataset.tip = tip;
+  button.setAttribute("aria-label", label);
+  button.innerHTML = CONTROL_SVG[glyph];
+  return button;
+}
+
 // A MapLibre IControl (the same onAdd/onRemove contract NavigationControl already uses
 // in app.js): flies back to the city-wide default view on click. `map.addControl(
 // createRecenterControl(), "top-left")` puts it directly below the existing zoom control.
@@ -1277,11 +1475,7 @@ function createRecenterControl() {
     onAdd(controlMap) {
       const container = document.createElement("div");
       container.className = "maplibregl-ctrl maplibregl-ctrl-group";
-      const button = document.createElement("button");
-      button.type = "button";
-      button.title = "Recenter on NYC";
-      button.setAttribute("aria-label", "Recenter on NYC");
-      button.textContent = "⌖"; // target/position glyph, no icon sprite needed
+      const button = controlButton("recenter", "Recenter on New York City (R)", "Recenter on NYC · R");
       button.addEventListener("click", () => {
         controlMap.flyTo({ center: [NYC.longitude, NYC.latitude], zoom: NYC.zoom });
       });
@@ -1308,46 +1502,42 @@ function createRecenterControl() {
   };
 }
 
-// How long the copy-link button below shows its checkmark (success) or warning
-// (failure) glyph before reverting to the plain copy glyph -- long enough to notice,
-// short enough not to leave a stale-looking state on the control.
+// How long the copy-link button below shows its check (success) or warning (failure)
+// glyph before reverting -- long enough to notice, short enough not to look stuck.
 const COPY_LINK_FEEDBACK_MS = 1500;
 
-// A MapLibre IControl (the same onAdd/onRemove contract createRecenterControl above
-// uses): copies the current shareable URL (`location.href`, already kept in sync with
-// the map's live view by writeHashView in app.js -- see the deep-linking comment at the
-// top of app.js) to the clipboard on click. `map.addControl(createCopyLinkControl(),
-// "top-left")` puts it in the same top-left stack, directly below the recenter control,
-// so all three map controls (zoom, recenter, copy link) read as one group.
+// A MapLibre IControl: copies the current shareable URL (`location.href`, kept in sync
+// with the map's view by writeHashView in app.js) to the clipboard. Its visible label
+// follows the state: "Copy link to this view", then "Link copied" or "Copy failed".
 //
-// navigator.clipboard.writeText requires a secure context; if it's missing (older
-// browser, non-secure context) or the write itself is rejected, this shows the warning
-// glyph instead of throwing an unhandled promise rejection -- never a silent no-op and
-// never a crash.
+// navigator.clipboard.writeText requires a secure context; if it's missing or the write
+// is rejected, this shows the warning glyph instead of throwing an unhandled rejection.
 function createCopyLinkControl() {
-  const DEFAULT_GLYPH = "⎘"; // ⎘, a plain "copy" glyph -- no icon sprite needed
-  const SUCCESS_GLYPH = "✓"; // ✓
-  const ERROR_GLYPH = "⚠"; // ⚠
-
+  const LABEL = "Copy a link to this map view";
+  const TIP = "Copy link to this view";
+  const SUCCESS_GLYPH = "check";
+  const ERROR_GLYPH = "warn";
+  const FEEDBACK_TIP = { "is-copied": "Link copied", "is-error": "Copy failed: clipboard unavailable" };
   return {
     onAdd() {
       const container = document.createElement("div");
       container.className = "maplibregl-ctrl maplibregl-ctrl-group";
-      const button = document.createElement("button");
-      button.type = "button";
-      button.title = "Copy shareable link";
-      button.setAttribute("aria-label", "Copy shareable link");
-      button.className = "copy-link-btn";
-      button.textContent = DEFAULT_GLYPH;
+      const button = controlButton("link", LABEL, TIP);
+      button.classList.add("copy-link-btn");
 
       const showFeedback = (glyph, statusClass) => {
+        const tip = FEEDBACK_TIP[statusClass];
         clearTimeout(this._feedbackTimer);
         button.classList.remove("is-copied", "is-error");
         button.classList.add(statusClass);
-        button.textContent = glyph;
+        button.innerHTML = CONTROL_SVG[glyph];
+        button.dataset.tip = tip;
+        button.setAttribute("aria-label", tip);
         this._feedbackTimer = setTimeout(() => {
           button.classList.remove(statusClass);
-          button.textContent = DEFAULT_GLYPH;
+          button.innerHTML = CONTROL_SVG.link;
+          button.dataset.tip = TIP;
+          button.setAttribute("aria-label", LABEL);
         }, COPY_LINK_FEEDBACK_MS);
       };
 

@@ -116,6 +116,78 @@ async function fetchHealth() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 311 city grid (`GET /api/nyc_311/grid`, contract §2; drawn by layer311 in
+// map-layers.js). Requested when the integer zoom, the borough or the 311 envelope
+// changes while 311 is drawn at city zoom; debounced so a wheel spin through three
+// zoom levels asks once per level it settles on, not once per frame.
+//
+// The endpoint is feature-detected once from the app's own OpenAPI document instead of
+// being probed: a probe on a server without it would log a 404 to the console on every
+// load. If the OpenAPI document itself is unavailable, the endpoint is tried directly.
+// ---------------------------------------------------------------------------
+const GRID_311_PATH = "/api/nyc_311/grid";
+const GRID_311_DEBOUNCE_MS = 250;
+let grid311Requested = null; // "<zoom>|<borough>|<311 fetched_at>" last asked for
+let grid311Timer = null;
+let grid311Seq = 0;
+let grid311Applied = 0;
+let grid311Available = null; // Promise<boolean>, resolved once per page load
+
+function grid311EndpointAvailable() {
+  if (!grid311Available) {
+    grid311Available = fetch("/openapi.json", { headers: { accept: "application/json" } })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((doc) => (doc && doc.paths ? GRID_311_PATH in doc.paths : true))
+      .catch(() => true);
+  }
+  return grid311Available;
+}
+
+function sync311Grid() {
+  const entry = state.get("nyc_311");
+  const env = entry && entry.envelope;
+  if (!env || env.status === "error") return;
+  const zoom = grid311Zoom();
+  const borough = selectedBorough;
+  const key = `${zoom}|${borough}|${env.fetched_at}`;
+  if (key === grid311Requested) return;
+  grid311Requested = key;
+  clearTimeout(grid311Timer);
+  grid311Timer = setTimeout(() => fetch311Grid(zoom, borough), GRID_311_DEBOUNCE_MS);
+}
+
+async function fetch311Grid(zoom, borough) {
+  const seq = ++grid311Seq;
+  const apply = (fn) => {
+    if (seq < grid311Applied) return; // a newer answer already landed
+    grid311Applied = seq;
+    fn();
+    renderLayers();
+  };
+  if (!(await grid311EndpointAvailable())) {
+    apply(() => set311GridProblem(`this server has no ${GRID_311_PATH} endpoint`));
+    return;
+  }
+  const params = new URLSearchParams({ zoom: String(zoom) });
+  if (borough !== "all") params.set("borough", borough);
+  try {
+    const response = await fetch(`${GRID_311_PATH}?${params}`, {
+      headers: { accept: "application/json" },
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.detail || `HTTP ${response.status}`);
+    if (payload.status === "error" || !Array.isArray(payload.cells)) {
+      const message = (payload.error && payload.error.message) || "grid unavailable";
+      apply(() => set311GridProblem(message));
+      return;
+    }
+    apply(() => set311Grid(zoom, borough, payload));
+  } catch (err) {
+    apply(() => set311GridProblem(`grid unavailable: ${err.message}`));
+  }
+}
+
 // Stream recovery. One error used to close the EventSource and poll forever; now the
 // page polls only while the stream is down and keeps retrying it with bounded
 // exponential backoff (STREAM_RETRY_MIN_S doubling up to STREAM_RETRY_MAX_S, plus up

@@ -249,10 +249,14 @@ def test_stream_outage_polls_only_while_down_then_returns_to_sse(app: FastAPI) -
             down = page.evaluate(TRANSPORT_SNAPSHOT)
             assert down["polling"] and down["source"] is None and down["intervals"] == 1, down
             # honest degradation while the API is unreachable, never fabricated data
-            page.wait_for_selector('#pill-citibike[data-status="error"]', timeout=15_000)
+            page.wait_for_selector(
+                '#pill-citibike[data-status="error"]', state="attached", timeout=15_000
+            )
             with _serve(app, port):
                 page.wait_for_selector('#connection-badge[data-mode="live"]', timeout=30_000)
-                page.wait_for_selector('#pill-citibike[data-status="fresh"]', timeout=15_000)
+                page.wait_for_selector(
+                    '#pill-citibike[data-status="fresh"]', state="attached", timeout=15_000
+                )
                 back = page.evaluate(TRANSPORT_SNAPSHOT)
                 assert back["source"] == 1, back
                 assert not back["polling"] and not back["retryPending"], back
