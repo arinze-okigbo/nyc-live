@@ -136,3 +136,63 @@ uv run pytest tests/feeds/test_civic_311.py tests/feeds/test_civic_inspections.p
 ```
 
 Every `test_replay_*` should now pass instead of skipping.
+
+## weather.gov station selection (recorded 2026-12-17)
+
+Fixtures for `select_station` (nearest in-NYC-bbox station to the lookup point,
+not blindly `features[0]`) and for the retry on a transient empty station list.
+Recorded with a generic User-Agent; any descriptive UA works.
+
+Context measured that day: `/gridpoints/OKX/34,45/stations` (the gridpoint for
+both 40.7789,-73.9692 and 40.7829,-73.9654) listed KNYC, KLGA, KTEB, KEWR, KJFK
+on every one of ~20 requests -- KEWR-first was **not** reproduced for Central
+Park. KEWR-first is real for Staten Island gridpoints, so that list is used to
+exercise the ordering. Note KEWR (40.6825,-74.16944) is inside `NYC_BBOX`.
+
+```bash
+UA='nyc-live-fixture-recorder/0.1 (open-source NYC data client)'
+OUT=tests/fixtures/civic
+H='Accept: application/geo+json'
+
+# KEWR listed first (Staten Island, OKX/29,34), trimmed to 5 features
+curl -sS -A "$UA" -H "$H" "https://api.weather.gov/gridpoints/OKX/29,34/stations" \
+  | jq '.features |= .[:5] | .observationStations |= .[:5]' \
+  > "$OUT/weather_stations_staten_island_kewr_first.json"   # KEWR,KNYC,KLGA,KMMU,KJFK
+
+# KHPN (outside the bbox) listed first (Westchester, OKX/38,56; from /points/40.9900,-73.8000)
+curl -sS -A "$UA" -H "$H" "https://api.weather.gov/gridpoints/OKX/38,56/stations" \
+  | jq '.features |= .[:5] | .observationStations |= .[:5]' \
+  > "$OUT/weather_stations_westchester_khpn_first.json"     # KHPN,KLGA,KTEB,KNYC,KJFK
+
+# Rockaway chain (lookup point 40.6000,-73.7500 -> OKX/43,38)
+curl -sS -A "$UA" -H "$H" "https://api.weather.gov/points/40.6000,-73.7500" \
+  | jq '.' > "$OUT/weather_points_rockaway.json"
+curl -sS -A "$UA" -H "$H" "https://api.weather.gov/gridpoints/OKX/43,38/stations" \
+  | jq '.features |= .[:5] | .observationStations |= .[:5]' \
+  > "$OUT/weather_stations_rockaway.json"                   # KJFK,KLGA,KNYC,KFRG,KEWR
+curl -sS -A "$UA" -H "$H" "https://api.weather.gov/stations/KJFK/observations/latest" \
+  | jq '.' > "$OUT/weather_observation_kjfk_latest.json"
+curl -sS -A "$UA" -H "$H" "https://api.weather.gov/gridpoints/OKX/43,38/forecast" \
+  | jq '.properties.periods |= .[:4]' > "$OUT/weather_forecast_rockaway.json"
+curl -sS -A "$UA" -H "$H" "https://api.weather.gov/alerts/active?point=40.6000,-73.7500" \
+  | jq '.' > "$OUT/weather_alerts_rockaway.json"            # features: [] at record time
+```
+
+### `weather_stations_rockaway_empty.json` (transient; cannot be re-recorded on demand)
+
+A real `200 application/geo+json` from
+`https://api.weather.gov/gridpoints/OKX/43,38/stations` at
+`date: Thu, 17 Dec 2026 18:51:27 GMT` (`x-server-id: vm-bldr-api-ops-app3.ncep.noaa.gov`,
+`cache-control: public, max-age=795, s-maxage=86400`) with `features: []` and
+`observationStations: []`. Kept whole (1151 bytes). The requests before and after it
+returned 40 stations. It was caught by polling four gridpoints once a second, 15 rounds
+(60 requests, 1 empty); an earlier ad-hoc probe of the same URL also came back empty.
+To capture a fresh one, poll and keep any body whose feature count is 0:
+
+```bash
+for i in $(seq 1 15); do
+  curl -sS -A "$UA" -H "$H" "https://api.weather.gov/gridpoints/OKX/43,38/stations" -o /tmp/s.json
+  [ "$(jq '.features|length' /tmp/s.json)" = 0 ] && jq '.' /tmp/s.json > "$OUT/weather_stations_rockaway_empty.json" && break
+  sleep 1
+done
+```

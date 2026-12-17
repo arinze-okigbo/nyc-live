@@ -5,7 +5,11 @@ Flow per default location (Central Park, LaGuardia, JFK):
 
 1. ``GET /points/{lat},{lon}`` -> ``properties.observationStations`` (URL) and
    ``properties.forecast`` (URL). Station ids are looked up, never assumed.
-2. ``GET <observationStations>`` -> first feature is the nearest station.
+2. ``GET <observationStations>`` -> the in-NYC-bbox station nearest the lookup
+   point (see ``select_station``; ``features[0]`` is not trusted). A 200 with an
+   empty ``features`` list is a real, transient upstream state (captured
+   2026-12-17), so it is re-requested up to ``STATIONS_EMPTY_RETRIES`` times
+   before the location fails.
 3. ``GET /stations/{id}/observations/latest``, ``GET <forecast>``, and
    ``GET /alerts/active?point={lat},{lon}`` concurrently.
 
@@ -47,7 +51,7 @@ from nyc_live.contracts import (
     WeatherReport,
     now_utc,
 )
-from nyc_live.geo import in_nyc_bbox
+from nyc_live.geo import haversine_m, in_nyc_bbox
 from nyc_live.http import RateLimiter, get_with_retry
 
 log = logging.getLogger(__name__)
@@ -67,7 +71,16 @@ DEFAULT_LOCATIONS: tuple[Location, ...] = (
     Location("LaGuardia", 40.7769, -73.8740),
     Location("JFK", 40.6413, -73.7781),
 )
-"""Lookup points, not station ids. The nearest station is whatever /points returns first."""
+"""Lookup points, not station ids. The station is chosen from what /points links to."""
+
+STATIONS_EMPTY_RETRIES = 2
+"""Extra GETs of the stations list when weather.gov answers 200 with ``features: []``.
+
+Observed live on 2026-12-17: ``/gridpoints/OKX/43,38/stations`` returned an empty
+list twice (once in a 60-request poll over four gridpoints, once in an ad-hoc probe;
+``cache-control: max-age=795``) while neighbouring requests returned 40 stations. Without a retry the location silently drops out of the
+snapshot for that refresh -- the likely cause of the earlier "Central Park produced
+nothing" report."""
 
 
 # ---------------------------------------------------------------------------
@@ -288,32 +301,88 @@ class _Station:
     lon: float
 
 
-def parse_first_station(body: object) -> _Station:
-    """First feature of an ``observationStations`` collection = nearest station."""
-    if not isinstance(body, Mapping):
-        raise ValueError("stations: body is not an object")
-    features = body.get("features")
-    if not isinstance(features, list) or not features:
-        raise ValueError("stations: `features` is empty")
-    first = features[0]
-    if not isinstance(first, Mapping):
-        raise ValueError("stations: first feature is not an object")
-    props = first.get("properties")
-    geom = first.get("geometry")
+def _parse_station_feature(feature: object) -> _Station:
+    if not isinstance(feature, Mapping):
+        raise ValueError("stations: feature is not an object")
+    props = feature.get("properties")
+    geom = feature.get("geometry")
     if not isinstance(props, Mapping) or not isinstance(geom, Mapping):
-        raise ValueError("stations: first feature lacks properties/geometry")
+        raise ValueError("stations: feature lacks properties/geometry")
     coords = geom.get("coordinates")
     if not isinstance(coords, list) or len(coords) < 2:
-        raise ValueError("stations: first feature has no [lon, lat] coordinates")
+        raise ValueError("stations: feature has no [lon, lat] coordinates")
     station_id = props.get("stationIdentifier")
     if not isinstance(station_id, str) or not station_id:
-        raise ValueError("stations: first feature has no stationIdentifier")
+        raise ValueError("stations: feature has no stationIdentifier")
     return _Station(
         id=station_id,
         name=str(props.get("name") or station_id),
         lat=float(coords[1]),
         lon=float(coords[0]),
     )
+
+
+def station_features(body: object) -> list[object]:
+    """The ``features`` list of an ``observationStations`` collection (may be empty)."""
+    if not isinstance(body, Mapping):
+        raise ValueError("stations: body is not an object")
+    features = body.get("features")
+    if not isinstance(features, list):
+        raise ValueError("stations: `features` is not a list")
+    return features
+
+
+def select_station(body: object, lat: float, lon: float) -> _Station:
+    """Pick the in-NYC-bbox station nearest to the lookup point ``(lat, lon)``.
+
+    weather.gov lists a gridpoint's stations roughly nearest-first, but the first
+    feature is not guaranteed to be either inside NYC or the closest one to *our*
+    lookup point: Westchester gridpoints list KHPN (White Plains, outside the bbox)
+    first, and Staten Island gridpoints list KEWR (Newark -- which is *inside* the
+    padded bbox) first. So rather than trusting ``features[0]``, every well-formed
+    feature is considered, out-of-bbox ones are dropped, and the nearest remaining
+    one by great-circle distance wins (ties keep upstream order). Malformed
+    features are skipped and logged; if none is usable this raises ``ValueError``.
+    """
+    features = station_features(body)
+    if not features:
+        raise ValueError("stations: `features` is empty")
+    candidates: list[_Station] = []
+    malformed = 0
+    outside: list[str] = []
+    for feature in features:
+        try:
+            station = _parse_station_feature(feature)
+        except (ValueError, TypeError):
+            malformed += 1
+            continue
+        if in_nyc_bbox(station.lat, station.lon):
+            candidates.append(station)
+        else:
+            outside.append(station.id)
+    if malformed:
+        log.warning("weather: skipped %d malformed station features", malformed)
+    if not candidates:
+        if outside:
+            raise ValueError(
+                f"stations: every station ({', '.join(outside[:5])}) is outside the NYC bbox"
+            )
+        raise ValueError("stations: no well-formed station feature")
+    chosen = min(candidates, key=lambda st: haversine_m(lat, lon, st.lat, st.lon))
+    first_id = (
+        features[0].get("properties", {}).get("stationIdentifier")
+        if isinstance(features[0], Mapping)
+        else None
+    )
+    if chosen.id != first_id:
+        log.info(
+            "weather: chose %s (nearest in-bbox) over first-listed %s for (%.4f, %.4f)",
+            chosen.id,
+            first_id,
+            lat,
+            lon,
+        )
+    return chosen
 
 
 # ---------------------------------------------------------------------------
@@ -428,6 +497,23 @@ class WeatherAdapter:
                 upstream_status=resp.status_code,
             ) from exc
 
+    async def _get_stations(self, url: str) -> Any:
+        """GET the stations list, re-requesting a transient empty ``features`` list."""
+        body = await self._get_json(url)
+        for attempt in range(1, STATIONS_EMPTY_RETRIES + 1):
+            if station_features(body):
+                break
+            log.warning(
+                "weather: %s returned an empty station list; retry %d/%d",
+                url,
+                attempt,
+                STATIONS_EMPTY_RETRIES,
+            )
+            if self.backoff_s:
+                await asyncio.sleep(self.backoff_s * attempt)
+            body = await self._get_json(url)
+        return body
+
     async def _report_for(self, loc: Location) -> WeatherReport:
         points_url = f"{self.base}/points/{loc.lat:.4f},{loc.lon:.4f}"
         try:
@@ -436,11 +522,7 @@ class WeatherAdapter:
             forecast_url = points.get("forecast")
             if not isinstance(stations_url, str) or not isinstance(forecast_url, str):
                 raise ValueError("points: missing observationStations / forecast URLs")
-            station = parse_first_station(await self._get_json(stations_url))
-            if not in_nyc_bbox(station.lat, station.lon):
-                raise ValueError(
-                    f"station {station.id} at ({station.lat}, {station.lon}) is outside the NYC bbox"
-                )
+            station = select_station(await self._get_stations(stations_url), loc.lat, loc.lon)
             obs_url = f"{self.base}/stations/{station.id}/observations/latest"
             alerts_url = f"{self.base}/alerts/active?point={loc.lat:.4f},{loc.lon:.4f}"
             obs_body, forecast_body, alerts_body = await asyncio.gather(
@@ -468,6 +550,7 @@ class WeatherAdapter:
 
 __all__ = [
     "DEFAULT_LOCATIONS",
+    "STATIONS_EMPTY_RETRIES",
     "Location",
     "WeatherAdapter",
     "convert_quantity",
@@ -475,4 +558,6 @@ __all__ = [
     "parse_alerts",
     "parse_forecast",
     "parse_observation",
+    "select_station",
+    "station_features",
 ]

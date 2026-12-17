@@ -143,12 +143,19 @@ async def soda_fetch_all(
     page_size: int = SODA_PAGE_SIZE,
     max_pages: int = SODA_MAX_PAGES,
     backoff_s: float = 0.5,
+    cap_is_truncation: bool = True,
 ) -> list[Row]:
     """GET every row matching ``where``, paging with ``$offset`` while a page is exactly full.
 
     ``where`` is optional: a feed that queries by recency alone (``$order`` +
     ``$limit``, no calendar cutoff) passes ``None`` and the clause is omitted
     entirely rather than sent as an empty string.
+
+    ``cap_is_truncation`` says what reaching ``max_pages`` with a full last page
+    means. For a windowed query (inspections' 90 days) it means rows inside the
+    window were left behind, so it logs a warning. A recency query that takes the
+    newest N rows by design (311) passes ``False``: a full page is the expected
+    steady state, not data loss, and it is logged at debug only.
     """
     url = soda_resource_url(settings, dataset)
     headers = soda_headers(settings)
@@ -177,13 +184,22 @@ async def soda_fetch_all(
         log.debug("%s: page %d returned %d rows", feed.value, page, len(body))
         if len(body) < page_size:
             return rows
-    log.warning(
-        "%s: stopped paging %s after %d pages (%d rows); increase SODA_MAX_PAGES if this is real",
-        feed.value,
-        dataset,
-        max_pages,
-        len(rows),
-    )
+    if cap_is_truncation:
+        log.warning(
+            "%s: stopped paging %s after %d pages (%d rows); increase SODA_MAX_PAGES if this is real",
+            feed.value,
+            dataset,
+            max_pages,
+            len(rows),
+        )
+    else:
+        log.debug(
+            "%s: took the newest %d rows of %s (%d page cap by design)",
+            feed.value,
+            len(rows),
+            dataset,
+            max_pages,
+        )
     return rows
 
 
@@ -222,6 +238,8 @@ class _SocrataAdapter[RecordT: BaseModel]:
     order: ClassVar[str]
     select: ClassVar[str | None] = None
     require_location: ClassVar[bool] = False
+    paging_cap_is_truncation: ClassVar[bool] = True
+    """False for a query that takes the newest N rows by design (see ``soda_fetch_all``)."""
 
     page_size: int = SODA_PAGE_SIZE
     max_pages: int = SODA_MAX_PAGES
@@ -268,6 +286,14 @@ class _SocrataAdapter[RecordT: BaseModel]:
         """
         return None
 
+    def upstream_generated_at(
+        self, records: list[RecordT], fetched_at: datetime
+    ) -> datetime | None:
+        """Hook: the upstream's own as-of time for ``Snapshot.upstream_generated_at``.
+
+        Default None (SoDA responses carry no generation timestamp)."""
+        return None
+
     async def fetch(self) -> Snapshot[RecordT]:
         await self._limiter.wait(self.name.value)
         try:
@@ -295,6 +321,7 @@ class _SocrataAdapter[RecordT: BaseModel]:
             page_size=self.page_size,
             max_pages=self.max_pages,
             backoff_s=self.backoff_s,
+            cap_is_truncation=self.paging_cap_is_truncation,
         )
         if not rows:
             where_desc = self.where(fetched_at) or "no time filter (recency-only query)"
@@ -321,6 +348,7 @@ class _SocrataAdapter[RecordT: BaseModel]:
             stale_after=fetched_at + self.ttl,
             source_url=self.source_url,
             records=records,
+            upstream_generated_at=self.upstream_generated_at(records, fetched_at),
             latency_ms=round((time.perf_counter() - started) * 1000, 1),
         )
 
@@ -377,6 +405,12 @@ class Nyc311Adapter(_SocrataAdapter[ServiceRequest]):
     newest row is older than ``NYC_311_STALENESS_CEILING``, that is no longer
     routine lag and the feed fails loud instead of silently serving stale rows.
 
+    Because the newest row can be more than a day old, ``fetched_at`` alone
+    overstates how current this feed is. ``Snapshot.upstream_generated_at`` is
+    set to the newest ``created_date`` in the snapshot -- the upstream's own
+    "data as of" time, the same convention ``WeatherAdapter`` uses with its
+    newest observation -- and the lag behind ``fetched_at`` is logged.
+
     Rows without coordinates are kept (``ServiceRequest`` is ``MaybeLocated``);
     rows whose coordinates fall outside the NYC bbox are dropped and counted.
     """
@@ -404,6 +438,7 @@ class Nyc311Adapter(_SocrataAdapter[ServiceRequest]):
     )
     require_location = False
     max_pages = 1
+    paging_cap_is_truncation = False
     staleness_ceiling = NYC_311_STALENESS_CEILING
 
     def where(self, now: datetime) -> str | None:
@@ -423,6 +458,20 @@ class Nyc311Adapter(_SocrataAdapter[ServiceRequest]):
                 kind=ErrorKind.UPSTREAM_PARSE,
                 url=self.source_url,
             )
+
+    def upstream_generated_at(
+        self, records: list[ServiceRequest], fetched_at: datetime
+    ) -> datetime | None:
+        newest = max((r.created_at for r in records), default=None)
+        if newest is not None:
+            lag_h = (fetched_at - newest).total_seconds() / 3600
+            log.info(
+                "%s: newest created_date is %s (%.1f h publish lag)",
+                self.name.value,
+                newest.isoformat(),
+                lag_h,
+            )
+        return newest
 
     def parse_row(self, row: Row) -> ServiceRequest:
         created_at = parse_floating_timestamp(row.get("created_date"))

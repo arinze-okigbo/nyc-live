@@ -103,6 +103,7 @@ async def test_replay_311_fixture(settings: Settings) -> None:
     assert all(isinstance(r, ServiceRequest) for r in snap.records)
     assert all(r.created_at.utcoffset() == timedelta(0) for r in snap.records)
     assert snap.stale_after == snap.fetched_at + adapter.ttl
+    assert snap.upstream_generated_at == max(r.created_at for r in snap.records)
 
 
 # ---------------------------------------------------------------------------
@@ -217,13 +218,55 @@ async def test_311_paging_stops_at_max_pages(
             200, json=[_row(f"k{offset + i}", "2026-09-08T09:15:00.000") for i in range(2)]
         )
 
-    with caplog.at_level(logging.WARNING, logger="nyc_live.feeds.socrata"):
+    with caplog.at_level(logging.DEBUG, logger="nyc_live.feeds.socrata"):
         async with client, respx.mock() as mock:
             route = mock.get(url).mock(side_effect=respond)
             snap = await adapter.fetch()
     assert route.call_count == 2
     assert len(snap.records) == 4
-    assert any("stopped paging" in rec.message for rec in caplog.records)
+    # 311 takes the newest N rows by design, so reaching the cap is not truncation.
+    assert not any("stopped paging" in rec.message for rec in caplog.records)
+    assert any("cap by design" in rec.message for rec in caplog.records)
+
+
+@pytest.mark.usefixtures("socrata_clock_2026_09_08")
+async def test_311_full_recency_page_does_not_advise_raising_the_cap(
+    settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Production shape: max_pages = 1 and a full page. Every live fetch hits this; it used to
+    log 'increase SODA_MAX_PAGES if this is real' at WARNING on each one."""
+    adapter, client = _adapter(settings, page_size=3)
+    assert adapter.max_pages == 1
+    assert adapter.paging_cap_is_truncation is False
+    url = soda_resource_url(settings, DATASET_311)
+    body = [_row(f"k{i}", "2026-09-08T09:15:00.000") for i in range(3)]
+    with caplog.at_level(logging.WARNING, logger="nyc_live.feeds.socrata"):
+        async with client, respx.mock() as mock:
+            route = mock.get(url).mock(return_value=httpx.Response(200, json=body))
+            snap = await adapter.fetch()
+    assert route.call_count == 1
+    assert len(snap.records) == 3
+    assert not [rec for rec in caplog.records if rec.levelno >= logging.WARNING]
+
+
+@pytest.mark.usefixtures("socrata_clock_2026_09_08")
+async def test_311_upstream_generated_at_is_newest_created_date_and_lag_is_logged(
+    settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    adapter, client = _adapter(settings)
+    url = soda_resource_url(settings, DATASET_311)
+    body = [
+        _row("3", "2026-09-07T08:30:00.000"),  # newest: 12:30 UTC on 09-07, 23.5 h before clock
+        _row("2", "2026-09-07T08:00:00.000"),
+        _row("1", "2026-09-06T23:00:00.000"),
+    ]
+    with caplog.at_level(logging.INFO, logger="nyc_live.feeds.socrata"):
+        async with client, respx.mock() as mock:
+            mock.get(url).mock(return_value=httpx.Response(200, json=body))
+            snap = await adapter.fetch()
+    assert snap.upstream_generated_at == datetime(2026, 9, 7, 12, 30, tzinfo=UTC)
+    assert snap.fetched_at == datetime(2026, 9, 8, 12, 0, tzinfo=UTC)
+    assert any("23.5 h publish lag" in rec.message for rec in caplog.records)
 
 
 @pytest.mark.usefixtures("socrata_clock_2026_09_08")
