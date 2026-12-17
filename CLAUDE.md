@@ -26,7 +26,7 @@ Python 3.12 · `uv` for deps · `ruff` + `pyright` for checks · `pytest` · `Fa
 | mcp-architect | `src/nyc_live/services/**`, `packages/nyc-mcp/**`, `tests/services/**`, `tests/mcp/**` |
 | cv-engineer | `packages/nyc-vision/**`, `tests/vision/**` |
 | dash-engineer | `packages/nyc-dash/**`, `tests/dash/**` |
-| integration-tester | `tests/integration/**` |
+| integration-tester | `tests/integration/**`, `tests/coverage/**` |
 | docs-writer | `README.md`, `docs/**` |
 
 Need a new dependency? Report it; the orchestrator adds it to `pyproject.toml`.

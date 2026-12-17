@@ -113,3 +113,31 @@ Phase 2 decisions at the join:
 - **Not done:** decoding MTA extension 1005 (track and status text). It needs the MTA proto
   or approval to read an undocumented field.
 - **Phase 3 must key permitted events on `(event_id, starts_at)`.**
+
+## Phase 3: agent question layer (started 2026-12-17)
+
+Decisions (made autonomously under the user's /goal; logged here, not asked):
+
+- **NYC Ferry `/vehicleposition` is kept.** It is served on the same documented GTFS-rt
+  utility host as `/tripupdate`, under the same Developer Terms, and without it ferry trips
+  have no positions. It stays flagged in `docs/data-sources.md` for re-check in Phase 8.
+- **Frozen semantic interface, written by the lead before fan-out** (ledger rule 6):
+  * `services/semantic/types.py`: `SemanticAnswer`, `Section`, `Missing`, `Provenance`
+    (`SEMANTIC_VERSION` 1.0) plus the shared helpers `provenance_from_*`, `missing_from_envelope`
+    and `build_answer`.
+  * `services/semantic/metrics.py`: the metric catalog (`METRICS_VERSION` 1.0), the
+    `MetricSample` row, `Baseline`, `MIN_BASELINE_SAMPLES=6`, `BASELINE_WEEKS=8`. Phase 3 reads
+    these names and Phase 4 collectors write them.
+  * Signature stubs for `places.py`, `now.py`, `transit.py`, `catalog.py`, `compute.py`,
+    `unusual.py` and `history.py`.
+- **Semantic types live in services, not contracts.py.** They are the tool-output shape,
+  versioned on their own (`semantic_version` is in every answer). contracts.py stays at 0.2.0.
+- **No street-address geocoding in v1.** No geocoder is wired up, and adding one needs a terms
+  review. Places resolve from station, NTA, borough, camera and Citi Bike names; anything
+  else is `place_not_resolved`.
+- **Delay proxy:** `subway.headway_s_median` / `_max` (observed gaps between predicted
+  arrivals). The scheduled-headway ratio from static stop_times is deferred, since the
+  static loader does not parse stop_times today. Rail uses the delays the feed publishes.
+- **Baselines** are same-slot (hour-of-week for hourly metrics, day-of-week for daily ones)
+  over 8 weeks of `metric_samples`, and need n ≥ 6. Below that the answer is
+  `insufficient_history`, never a guess. Phase 4 backfill provides the history.
