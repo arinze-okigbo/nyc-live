@@ -1,8 +1,10 @@
 /*
  * Data flow: one GET per feed on load (fast first data), then Server-Sent Events
- * on /api/stream for updates without a page refresh. If EventSource is missing or
- * the stream errors, we close it and fall back to polling the same /api/<feed>
- * endpoints on the same cadence; the connection pill says which mode is active.
+ * on /api/stream for updates without a page refresh, carrying the same per-feed
+ * arguments as the initial GETs (feedParams). If the stream errors we poll the same
+ * /api/<feed> endpoints on the same cadence only while it is down, retry it with
+ * bounded backoff, and stop polling once it is live again. Without EventSource we poll
+ * for good. The connection pill says which mode is active.
  *
  * Degradation rules (the whole point of this page):
  *   - every layer's pill is driven by envelope.status and nothing else;
@@ -42,14 +44,33 @@ function applyEnvelope(key, envelope) {
   el("updated").textContent = `updated ${new Date().toLocaleTimeString()}`;
 }
 
-function feedUrl(key) {
+// The one source of a feed's request arguments. Both transports build from it -- the
+// `GET /api/<feed>` URL here and the `<feed_key>.<name>` stream params in streamUrl()
+// below -- so the first push can never silently swap the page the initial fetch asked
+// for (800 subway arrivals within 20 min) for the route default (1000 within 30 min).
+function feedParams(key) {
   const feed = FEEDS.find((f) => f.key === key);
-  if (feed && feed.query) return `/api/${key}?${feed.query}`;
+  if (feed && feed.query) return new URLSearchParams(feed.query);
   // mta_subway_shapes has a 24h TTL and no per-client reason to page it; fetch the
   // full static set once rather than truncating it the way the generic fallback
   // below (limit=10) would.
-  if (key === SUBWAY_SHAPES_KEY) return `/api/${key}`;
-  return `/api/${key}?limit=10`;
+  if (key === SUBWAY_SHAPES_KEY) return new URLSearchParams();
+  return new URLSearchParams("limit=10");
+}
+
+function feedUrl(key) {
+  const query = feedParams(key).toString();
+  return query ? `/api/${key}?${query}` : `/api/${key}`;
+}
+
+// `/api/stream` per-feed arguments (server half: nyc_dash/stream.py, "QUERY
+// PARAMETERS"): every name=value from feedParams(key) is sent as `<key>.<name>=value`.
+function streamUrl() {
+  const params = new URLSearchParams({ feeds: STREAM_KEYS.join(","), interval_s: String(REFRESH_S) });
+  for (const key of STREAM_KEYS) {
+    for (const [name, value] of feedParams(key)) params.append(`${key}.${name}`, value);
+  }
+  return `/api/stream?${params.toString()}`;
 }
 
 async function fetchFeed(key) {
@@ -88,11 +109,47 @@ async function fetchHealth() {
   }
 }
 
+// Stream recovery. One error used to close the EventSource and poll forever; now the
+// page polls only while the stream is down and keeps retrying it with bounded
+// exponential backoff (STREAM_RETRY_MIN_S doubling up to STREAM_RETRY_MAX_S, plus up
+// to 20% jitter so many tabs do not reconnect in lockstep after a server restart).
+// Invariants: at most one EventSource (`source`), one poll interval (`pollTimer`) and
+// one pending reconnect (`streamRetryTimer`) exist at any moment.
+const STREAM_RETRY_MIN_S = 1;
+const STREAM_RETRY_MAX_S = 60;
+let streamRetryTimer = null;
+let streamFailures = 0;
+
 function startPolling(reason) {
+  el("connection-badge").title = reason;
   if (pollTimer) return;
   setConnection("polling", `polling every ${REFRESH_S}s`);
-  el("connection-badge").title = reason;
   pollTimer = setInterval(refreshAll, REFRESH_S * 1000);
+}
+
+function stopPolling() {
+  if (!pollTimer) return;
+  clearInterval(pollTimer);
+  pollTimer = null;
+}
+
+function streamRetryDelayS(failures) {
+  const base = Math.min(STREAM_RETRY_MAX_S, STREAM_RETRY_MIN_S * 2 ** Math.max(0, failures - 1));
+  return base * (1 + Math.random() * 0.2);
+}
+
+function scheduleStreamRetry() {
+  if (streamRetryTimer) return;
+  streamFailures += 1;
+  const delayS = streamRetryDelayS(streamFailures);
+  startPolling(
+    `the SSE stream dropped; polling until it reconnects (attempt ${streamFailures}, ` +
+      `next try in ${delayS.toFixed(1)}s)`
+  );
+  streamRetryTimer = setTimeout(() => {
+    streamRetryTimer = null;
+    connectStream();
+  }, delayS * 1000);
 }
 
 function connectStream() {
@@ -100,16 +157,36 @@ function connectStream() {
     startPolling("EventSource is not supported by this browser");
     return;
   }
-  const url = `/api/stream?feeds=${STREAM_KEYS.join(",")}&interval_s=${REFRESH_S}`;
-  source = new EventSource(url);
-  source.addEventListener("ready", () => setConnection("live", "live (SSE)"));
-  source.addEventListener("health", (ev) => applyHealth(JSON.parse(ev.data)));
-  for (const key of STREAM_KEYS) {
-    source.addEventListener(key, (ev) => applyEnvelope(key, JSON.parse(ev.data)));
+  if (source) return;
+  if (streamRetryTimer) {
+    clearTimeout(streamRetryTimer);
+    streamRetryTimer = null;
   }
-  source.onerror = () => {
-    source.close();
+  const url = streamUrl();
+  const stream = new EventSource(url);
+  source = stream;
+  stream.addEventListener("ready", () => {
+    stopPolling();
+    setConnection("live", "live (SSE)");
+    el("connection-badge").title = "";
+  });
+  stream.addEventListener("health", (ev) => {
+    // A full cycle arrived, so the stream is genuinely healthy: only now forget past
+    // failures. Resetting on "ready" alone would let a server that accepts and then
+    // dies mid-cycle drive a reconnect loop at the minimum delay.
+    streamFailures = 0;
+    applyHealth(JSON.parse(ev.data));
+  });
+  for (const key of STREAM_KEYS) {
+    stream.addEventListener(key, (ev) => applyEnvelope(key, JSON.parse(ev.data)));
+  }
+  stream.onerror = () => {
+    // Ignore a late error from a stream we have already replaced.
+    if (source !== stream) return;
+    // Close it ourselves rather than relying on EventSource's built-in retry: that one
+    // gives up for good on an HTTP error status and has no backoff we control.
+    stream.close();
     source = null;
-    startPolling("the SSE stream closed; falling back to polling");
+    scheduleStreamRetry();
   };
 }

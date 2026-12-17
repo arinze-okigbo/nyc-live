@@ -109,6 +109,21 @@ const ERROR_KIND_SUMMARY = {
   not_found: "upstream endpoint not found",
 };
 
+// When the API capped this feed at the page size we asked for, `records.length` is the
+// page, not the city -- the same trap alerts-banner.js's totalActiveCount() exists to
+// avoid. The envelope says so itself (`truncated`, plus `total_before_filter`, the
+// snapshot size before any limit; see Envelope in contracts.py), so the layer's count
+// gets an explicit "N of M loaded" rather than letting the page pass for the total.
+// FEEDS[].count labels (map-layers.js) stay as they are: they describe what is drawn.
+// No `truncated` flag, or no numeric total to report, means no claim is added.
+function truncationNote(envelope) {
+  if (!envelope.truncated || typeof envelope.total_before_filter !== "number") return "";
+  const loaded = envelope.records.length;
+  const total = envelope.total_before_filter;
+  if (loaded >= total) return "";
+  return ` · ${loaded.toLocaleString()} of ${total.toLocaleString()} loaded (page limit)`;
+}
+
 function setPill(key, envelope) {
   const pill = el(`pill-${key}`);
   const detail = el(`detail-${key}`);
@@ -128,7 +143,9 @@ function setPill(key, envelope) {
     detail.title = summary && err ? err.message : "";
     return;
   }
-  const counted = feed && feed.count ? feed.count(envelope) : `${envelope.records.length} records`;
+  const counted =
+    (feed && feed.count ? feed.count(envelope) : `${envelope.records.length} records`) +
+    truncationNote(envelope);
   if (envelope.status === "stale") {
     pill.textContent = "stale";
     const err = envelope.error;
