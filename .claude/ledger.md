@@ -185,5 +185,5 @@ docs/upgrade-log.md.
      - the latest crash day vs its weekday baseline (is_it_unusual collisions.crashes)
      - Citi Bike and alerts over the collection run (history_query hourly)
   5. Run the full gate, log it, push, and post on PR #2.
-- Phase 7 backlog: camera markers don't redraw after a wheel zoom.
+- Phase 7 backlog: after a wheel zoom ALL marker layers vanish (subway, cameras, alerts, bikes) until a pan; reproduced 20:54Z 2026-12-17 with 4 wheel steps at viewport centre (Playwright). Also: subway layer caps at 800 of 4,189 (page limit).
 - Phase 8 backlog: README and docs/mcp.md still describe 15 tools.
