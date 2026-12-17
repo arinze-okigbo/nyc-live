@@ -189,8 +189,6 @@ def test_unknown_tab_param_falls_back_to_now(app: FastAPI) -> None:
 
 def test_alerts_badge_shows_lines_not_good_only_with_a_live_feed_status(app: FastAPI) -> None:
     with open_page(app) as (page, errors):
-        # Nothing has set the global: no badge, never a guessed number.
-        assert page.evaluate("() => document.getElementById('tab-alerts-count').hidden")
         page.wait_for_function(
             "() => ['fresh','stale'].includes(document.getElementById('now-alerts').dataset.status)",
             timeout=15_000,
@@ -207,6 +205,15 @@ def test_alerts_badge_shows_lines_not_good_only_with_a_live_feed_status(app: Fas
         assert badge.text_content() == "4"
         label = page.get_attribute("#tab-alerts", "aria-label") or ""
         assert "4 lines not in good service" in label
+        # Unset: no badge, never a guessed number.
+        page.evaluate(
+            "() => { window.__pinned = undefined; document.dispatchEvent(new Event('lines-not-good')); }"
+        )
+        assert not badge.is_visible()
+        page.evaluate(
+            "() => { window.__pinned = 4; document.dispatchEvent(new Event('lines-not-good')); }"
+        )
+        assert badge.is_visible()
         # Zero or a non-number hides it again.
         page.evaluate(
             "() => { window.__pinned = 0; document.dispatchEvent(new Event('lines-not-good')); }"
