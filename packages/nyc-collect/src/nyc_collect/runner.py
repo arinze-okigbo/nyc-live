@@ -1,4 +1,4 @@
-"""The collection loop (lane collect-A). Frozen signatures."""
+"""The collection loop."""
 
 from __future__ import annotations
 

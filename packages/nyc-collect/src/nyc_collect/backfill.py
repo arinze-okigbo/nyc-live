@@ -1,4 +1,4 @@
-"""Socrata backfill into metric_samples (lane collect-B). Frozen signatures.
+"""Socrata backfill into metric_samples: 311 and collisions history.
 
 Daily history for baselines, built with SoQL server-side aggregation (never row
 dumps): 311 totals by day x borough, 311 day x borough x top-N complaint type,

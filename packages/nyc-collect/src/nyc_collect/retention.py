@@ -1,4 +1,4 @@
-"""Retention and Parquet archival (lane collect-A). Frozen signature."""
+"""Retention and Parquet archival."""
 
 from __future__ import annotations
 

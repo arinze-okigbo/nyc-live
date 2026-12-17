@@ -1,4 +1,4 @@
-"""Discrete-item snapshots for city_events_log (lane collect-A). Frozen signature."""
+"""Discrete-item snapshots for city_events_log."""
 
 from __future__ import annotations
 

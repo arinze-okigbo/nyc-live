@@ -1,5 +1,4 @@
-"""nyc-collect command line (lane collect-A owns run/retention/status; backfill calls
-lane collect-B's `backfill`)."""
+"""nyc-collect: collect live samples into the warehouse, backfill history, apply retention."""
 
 from __future__ import annotations
 

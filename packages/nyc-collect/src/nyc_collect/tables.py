@@ -1,4 +1,4 @@
-"""Rows for the four raw history tables (lane collect-A). Frozen signature.
+"""Rows for the four raw history tables.
 
 Column mappings (all names are the exact DDL columns in contracts.DUCKDB_SCHEMA):
 
