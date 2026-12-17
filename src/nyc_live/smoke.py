@@ -28,6 +28,9 @@ async def _one(adapter: FeedAdapter[Any]) -> tuple[str, bool]:
         ok = exc.kind is ErrorKind.NOT_CONFIGURED
         tag = "SKIP" if ok else "FAIL"
         return f"{tag}  {name:<22} {exc.kind.value} {exc.message} ({ms:.0f} ms)", ok
+    except Exception as exc:  # an adapter bug must be one FAIL line, not a crashed run
+        ms = (time.perf_counter() - started) * 1000
+        return f"FAIL  {name:<22} internal {type(exc).__name__}: {exc} ({ms:.0f} ms)", False
     ms = (time.perf_counter() - started) * 1000
     return (
         f"OK    {name:<22} n={len(snap.records):<6} fetched={snap.fetched_at:%H:%M:%SZ} "
