@@ -24,6 +24,9 @@ JS_FILES = [
     "status-panel.js",
     "detail-panel.js",
     "search.js",
+    "legend.js",
+    "insights.js",
+    "layout.js",
     "data-sync.js",
     "app.js",
 ]
@@ -34,6 +37,9 @@ CSS_FILES = [
     "search.css",
     "detail-panel.css",
     "alerts-banner.css",
+    "legend.css",
+    "insights.css",
+    "layout.css",
 ]
 
 APP_JS = "\n".join((STATIC_DIR / "js" / name).read_text() for name in JS_FILES)
@@ -813,8 +819,10 @@ def test_shortcut_help_overlay_is_discoverable_dismissible_and_focus_trapped() -
     assert "const SHORTCUT_ROWS = [" in app_js
     for key in ('keys: ["Esc"]', 'keys: ["↑", "↓"]', 'keys: ["Enter"]', 'keys: ["Tab"]'):
         assert key in app_js, key
-    # [hidden] must beat the overlay's own display:flex or it would never hide.
-    assert ".shortcuts-overlay[hidden] { display: none; }" in INDEX
+    # [hidden] must beat the overlay's own display:flex or it would never hide. (The
+    # overlay's styles moved from an inline <style> in index.html into chrome.css.)
+    assert ".shortcuts-overlay[hidden] { display: none; }" in STYLE
+    assert "<style>" not in INDEX
 
 
 def test_inspection_panel_shows_this_visits_violations_not_a_fabricated_history() -> None:
@@ -1055,8 +1063,11 @@ def test_phone_width_touch_targets_meet_the_44px_baseline() -> None:
     assert "min-height: 20px" not in DECLARATIONS_ONLY
     assert "min-width: 28px;" in alerts_mobile and "height: 28px;" in alerts_mobile
 
-    layers_mobile = _media_block(LAYERS_CSS, "@media (max-width: 480px)")
+    # The sidebar is a touch bottom sheet from 900px down (layout.css), so its own
+    # touch-target rules apply at that width, not only on phones.
+    layers_mobile = _media_block(LAYERS_CSS, "@media (max-width: 900px)")
     assert ".layer-head { min-height: 44px" in layers_mobile  # preserved from that pass
+    assert "min-height: var(--tap-target);" in layers_mobile  # borough chips
 
     detail_mobile = _media_block(DETAIL_CSS, "@media (max-width: 480px)")
     # Grown via a transparent ::after (24px button + 10px on each side = 44px) rather

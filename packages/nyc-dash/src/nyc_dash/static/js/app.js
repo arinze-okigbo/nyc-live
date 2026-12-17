@@ -68,6 +68,7 @@ function initMap() {
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
   map.addControl(createRecenterControl(), "top-left");
   map.addControl(createCopyLinkControl(), "top-left");
+  labelZoomButtons();
   map.on("moveend", scheduleHashUpdate);
   // Street-tier marker placement is screen-space: freeze it during a gesture, redo it
   // once the map settles (see placeMarkers in map-layers.js).
@@ -101,6 +102,20 @@ function initMap() {
   return true;
 }
 
+// MapLibre's own zoom buttons already carry title/aria-label "Zoom in"/"Zoom out"; this
+// adds the same short visible label the recenter and copy-link controls show on hover
+// and keyboard focus (styled in legend.css), so the whole control stack reads alike.
+function labelZoomButtons() {
+  const tips = [
+    [".maplibregl-ctrl-zoom-in", "Zoom in · +"],
+    [".maplibregl-ctrl-zoom-out", "Zoom out · −"],
+  ];
+  for (const [selector, tip] of tips) {
+    const button = document.querySelector(`#map ${selector}`);
+    if (button) button.dataset.tip = tip;
+  }
+}
+
 // Re-tints OpenFreeMap "dark" toward the chrome: land a shade lighter than the stock
 // near-black with the chrome's blue cast, water darker than land so the shoreline reads,
 // road casings as faint hairlines. Cosmetic only; a layer id missing from a future style
@@ -121,6 +136,37 @@ const BASEMAP_PAINT = [
   ["aeroway-runway-casing", "line-color", "#1e252e"],
   ["aeroway-taxiway", "line-color", "#1b2129"],
   ["aeroway-area", "fill-color", "#181e26"],
+  // Labels. The stock style draws place names at rgb(101,101,101) and water names in
+  // near-black on grey, which is unreadable on the re-tinted land. Raised to the chrome's
+  // muted ink with a dark halo: readable, still quieter than any data layer. Hierarchy
+  // by lightness: cities/boroughs brightest, neighbourhoods next, streets dimmest;
+  // water names in a cool blue-grey so they read as water, not as places.
+  ["place_city_large", "text-color", "#a3acba"],
+  ["place_city", "text-color", "#a3acba"],
+  ["place_town", "text-color", "#8f98a7"],
+  ["place_village", "text-color", "#838c9b"],
+  ["place_suburb", "text-color", "#7f8898"],
+  ["place_other", "text-color", "#7d8696"],
+  ["place_state", "text-color", "#8a93a3"],
+  ["highway_name_other", "text-color", "#77808f"],
+  ["highway_name_motorway", "text-color", "#828b9a"],
+  ["water_name", "text-color", "#5f7a99"],
+  ...[
+    "place_city_large",
+    "place_city",
+    "place_town",
+    "place_village",
+    "place_suburb",
+    "place_other",
+    "place_state",
+    "highway_name_other",
+    "highway_name_motorway",
+    "water_name",
+  ].flatMap((layer) => [
+    [layer, "text-halo-color", "rgba(11,14,19,0.9)"],
+    [layer, "text-halo-width", 1.4],
+    [layer, "text-halo-blur", 0.4],
+  ]),
 ];
 
 function quietBasemap(target) {

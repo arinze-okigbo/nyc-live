@@ -389,6 +389,9 @@ function handleBusRouteEscape(ev) {
 // the record's kind up in the shared DETAIL_BUILDERS table rather than building a
 // bespoke subway/citibike/camera detail view just for search results.
 function selectSearchResult(result) {
+  // On a phone the result is on the map, behind the sheet: drop the sheet to peek
+  // (layout.js; a no-op on desktop and when layout.js is absent).
+  if (typeof setSheetSnap === "function") setSheetSnap("peek");
   if (result.kind === "bus_route") {
     selectBusRouteResult(result);
     clearSearch();

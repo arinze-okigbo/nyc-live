@@ -22,18 +22,19 @@
   padding: var(--space-xl) 0;
   border-top: 1px solid var(--line);
 }
-.panel-section:first-of-type { border-top: none; }
-.search-box + .bus-route-filter + .panel-section,
-.search-box + .panel-section { margin-top: var(--space-sm); }
+.panel-section:first-child { border-top: none; }
+/* An empty mount point (#insights-section before insights.js fills it) must not leave
+   a stray hairline and 32px of air behind. */
+.panel-section:empty { display: none; }
 
 /* Section overline: every section heading in the column shares this one treatment
    (the Service Alerts <summary> uses the same values, see alerts-banner.css). */
 #panel h2 {
   margin: 0 0 var(--space-lg);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: var(--tracking-lg);
   color: var(--muted);
 }
 
@@ -204,7 +205,7 @@
   overflow: hidden;
   color: transparent;
   font-size: 0;
-  transition: background-color 0.4s ease;
+  transition: background-color var(--duration-base) ease;
 }
 .pill[data-status="fresh"] { background: var(--fresh); }
 .pill[data-status="stale"] { background: var(--stale); }
@@ -214,7 +215,7 @@
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--text) 50%, transparent); }
   100% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--text) 0%, transparent); }
 }
-.pill.flash { animation: pill-flash 0.6s ease-out; }
+.pill.flash { animation: pill-flash var(--duration-slow) ease-out; }
 
 /* Second line: count (or the error), indented under the label text. */
 .layer-sub {
@@ -290,9 +291,40 @@
   #layers input[type="checkbox"]::after { transition: none; }
 }
 
-@media (max-width: 480px) {
-  #panel { padding: var(--space-sm) var(--space-lg) var(--space-2xl); }
+/* Touch widths (the bottom-sheet layout, layout.css): 44px rows and chips. */
+@media (max-width: 900px) {
   .layer-head { min-height: 44px; gap: var(--space-sm); }
   .layer-head label { padding: var(--space-lg) 0; }
-  .borough-chip { padding: var(--space-sm) var(--space-sm); font-size: var(--font-size-sm); }
+  .borough-filter { flex: 1 1 auto; max-width: 320px; }
+  .borough-chip {
+    flex: 1 1 0;
+    min-height: var(--tap-target);
+    padding: 0 var(--space-xs);
+    font-size: var(--font-size-sm);
+  }
+  /* The Right-now tiles become one row that scrolls sideways, so peek shows all four
+     numbers' first two on a phone and all four on a tablet. */
+  #now-heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .now-grid {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(148px, 1fr);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    margin: 0 calc(-1 * var(--space-xl));
+    padding: 0 var(--space-xl);
+    scroll-padding: 0 var(--space-xl);
+  }
+  .now-grid::-webkit-scrollbar { display: none; }
+  .now-tile { scroll-snap-align: start; gap: var(--space-3xs); padding: var(--space-sm) var(--space-lg); }
+  #tabpanel-now > .panel-section:first-child { padding-top: var(--space-sm); }
 }

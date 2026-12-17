@@ -47,109 +47,6 @@
     <script defer src="/js/layout.js"></script>
     <script defer src="/js/data-sync.js"></script>
     <script defer src="/js/app.js"></script>
-    <!-- TEMPORARY location for the keyboard-shortcut overlay's styles. Every file under
-         /css is owned by other agents this cycle, so these live here instead; they
-         consume tokens.css custom properties only and define no new color values, so
-         moving this block verbatim into a css/shortcuts.css is a pure cut-and-paste. -->
-    <style>
-      /* [hidden] must win over the flex display below, or the overlay would never hide. */
-      .shortcuts-overlay[hidden] { display: none; }
-      .shortcuts-overlay {
-        position: fixed;
-        inset: 0;
-        z-index: 20;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 24px;
-        background: rgba(6, 9, 13, 0.62);
-      }
-      .shortcuts-dialog {
-        width: min(560px, 100%);
-        max-height: min(78vh, 640px);
-        overflow: auto;
-        padding: 14px 18px 16px;
-        background: var(--panel);
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.75);
-      }
-      .shortcuts-head { display: flex; align-items: center; gap: 10px; }
-      .shortcuts-head h2 {
-        margin: 0;
-        font-size: 13px;
-        font-weight: 600;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-      }
-      .shortcuts-close {
-        margin-left: auto;
-        width: 26px;
-        height: 26px;
-        font-size: 15px;
-        line-height: 1;
-        color: var(--muted);
-        background: none;
-        border: 1px solid var(--line);
-        border-radius: 6px;
-        cursor: pointer;
-      }
-      .shortcuts-close:hover { color: var(--text); }
-      .shortcuts-section-title {
-        margin: 14px 0 4px;
-        font-size: 11px;
-        font-weight: 600;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: var(--muted);
-      }
-      .shortcuts-list { margin: 0; padding: 0; list-style: none; }
-      .shortcuts-list li {
-        display: flex;
-        gap: 12px;
-        align-items: baseline;
-        padding: 5px 0;
-        border-bottom: 1px solid var(--line);
-      }
-      .shortcuts-list li:last-child { border-bottom: none; }
-      .shortcut-keys { flex: 0 0 104px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-      .shortcut-key-sep { font-size: 11px; color: var(--muted); }
-      .shortcut-desc { font-size: 13px; color: var(--text); }
-      .shortcuts-foot { margin: 12px 0 0; font-size: 12px; color: var(--muted); }
-      .shortcuts-dialog kbd,
-      #shortcuts-button kbd {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 11px;
-        color: var(--text);
-        background: var(--bg);
-        border: 1px solid var(--line);
-        border-radius: 4px;
-        padding: 2px 6px;
-      }
-      #shortcuts-button {
-        font: inherit;
-        font-size: 12px;
-        color: var(--muted);
-        background: none;
-        cursor: pointer;
-      }
-      #shortcuts-button:hover { color: var(--text); }
-      #shortcuts-button kbd { padding: 0 4px; margin-left: 2px; }
-      .shortcuts-dialog :focus-visible,
-      #shortcuts-button:focus-visible { outline: 2px solid var(--fresh); outline-offset: 2px; }
-      /* Announcement target for shortcut actions whose only other feedback is visual. */
-      .shortcuts-sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        margin: -1px;
-        padding: 0;
-        overflow: hidden;
-        clip: rect(0 0 0 0);
-        white-space: nowrap;
-        border: 0;
-      }
-    </style>
   </head>
   <body>
     <!-- Three things in the header, no more: the wordmark, one live-status chip (stream
@@ -157,8 +54,22 @@
          per-feed state live in the sidebar's "Right now" summary and layer list. -->
     <header id="topbar">
       <h1 class="brand"><span class="brand-mark" aria-hidden="true"></span>nyc-live</h1>
-      <!-- Demo mode label (layout.js fills it from GET /api `demo`); hidden on live data. -->
-      <span id="demo-badge" class="demo-badge" role="status" hidden></span>
+      <!-- Demo mode label (layout.js fills it from GET /api `demo`); hidden on live data.
+           A button, so the recorded time and the server's note are one click away. -->
+      <button
+        type="button"
+        id="demo-badge"
+        class="demo-badge"
+        aria-haspopup="dialog"
+        aria-expanded="false"
+        aria-controls="demo-popover"
+        hidden
+      ></button>
+      <div id="demo-popover" class="demo-popover" role="dialog" aria-labelledby="demo-popover-title" hidden>
+        <h2 id="demo-popover-title" class="demo-popover-title">Demo mode: recorded data</h2>
+        <p id="demo-popover-recorded" class="demo-popover-recorded"></p>
+        <p id="demo-popover-note" class="demo-popover-note"></p>
+      </div>
       <div id="status-chip" class="status-chip" role="status" aria-live="polite">
         <span id="connection-badge" class="badge" data-mode="connecting">connecting…</span>
         <span id="health-badge" class="badge" data-status="loading">feeds…</span>
@@ -188,11 +99,21 @@
         <div id="map-legend" class="map-legend" hidden></div>
       </div>
       <aside id="panel">
+        <!-- Phone/tablet bottom-sheet handle (layout.js). Hidden on desktop. Drag it, or
+             press it / use the arrow keys to step between peek, half and full height. -->
+        <button
+          type="button"
+          id="sheet-handle"
+          class="sheet-handle"
+          aria-controls="panel"
+          aria-expanded="false"
+          aria-label="Panel height: peek. Press to expand."
+        ><span class="sheet-grip" aria-hidden="true"></span></button>
         <div class="search-box">
           <input
             type="search"
             id="search-input"
-            placeholder="Search stations, docks, cameras, bus routes"
+            placeholder="Search stations, docks, cameras, routes"
             aria-label="Search subway stations, Citi Bike docks, DOT cameras, or bus routes"
             autocomplete="off"
             role="combobox"
@@ -228,57 +149,77 @@
           >×</button>
         </div>
 
-        <!-- "Right now": the four numbers a glance at the city wants, each with its own
-             freshness. Filled by status-panel.js (renderNowSummary) from the same
-             envelopes the map draws; a tile whose feed is down says so, never a guess. -->
-        <section class="panel-section" aria-labelledby="now-heading">
-          <h2 id="now-heading">Right now</h2>
-          <div class="now-grid">
-            <div class="now-tile" id="now-trains" data-status="loading">
-              <span class="now-label">Trains running</span>
-              <span class="now-value" id="now-trains-value">–</span>
-              <span class="now-meta" id="now-trains-meta">loading</span>
-            </div>
-            <div class="now-tile" id="now-alerts" data-status="loading">
-              <span class="now-label">Service alerts</span>
-              <span class="now-value" id="now-alerts-value">–</span>
-              <span class="now-meta" id="now-alerts-meta">loading</span>
-            </div>
-            <div class="now-tile" id="now-bikes" data-status="loading">
-              <span class="now-label">Bikes available</span>
-              <span class="now-value" id="now-bikes-value">–</span>
-              <span class="now-meta" id="now-bikes-meta">loading</span>
-            </div>
-            <div id="weather-badge" class="now-tile badge" data-status="loading">
-              <span class="now-label">Weather · air</span>
-              <span class="now-value" id="now-weather-value">–</span>
-              <span class="now-meta" id="now-weather-meta">loading</span>
-            </div>
-          </div>
-        </section>
+        <!-- Three tabs below the search box (layout.js drives them): Now, Alerts, Layers.
+             Inactive panels are `hidden`, so they are out of the tab order and the
+             accessibility tree. The selected tab persists as `?tab=` in the URL (the
+             `#zoom/lat/lon` hash belongs to app.js's map deep link and is left alone). -->
+        <div class="panel-tabs" role="tablist" aria-label="Sidebar" id="panel-tabs">
+          <button type="button" role="tab" class="panel-tab" id="tab-now" data-tab="now"
+            aria-selected="true" aria-controls="tabpanel-now" tabindex="0">Now</button>
+          <button type="button" role="tab" class="panel-tab" id="tab-alerts" data-tab="alerts"
+            aria-selected="false" aria-controls="tabpanel-alerts" tabindex="-1">Alerts<span
+              id="tab-alerts-count" class="tab-count" hidden></span></button>
+          <button type="button" role="tab" class="panel-tab" id="tab-layers" data-tab="layers"
+            aria-selected="false" aria-controls="tabpanel-layers" tabindex="-1">Layers</button>
+        </div>
 
-        <!-- "Anything unusual?" card and trend sparklines from the semantic layer
-             (insights.js, reading /api/semantic/*). -->
-        <section class="panel-section" id="insights-section"></section>
-
-        <!-- Service alerts, grouped by line (alerts-banner.js builds the contents). -->
-        <section class="panel-section" id="alerts-section"></section>
-
-        <section class="panel-section" aria-labelledby="layers-heading">
-          <h2 id="layers-heading">Layers</h2>
-          <ul id="layers"></ul>
-          <div class="borough-row">
-            <span class="borough-row-label" id="borough-label">Borough</span>
-            <div id="borough-filter" class="borough-filter" role="group" aria-labelledby="borough-label">
-              <button type="button" class="borough-chip is-active" data-borough="all" aria-pressed="true">All</button>
-              <button type="button" class="borough-chip" data-borough="Manhattan" aria-pressed="false" title="Manhattan">MN</button>
-              <button type="button" class="borough-chip" data-borough="Brooklyn" aria-pressed="false" title="Brooklyn">BK</button>
-              <button type="button" class="borough-chip" data-borough="Queens" aria-pressed="false" title="Queens">QN</button>
-              <button type="button" class="borough-chip" data-borough="Bronx" aria-pressed="false" title="Bronx">BX</button>
-              <button type="button" class="borough-chip" data-borough="Staten Island" aria-pressed="false" title="Staten Island">SI</button>
+        <div class="panel-tabpanel" id="tabpanel-now" role="tabpanel" aria-labelledby="tab-now" tabindex="0">
+          <!-- "Right now": the four numbers a glance at the city wants, each with its own
+               freshness. Filled by status-panel.js (renderNowSummary) from the same
+               envelopes the map draws; a tile whose feed is down says so, never a guess. -->
+          <section class="panel-section" aria-labelledby="now-heading">
+            <h2 id="now-heading">Right now</h2>
+            <div class="now-grid">
+              <div class="now-tile" id="now-trains" data-status="loading">
+                <span class="now-label">Trains running</span>
+                <span class="now-value" id="now-trains-value">–</span>
+                <span class="now-meta" id="now-trains-meta">loading</span>
+              </div>
+              <div class="now-tile" id="now-alerts" data-status="loading">
+                <span class="now-label">Service alerts</span>
+                <span class="now-value" id="now-alerts-value">–</span>
+                <span class="now-meta" id="now-alerts-meta">loading</span>
+              </div>
+              <div class="now-tile" id="now-bikes" data-status="loading">
+                <span class="now-label">Bikes available</span>
+                <span class="now-value" id="now-bikes-value">–</span>
+                <span class="now-meta" id="now-bikes-meta">loading</span>
+              </div>
+              <div id="weather-badge" class="now-tile badge" data-status="loading">
+                <span class="now-label">Weather · air</span>
+                <span class="now-value" id="now-weather-value">–</span>
+                <span class="now-meta" id="now-weather-meta">loading</span>
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+
+          <!-- "Anything unusual?" card and trend sparklines from the semantic layer
+               (insights.js, reading /api/semantic/*). -->
+          <section class="panel-section" id="insights-section"></section>
+        </div>
+
+        <div class="panel-tabpanel" id="tabpanel-alerts" role="tabpanel" aria-labelledby="tab-alerts" tabindex="0" hidden>
+          <!-- Service alerts, grouped by line (alerts-banner.js builds the contents). -->
+          <section class="panel-section" id="alerts-section"></section>
+        </div>
+
+        <div class="panel-tabpanel" id="tabpanel-layers" role="tabpanel" aria-labelledby="tab-layers" tabindex="0" hidden>
+          <section class="panel-section" aria-labelledby="layers-heading">
+            <h2 id="layers-heading">Layers</h2>
+            <ul id="layers"></ul>
+            <div class="borough-row">
+              <span class="borough-row-label" id="borough-label">Borough</span>
+              <div id="borough-filter" class="borough-filter" role="group" aria-labelledby="borough-label">
+                <button type="button" class="borough-chip is-active" data-borough="all" aria-pressed="true">All</button>
+                <button type="button" class="borough-chip" data-borough="Manhattan" aria-pressed="false" title="Manhattan">MN</button>
+                <button type="button" class="borough-chip" data-borough="Brooklyn" aria-pressed="false" title="Brooklyn">BK</button>
+                <button type="button" class="borough-chip" data-borough="Queens" aria-pressed="false" title="Queens">QN</button>
+                <button type="button" class="borough-chip" data-borough="Bronx" aria-pressed="false" title="Bronx">BX</button>
+                <button type="button" class="borough-chip" data-borough="Staten Island" aria-pressed="false" title="Staten Island">SI</button>
+              </div>
+            </div>
+          </section>
+        </div>
         <p class="panel-foot" id="updated">no data yet</p>
       </aside>
     </main>
@@ -339,6 +280,15 @@
             <span class="swatch" style="background:#d03b3b"></span>unhealthy air quality (US EPA AQI)</li>
         </ul>
         <div id="shortcuts-body"></div>
+        <!-- Static, not part of app.js's renderShortcutsBody(): layout.js owns these keys.
+             Plain digits already toggle layers (app.js), so the tabs take Shift+digit. -->
+        <h3 class="shortcuts-section-title">Sidebar tabs</h3>
+        <ul class="shortcuts-list" id="shortcuts-tabs">
+          <li><span class="shortcut-keys"><kbd>Shift</kbd><kbd>1</kbd></span><span class="shortcut-desc">Show the Now tab</span></li>
+          <li><span class="shortcut-keys"><kbd>Shift</kbd><kbd>2</kbd></span><span class="shortcut-desc">Show the Alerts tab</span></li>
+          <li><span class="shortcut-keys"><kbd>Shift</kbd><kbd>3</kbd></span><span class="shortcut-desc">Show the Layers tab</span></li>
+          <li><span class="shortcut-keys"><kbd>←</kbd><span class="shortcut-key-sep">/</span><kbd>→</kbd></span><span class="shortcut-desc">Move between tabs while a tab has focus (<kbd>Home</kbd> / <kbd>End</kbd> jump to the first / last)</span></li>
+        </ul>
         <p class="shortcuts-foot">
           Press <kbd>?</kbd> any time to reopen this, <kbd>Esc</kbd> or a click outside
           to close it. Shortcuts never fire while you are typing in a text field.

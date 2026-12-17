@@ -61,6 +61,21 @@
      --bg at two alphas, for things drawn on top of the (light) basemap. */
   --overlay-scrim: rgba(16, 20, 26, 0.72);
   --overlay-strong: rgba(16, 20, 26, 0.94);
+  /* The modal backdrop behind the help dialog: a shade deeper than --bg so the map
+     recedes without going fully black. */
+  --overlay-backdrop: rgba(6, 9, 13, 0.62);
+
+  /* --- Brand and mode accents ------------------------------------------------
+     --brand is the wordmark's live dot (and the favicon); it is the same gold as the
+     subway marker in map-layers.js. --demo is the one colour that means "you are not
+     looking at live data": a warm amber, deliberately more saturated and more yellow
+     than --stale (which means "this one feed is behind") so the two never read as the
+     same state. --demo-ink is the text on a solid --demo fill (9.9:1). */
+  --brand: #f4d35e;
+  --demo: #ffb020;
+  --demo-ink: #1d1503;
+  --demo-tint: rgba(255, 176, 32, 0.14);
+  --demo-line: rgba(255, 176, 32, 0.55);
 
   /* --- Type ---------------------------------------------------------------
      One scale, five sizes: 11 (overline / caption), 12 (secondary), 14 (body),
@@ -150,6 +165,9 @@
   --topbar-h: 48px;
   --panel-w: 340px;
   --tap-target: 44px;
+  /* Sidebar tab bar height, and the phone/tablet bottom sheet's handle row. */
+  --tabs-h: 36px;
+  --sheet-handle-h: 24px;
 
   /* --- Stacking -----------------------------------------------------------
      The whole z-index vocabulary of the page, in one place, so a new floating

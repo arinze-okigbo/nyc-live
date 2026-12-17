@@ -1,1 +1,295 @@
-/* Tabs, responsive layout, demo badge. Owner: Phase 7 lane layout. */
+/*
+ * Page layout (js/layout.js): the sidebar tab bar, the demo badge, and the responsive
+ * shell -- a bottom sheet over a full-width map under 900px, a compressed header under
+ * 600px. Every value is a tokens.css custom property.
+ */
+
+/* --- Tab bar ----------------------------------------------------------------
+   Text tabs on one hairline with a 2px underline for the selected one: the quietest
+   control that still reads as tabs. Sticky, so switching never needs a scroll back up. */
+.panel-tabs {
+  position: sticky;
+  top: calc(-1 * var(--space-xl));
+  z-index: 1;
+  display: flex;
+  gap: var(--space-xl);
+  height: var(--tabs-h);
+  margin: 0 calc(-1 * var(--space-xl));
+  padding: 0 var(--space-xl);
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.panel-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--font-size-base);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  transition: color var(--duration-fast) ease;
+}
+.panel-tab:hover { color: var(--text); }
+.panel-tab[aria-selected="true"] { color: var(--text); }
+.panel-tab::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: var(--radius-2xs) var(--radius-2xs) 0 0;
+  background: transparent;
+  transition: background-color var(--duration-fast) ease;
+}
+.panel-tab[aria-selected="true"]::after { background: var(--text); }
+.panel-tab:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+  border-radius: var(--radius-xs);
+}
+
+/* Lines not in good service. Plain muted count by default; stale keeps the stale hue
+   so the number is never shown without its freshness. */
+.tab-count[hidden] { display: none; }
+.tab-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--space-2xs);
+  border-radius: var(--radius-pill);
+  background: var(--error-tint);
+  color: var(--error);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--weight-semibold);
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.tab-count[data-status="stale"] { background: var(--stale-tint); color: var(--stale); }
+
+.panel-tabpanel { padding-top: var(--space-2xs); }
+.panel-tabpanel:focus-visible { outline: none; }
+.panel-tabpanel:focus-visible > .panel-section:first-child {
+  box-shadow: inset 2px 0 0 var(--text);
+}
+
+/* --- Demo badge --------------------------------------------------------------
+   Solid amber, the only filled pill in the header, so it cannot be mistaken for a
+   status chip. A matching 2px rule runs along the top of the map. */
+.demo-badge[hidden] { display: none; }
+.demo-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--space-lg) 0 var(--space-2xs);
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--demo);
+  color: var(--demo-ink);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.demo-badge-tag {
+  padding: var(--space-3xs) var(--space-xs);
+  border-radius: var(--radius-pill);
+  background: var(--demo-ink);
+  color: var(--demo);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-lg);
+  text-transform: uppercase;
+}
+.demo-badge-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.demo-badge:hover { box-shadow: 0 0 0 3px var(--demo-tint); }
+.demo-badge:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+
+.demo-popover[hidden] { display: none; }
+.demo-popover {
+  position: fixed;
+  z-index: var(--z-popover);
+  padding: var(--space-lg) var(--space-xl);
+  background: var(--panel);
+  border: 1px solid var(--demo-line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-normal);
+}
+.demo-popover-title {
+  margin: 0 0 var(--space-xs);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-lg);
+  text-transform: uppercase;
+  color: var(--demo);
+}
+.demo-popover-recorded { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+.demo-popover-note { margin: var(--space-xs) 0 0; color: var(--muted); }
+
+body.is-demo #map::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 4;
+  background: var(--demo);
+  pointer-events: none;
+}
+
+/* The Layers tab already names its panel; its <h2> stays for screen readers only. */
+#layers-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* The sheet handle exists only in the sheet layout. */
+.sheet-handle { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-tab,
+  .panel-tab::after { transition: none; }
+}
+
+/* --- Under 900px: full-width map, sidebar as a bottom sheet ------------------
+   Three snap heights set by layout.js through --sheet-h on <main>: peek (handle,
+   search, tabs and the Right-now row), half, and full. Height, not a transform, so
+   the sheet's own scroll area always ends at the screen edge. */
+@media (max-width: 900px) {
+  html, body { height: 100%; overflow: hidden; }
+  main {
+    position: relative;
+    display: block;
+  }
+  /* No stacking context on #map: the detail card (z 5) must still open above the
+     sheet (z 3). Anything else floating at the map's bottom edge should sit at
+     `bottom: var(--sheet-h)`, which <main> carries. */
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; }
+  main #panel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-sheet);
+    width: 100%;
+    height: var(--sheet-h, 220px);
+    padding-top: 0;
+    border-left: none;
+    border-top: 1px solid var(--line);
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    box-shadow: var(--shadow-sheet);
+    transition: height var(--duration-base) var(--ease-out);
+  }
+  main #panel.is-dragging { transition: none; }
+  main #panel[data-snap="peek"] { overflow-y: hidden; }
+
+  .sheet-handle {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: calc(100% + 2 * var(--space-xl));
+    height: var(--sheet-handle-h);
+    margin: 0 calc(-1 * var(--space-xl)) var(--space-2xs);
+    padding: 0;
+    border: none;
+    background: var(--bg);
+    cursor: grab;
+    touch-action: none;
+  }
+  /* 24px visible row, 44px hit area. */
+  .sheet-handle::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -10px;
+    bottom: -10px;
+  }
+  .sheet-handle:active { cursor: grabbing; }
+  .sheet-grip {
+    width: 36px;
+    height: var(--space-2xs);
+    border-radius: var(--radius-pill);
+    background: var(--line);
+    transition: background-color var(--duration-fast) ease;
+  }
+  .sheet-handle:hover .sheet-grip { background: var(--muted); }
+  .sheet-handle:focus-visible { outline: none; }
+  .sheet-handle:focus-visible .sheet-grip {
+    background: var(--text);
+    box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text);
+  }
+
+  /* The tab bar sticks under the handle while the sheet scrolls. */
+  .panel-tabs { top: var(--sheet-handle-h); height: calc(var(--tap-target) + 1px); }
+
+  /* Map chrome stays above the sheet: attribution and any bottom controls ride on it. */
+  #map .maplibregl-ctrl-bottom-right,
+  #map .maplibregl-ctrl-bottom-left {
+    bottom: var(--sheet-h, 220px);
+    transition: bottom var(--duration-base) var(--ease-out);
+  }
+  #map .maplibregl-ctrl-group button {
+    width: var(--tap-target);
+    height: var(--tap-target);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .weather-forecast-popover { right: var(--space-lg); width: auto; }
+}
+
+@media (max-width: 900px) and (prefers-reduced-motion: reduce) {
+  main #panel,
+  #map .maplibregl-ctrl-bottom-right,
+  #map .maplibregl-ctrl-bottom-left { transition: none; }
+}
+
+/* --- Under 600px: wordmark, status dot, demo badge, help. -------------------- */
+@media (max-width: 600px) {
+  #topbar { padding: 0 var(--space-lg); gap: var(--space-sm); }
+  #topbar h1 { font-size: var(--font-size-base); }
+  #health-badge { display: none; }
+  /* The status chip collapses to its dot. The words stay in the DOM (font-size 0 is
+     still read by screen readers) and in the tooltip-free aria-live region. */
+  .status-chip { width: 28px; padding: 0; justify-content: center; }
+  #connection-badge { font-size: 0; gap: 0; }
+  .shortcuts-button-label { display: none; }
+  #topbar #shortcuts-button {
+    position: relative;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+  }
+  #topbar #shortcuts-button kbd { margin: 0; border: none; background: none; font-size: var(--font-size-base); }
+  #topbar #shortcuts-button::after { content: ""; position: absolute; inset: -4px; }
+  .demo-badge { height: 28px; }
+  .demo-badge-long { display: none; }
+  .panel-tabs { gap: var(--space-2xl); }
+}
