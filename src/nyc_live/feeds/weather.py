@@ -10,8 +10,9 @@ Flow per default location (Central Park, LaGuardia, JFK):
    empty ``features`` list is a real, transient upstream state (captured
    2026-12-17), so it is re-requested up to ``STATIONS_EMPTY_RETRIES`` times
    before the location fails.
-3. ``GET /stations/{id}/observations/latest``, ``GET <forecast>``, and
-   ``GET /alerts/active?point={lat},{lon}`` concurrently.
+3. ``GET /stations/{id}/observations/latest``, ``GET <forecast>``,
+   ``GET /alerts/active?point={lat},{lon}`` and ``GET <forecastHourly>``
+   concurrently.
 
 Units are converted to the contract (C, km/h, Pa, m, mm). weather.gov returns
 ``null`` values often; they stay ``None``, never filled.
@@ -22,12 +23,21 @@ and produces an empty ``WeatherReport.alerts`` list, not an error. A genuine
 HTTP/parse failure of the alerts endpoint fails the whole per-location report
 the same way an observation or forecast failure does -- it is fetched inside
 the same ``asyncio.gather`` and is not special-cased to swallow errors.
+
+The hourly forecast (``properties.forecastHourly`` from ``/points``, contracts
+0.2.0 ``WeatherReport.hourly``) is the one deliberate exception: the contract
+says a failed hourly call leaves that station's ``hourly == []`` while the rest
+of the report still ships. Any HTTP or parse failure of the hourly endpoint (or
+a ``/points`` body without a ``forecastHourly`` URL) is logged at WARNING and
+isolated to that list. The next ``HOURLY_PERIODS`` periods that have not yet
+ended are kept, soonest first; the period in progress counts as not ended.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -47,6 +57,7 @@ from nyc_live.contracts import (
     WeatherAlert,
     WeatherAlertSeverity,
     WeatherForecastPeriod,
+    WeatherHourlyPeriod,
     WeatherObservation,
     WeatherReport,
     now_utc,
@@ -82,6 +93,9 @@ list twice (once in a 60-request poll over four gridpoints, once in an ad-hoc pr
 snapshot for that refresh -- the likely cause of the earlier "Central Park produced
 nothing" report."""
 
+
+HOURLY_PERIODS = 24
+"""How many hourly periods go into ``WeatherReport.hourly`` (NWS publishes ~156)."""
 
 # ---------------------------------------------------------------------------
 # Unit conversion
@@ -167,6 +181,32 @@ def forecast_temperature_c(temperature: object, unit: object) -> float | None:
     raise ValueError(f"unknown forecast temperatureUnit {unit!r}")
 
 
+_WIND_SPEED_RE = re.compile(
+    r"^\s*(?P<lo>\d+(?:\.\d+)?)(?:\s+to\s+(?P<hi>\d+(?:\.\d+)?))?\s*(?P<unit>mph|km/h|kt)\s*$",
+    re.IGNORECASE,
+)
+_WIND_STRING_TO_KMH: dict[str, float] = {"mph": 1.609344, "km/h": 1.0, "kt": 1.852}
+
+
+def parse_wind_speed_kmh(raw: object) -> float | None:
+    """Parse an NWS forecast wind string ("3 mph", "5 to 10 mph") into km/h.
+
+    A range is reported as its UPPER bound: "5 to 10 mph" -> 16.093 km/h. That is
+    the honest single number for "how windy might it get"; the lower bound would
+    understate it. Anything that is not ``<number>[ to <number>] <unit>`` with a
+    known unit (mph, km/h, kt) -- including null, "", or a unitless number --
+    returns None rather than a guessed value.
+    """
+    if not isinstance(raw, str):
+        return None
+    match = _WIND_SPEED_RE.match(raw)
+    if match is None:
+        return None
+    value = float(match.group("hi") or match.group("lo"))
+    factor = _WIND_STRING_TO_KMH[match.group("unit").lower()]
+    return round(value * factor, 3)
+
+
 def _parse_iso(raw: object, field: str) -> datetime:
     if not isinstance(raw, str):
         raise ValueError(f"{field}: expected ISO timestamp string, got {type(raw).__name__}")
@@ -231,6 +271,53 @@ def parse_forecast(body: object) -> list[WeatherForecastPeriod]:
             )
         )
     return out
+
+
+def parse_hourly(
+    body: object, now: datetime, limit: int = HOURLY_PERIODS
+) -> list[WeatherHourlyPeriod]:
+    """Map an NWS ``/forecast/hourly`` body to the next ``limit`` periods, soonest first.
+
+    Periods whose ``endTime`` is at or before ``now`` have already ended and are
+    skipped (NWS keeps serving them until the next regeneration). Upstream nulls
+    stay None; an unknown unit or a malformed period raises ValueError.
+    """
+    p = _props(body, "hourly")
+    periods = p.get("periods")
+    if not isinstance(periods, list):
+        raise ValueError("hourly: `properties.periods` is not a list")
+    parsed: list[WeatherHourlyPeriod] = []
+    skipped = 0
+    for raw in periods:
+        if not isinstance(raw, Mapping):
+            raise ValueError("hourly: period is not an object")
+        end = _parse_iso(raw.get("endTime"), "hourly.endTime")
+        if end <= now:
+            skipped += 1
+            continue
+        direction = raw.get("windDirection")
+        parsed.append(
+            WeatherHourlyPeriod(
+                start=_parse_iso(raw.get("startTime"), "hourly.startTime"),
+                end=end,
+                is_daytime=bool(raw.get("isDaytime")),
+                temperature_c=forecast_temperature_c(
+                    raw.get("temperature"), raw.get("temperatureUnit")
+                ),
+                short_forecast=str(raw.get("shortForecast") or ""),
+                precip_probability_pct=convert_quantity(
+                    raw.get("probabilityOfPrecipitation"), "percent"
+                ),
+                dewpoint_c=convert_quantity(raw.get("dewpoint"), "temperature_c"),
+                humidity_pct=convert_quantity(raw.get("relativeHumidity"), "percent"),
+                wind_speed_kmh=parse_wind_speed_kmh(raw.get("windSpeed")),
+                wind_direction=str(direction) if direction else None,
+            )
+        )
+    if skipped:
+        log.debug("weather: skipped %d ended hourly periods", skipped)
+    parsed.sort(key=lambda period: period.start)
+    return parsed[:limit]
 
 
 def _alert_severity(raw: object) -> WeatherAlertSeverity:
@@ -322,6 +409,19 @@ def _parse_station_feature(feature: object) -> _Station:
     )
 
 
+def _first_station_id(features: list[object]) -> str | None:
+    """``stationIdentifier`` of the first-listed feature, or None if it is malformed.
+
+    Only used for the "chose X over first-listed Y" log line, so a malformed first
+    feature (e.g. ``"properties": null``) must yield None here, never raise: the
+    selection loop has already skipped it. Review finding 4967569564.
+    """
+    try:
+        return _parse_station_feature(features[0]).id
+    except (ValueError, TypeError, IndexError):
+        return None
+
+
 def station_features(body: object) -> list[object]:
     """The ``features`` list of an ``observationStations`` collection (may be empty)."""
     if not isinstance(body, Mapping):
@@ -369,11 +469,7 @@ def select_station(body: object, lat: float, lon: float) -> _Station:
             )
         raise ValueError("stations: no well-formed station feature")
     chosen = min(candidates, key=lambda st: haversine_m(lat, lon, st.lat, st.lon))
-    first_id = (
-        features[0].get("properties", {}).get("stationIdentifier")
-        if isinstance(features[0], Mapping)
-        else None
-    )
+    first_id = _first_station_id(features)
     if chosen.id != first_id:
         log.info(
             "weather: chose %s (nearest in-bbox) over first-listed %s for (%.4f, %.4f)",
@@ -514,6 +610,33 @@ class WeatherAdapter:
             body = await self._get_json(url)
         return body
 
+    async def _hourly_for(self, loc: Location, url: object) -> list[WeatherHourlyPeriod]:
+        """The hourly forecast for one location, or ``[]`` (logged) if it cannot be had.
+
+        Failure is isolated on purpose (contracts 0.2.0, ``WeatherReport.hourly``):
+        the observation, 12 h forecast and alerts are real and still ship.
+        """
+        if not isinstance(url, str) or not url:
+            log.warning("weather: %s: /points gave no forecastHourly URL; hourly=[]", loc.name)
+            return []
+        try:
+            return parse_hourly(await self._get_json(url), now_utc())
+        except FeedUnavailable as exc:
+            log.warning(
+                "weather: %s: hourly forecast unavailable (%s): %s; hourly=[]",
+                loc.name,
+                exc.kind.value,
+                exc.message,
+            )
+        except (ValidationError, ValueError, TypeError, KeyError) as exc:
+            log.warning(
+                "weather: %s: hourly forecast unparseable from %s: %s; hourly=[]",
+                loc.name,
+                url,
+                exc,
+            )
+        return []
+
     async def _report_for(self, loc: Location) -> WeatherReport:
         points_url = f"{self.base}/points/{loc.lat:.4f},{loc.lon:.4f}"
         try:
@@ -525,8 +648,12 @@ class WeatherAdapter:
             station = select_station(await self._get_stations(stations_url), loc.lat, loc.lon)
             obs_url = f"{self.base}/stations/{station.id}/observations/latest"
             alerts_url = f"{self.base}/alerts/active?point={loc.lat:.4f},{loc.lon:.4f}"
-            obs_body, forecast_body, alerts_body = await asyncio.gather(
-                self._get_json(obs_url), self._get_json(forecast_url), self._get_json(alerts_url)
+            hourly_url = points.get("forecastHourly")
+            obs_body, forecast_body, alerts_body, hourly = await asyncio.gather(
+                self._get_json(obs_url),
+                self._get_json(forecast_url),
+                self._get_json(alerts_url),
+                self._hourly_for(loc, hourly_url),
             )
             return WeatherReport(
                 lat=station.lat,
@@ -536,6 +663,7 @@ class WeatherAdapter:
                 observation=parse_observation(obs_body),
                 forecast=parse_forecast(forecast_body),
                 alerts=parse_alerts(alerts_body),
+                hourly=hourly,
             )
         except FeedUnavailable:
             raise
@@ -550,6 +678,7 @@ class WeatherAdapter:
 
 __all__ = [
     "DEFAULT_LOCATIONS",
+    "HOURLY_PERIODS",
     "STATIONS_EMPTY_RETRIES",
     "Location",
     "WeatherAdapter",
@@ -557,7 +686,9 @@ __all__ = [
     "forecast_temperature_c",
     "parse_alerts",
     "parse_forecast",
+    "parse_hourly",
     "parse_observation",
+    "parse_wind_speed_kmh",
     "select_station",
     "station_features",
 ]

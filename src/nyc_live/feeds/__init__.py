@@ -75,6 +75,10 @@ ADAPTER_SPECS: tuple[AdapterSpec, ...] = (
         FeedName.MTA_ELEVATOR_OUTAGES,
         "feed-transit",
     ),
+    # --- contracts 0.2.0 (upgrade Phase 2) ---
+    AdapterSpec(
+        "nyc_live.feeds.boundaries", "BoundariesAdapter", FeedName.BOUNDARIES, "feed-civic"
+    ),
 )
 
 FRAME_SOURCE_SPEC = ("nyc_live.feeds.cameras", "CameraFrameSource")

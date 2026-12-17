@@ -56,6 +56,8 @@ FIXTURE_ROCKAWAY_STATIONS = FIXTURES / "weather_stations_rockaway.json"
 FIXTURE_ROCKAWAY_OBSERVATION = FIXTURES / "weather_observation_kjfk_latest.json"
 FIXTURE_ROCKAWAY_FORECAST = FIXTURES / "weather_forecast_rockaway.json"
 FIXTURE_ROCKAWAY_ALERTS = FIXTURES / "weather_alerts_rockaway.json"
+FIXTURE_ROCKAWAY_HOURLY = FIXTURES / "weather_hourly_rockaway.json"
+FIXTURE_HOURLY_CENTRAL_PARK = FIXTURES / "weather_hourly_central_park.json"
 ROCKAWAY = Location("Rockaway", 40.6000, -73.7500)
 
 CENTRAL_PARK = DEFAULT_LOCATIONS[0]
@@ -251,12 +253,13 @@ async def test_live_weather_one_report_per_station(settings: Settings) -> None:
 
 
 async def test_replay_weather_fixture(settings: Settings) -> None:
-    points, stations, observation, forecast, alerts = _load_fixtures(
+    points, stations, observation, forecast, alerts, hourly = _load_fixtures(
         FIXTURE_POINTS,
         FIXTURE_STATIONS,
         FIXTURE_OBSERVATION,
         FIXTURE_FORECAST,
         FIXTURE_ALERTS_CENTRAL_PARK,
+        FIXTURE_HOURLY_CENTRAL_PARK,
     )
     stations_url = points["properties"]["observationStations"]
     forecast_url = points["properties"]["forecast"]
@@ -274,6 +277,11 @@ async def test_replay_weather_fixture(settings: Settings) -> None:
         mock.get(forecast_url).mock(return_value=httpx.Response(200, json=forecast))
         mock.get(_alerts_url(settings, CENTRAL_PARK)).mock(
             return_value=httpx.Response(200, json=alerts)
+        )
+        # Hourly is fetched alongside; its own behaviour is covered in
+        # test_civic_weather_hourly.py. Replayed here so the chain is complete.
+        mock.get(points["properties"]["forecastHourly"]).mock(
+            return_value=httpx.Response(200, json=hourly)
         )
         snap = await adapter.fetch()
     assert len(snap.records) == 1
@@ -340,6 +348,24 @@ def test_select_station_current_central_park_list_is_knyc() -> None:
     assert select_station(body, CENTRAL_PARK.lat, CENTRAL_PARK.lon).id == "KNYC"
 
 
+def test_select_station_first_feature_with_null_properties_does_not_crash() -> None:
+    """Review finding 4967569564: the "chose X over first-listed Y" log lookup did
+    ``features[0].get("properties", {}).get(...)``, which raises AttributeError when
+    ``properties`` is null. The selection loop skipped the feature, then the log line
+    crashed and took every weather report down with it.
+
+    In-test mutation of the real recorded KEWR-first list (not a new fixture file):
+    features[0] (KEWR) gets ``"properties": None``. KNYC is still the nearest valid
+    station to Central Park, and selection must not raise.
+    """
+    (body,) = _load_fixtures(FIXTURE_STATIONS_KEWR_FIRST)
+    assert _ids(body)[0] == "KEWR"
+    body["features"][0]["properties"] = None  # deliberate corruption of a real body
+    assert select_station(body, CENTRAL_PARK.lat, CENTRAL_PARK.lon).id == "KNYC"
+    # With KEWR unusable, the Staten Island point falls back to the nearest survivor.
+    assert select_station(body, 40.5500, -74.1500).id != "KEWR"
+
+
 def test_select_station_real_empty_list_raises() -> None:
     (body,) = _load_fixtures(FIXTURE_ROCKAWAY_STATIONS_EMPTY)
     assert body["features"] == []
@@ -352,13 +378,14 @@ async def test_replay_weather_transient_empty_station_list_is_retried(
 ) -> None:
     """weather.gov answered 200 with ``features: []`` for OKX/43,38 on 2026-12-17, then 40
     stations on the next request. Both bodies are real; replayed in that order."""
-    points, empty, stations, observation, forecast, alerts = _load_fixtures(
+    points, empty, stations, observation, forecast, alerts, hourly = _load_fixtures(
         FIXTURE_ROCKAWAY_POINTS,
         FIXTURE_ROCKAWAY_STATIONS_EMPTY,
         FIXTURE_ROCKAWAY_STATIONS,
         FIXTURE_ROCKAWAY_OBSERVATION,
         FIXTURE_ROCKAWAY_FORECAST,
         FIXTURE_ROCKAWAY_ALERTS,
+        FIXTURE_ROCKAWAY_HOURLY,
     )
     stations_url = points["properties"]["observationStations"]
     forecast_url = points["properties"]["forecast"]
@@ -381,6 +408,9 @@ async def test_replay_weather_transient_empty_station_list_is_retried(
             mock.get(forecast_url).mock(return_value=httpx.Response(200, json=forecast))
             mock.get(_alerts_url(settings, ROCKAWAY)).mock(
                 return_value=httpx.Response(200, json=alerts)
+            )
+            mock.get(points["properties"]["forecastHourly"]).mock(
+                return_value=httpx.Response(200, json=hourly)
             )
             snap = await adapter.fetch()
     assert stations_route.call_count == 2

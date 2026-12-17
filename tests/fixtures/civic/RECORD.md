@@ -196,3 +196,62 @@ for i in $(seq 1 15); do
   sleep 1
 done
 ```
+
+## weather.gov hourly forecast (recorded 2026-12-17) -> `weather_hourly_*.json`
+
+The `forecastHourly` URL from the `/points` responses already recorded above
+(`weather_points_central_park.json` -> OKX/34,45, `weather_points_rockaway.json` ->
+OKX/43,38). Each full response has 156 one-hour periods (~162 KB); trimmed to the first
+30 by dropping whole periods (no values edited). Served at `date: Thu, 17 Dec 2026
+19:18:04 GMT` (Central Park; `generatedAt 2026-12-17T18:36:04+00:00`,
+`cache-control: public, max-age=1080, s-maxage=3600`) and `19:18:05 GMT` (Rockaway).
+In both, period 1 is 13:00-14:00 -05:00, i.e. it had **already ended** when NWS served
+it -- the real "ended period" case `test_civic_weather_hourly.py` replays.
+
+```bash
+UA='nyc-live-fixture-recorder/0.1 (open-source NYC data client)'
+OUT=tests/fixtures/civic
+H='Accept: application/geo+json'
+curl -sS -A "$UA" -H "$H" "https://api.weather.gov/gridpoints/OKX/34,45/forecast/hourly" \
+  | jq '.properties.periods |= .[:30]' > "$OUT/weather_hourly_central_park.json"
+curl -sS -A "$UA" -H "$H" "https://api.weather.gov/gridpoints/OKX/43,38/forecast/hourly" \
+  | jq '.properties.periods |= .[:30]' > "$OUT/weather_hourly_rockaway.json"
+```
+
+## Borough and NTA boundaries (recorded 2026-12-17) -> `boundaries_*.json`
+
+Recorded with exactly the query `BoundariesAdapter` sends, then trimmed by **dropping
+whole rows only**: coordinates are byte-for-byte what Socrata returned (checked by
+comparing every kept row with its row in the full response). Full responses:
+gthc-hcne 5 rows, 3,166,312 bytes (`date: Thu, 17 Dec 2026 19:20:35 GMT`,
+`X-SODA2-Truth-Last-Modified: Mon, 02 Nov 2026 19:28:10 GMT`); 9nt8-h7nd 262 rows,
+4,522,837 bytes (`date: 19:20:46 GMT`, `X-SODA2-Truth-Last-Modified: Mon, 02 Nov 2026
+19:20:20 GMT`). The first NTA request at 19:20:36 GMT got a real
+`503 {"message":"Service unavailable","errorCode":"service-unavailable","data":{}}`;
+the retry 10 s later succeeded. `test_boundaries.py` uses that body for its 503 case.
+
+* `boundaries_boroughs.json` (590 KB): codes 1 Manhattan (36 polygons, one with a
+  13-vertex hole) and 5 Staten Island (4 polygons).
+* `boundaries_ntas.json` (237 KB): BK0101 Greenpoint, BK1891 Marine Park-Plumb Island,
+  BK1893 Canarsie Park & Pier (the only 2 of 262 NTAs whose area centroid falls
+  outside the shape), MN0203 West Village (the only NTA with a hole), MN0303 East Village
+  (7 polygons).
+
+Count assertions the trim affects: the production guard (borough codes exactly 1-5,
+150-400 NTAs) rejects this set, so replay tests that expect success set
+`adapter.borough_codes = {"1","5"}` and `adapter.min_ntas = 5`; one test asserts the
+default guard rejects it.
+
+```bash
+OUT=tests/fixtures/civic
+curl -sS -G "https://data.cityofnewyork.us/resource/gthc-hcne.json" \
+  --data-urlencode '$select=borocode,boroname,the_geom' --data-urlencode '$order=borocode' \
+  --data-urlencode '$limit=5000' \
+  | jq -c '[.[] | select(.borocode=="1" or .borocode=="5")]' > "$OUT/boundaries_boroughs.json"
+curl -sS -G "https://data.cityofnewyork.us/resource/9nt8-h7nd.json" \
+  --data-urlencode '$select=nta2020,ntaname,boroname,the_geom' --data-urlencode '$order=nta2020' \
+  --data-urlencode '$limit=5000' \
+  | jq -c '[.[] | select(.nta2020 as $c | ["BK0101","BK1891","BK1893","MN0203","MN0303"] | index($c))]' \
+  > "$OUT/boundaries_ntas.json"
+```
+
