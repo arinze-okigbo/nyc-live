@@ -31,6 +31,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -40,6 +41,20 @@ from fastapi import FastAPI
 _CI_SANDBOX_BROWSERS = Path("/opt/pw-browsers")
 if "PLAYWRIGHT_BROWSERS_PATH" not in os.environ and _CI_SANDBOX_BROWSERS.is_dir():
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(_CI_SANDBOX_BROWSERS)
+# A sandbox's pre-installed Chromium build need not match the one the pinned playwright
+# package expects (e.g. playwright wants headless_shell-1234, the sandbox ships 1243), so
+# the default launch fails with "Executable doesn't exist". This stable symlink points at
+# whatever build the sandbox ships; it is used only when the expected build is missing.
+_CI_SANDBOX_CHROMIUM = _CI_SANDBOX_BROWSERS / "chromium"
+
+
+def launch_chromium(pw: object) -> Any:
+    """Launch headless Chromium, falling back to the sandbox's own build if needed."""
+    chromium = pw.chromium  # type: ignore[attr-defined]
+    if not Path(chromium.executable_path).exists() and _CI_SANDBOX_CHROMIUM.exists():
+        return chromium.launch(executable_path=str(_CI_SANDBOX_CHROMIUM))
+    return chromium.launch()
+
 
 pytestmark = pytest.mark.slow
 
@@ -107,7 +122,7 @@ def test_first_paint_under_two_seconds_on_a_warm_cache(app: FastAPI) -> None:
     api = playwright_api()
     require_cdn()
     with serve(app) as base, api.sync_playwright() as pw:  # type: ignore[attr-defined]
-        browser = pw.chromium.launch()
+        browser = launch_chromium(pw)
         try:
             context = browser.new_context()  # one context => the HTTP cache is reused
             page = context.new_page()
@@ -132,7 +147,7 @@ def test_updates_arrive_over_sse_without_a_page_refresh(app: FastAPI) -> None:
     api = playwright_api()
     require_cdn()
     with serve(app) as base, api.sync_playwright() as pw:  # type: ignore[attr-defined]
-        browser = pw.chromium.launch()
+        browser = launch_chromium(pw)
         try:
             page = browser.new_page()
             page.goto(base, wait_until="load")
@@ -151,7 +166,7 @@ def test_page_degrades_when_the_map_libraries_are_blocked(app: FastAPI) -> None:
     """No CDN needed: with unpkg/tiles blocked the pills and the banner must still render."""
     api = playwright_api()
     with serve(app) as base, api.sync_playwright() as pw:  # type: ignore[attr-defined]
-        browser = pw.chromium.launch()
+        browser = launch_chromium(pw)
         try:
             page = browser.new_page()
             for pattern in BLOCKED_PATTERNS:
@@ -173,7 +188,7 @@ def test_polling_fallback_when_the_sse_stream_is_unavailable(app: FastAPI) -> No
     """No CDN needed: with /api/stream blocked the page must fall back to polling."""
     api = playwright_api()
     with serve(app) as base, api.sync_playwright() as pw:  # type: ignore[attr-defined]
-        browser = pw.chromium.launch()
+        browser = launch_chromium(pw)
         try:
             page = browser.new_page()
             for pattern in (*BLOCKED_PATTERNS, "**/api/stream**"):
