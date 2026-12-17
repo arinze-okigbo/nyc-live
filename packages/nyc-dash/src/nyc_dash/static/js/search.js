@@ -21,7 +21,9 @@
  * Keyboard: ArrowUp/ArrowDown move a highlight through the open results (aria-
  * activedescendant on #search-input, per index.html's role="combobox" -- see
  * syncHighlight below), Enter selects the highlighted result (or the first one, if
- * none has been highlighted yet), Escape clears -- the results themselves are not real
+ * none has been highlighted yet) but only while the list is visible, Escape clears the
+ * box, and with the box empty Escape clears an active bus-route highlight (the
+ * #bus-route-filter chip's x does the same) -- the results themselves are not real
  * Tab stops (tabindex="-1"), so without this a keyboard-only user could see results but
  * never select one.
  */
@@ -322,15 +324,63 @@ function enableBusLayer() {
   if (checkbox) checkbox.checked = true;
 }
 
-// The one write site for the shared `highlightedBusRoute` (state.js), mirroring
-// alerts-banner.js's selectRoute(): selecting the already-highlighted route clears it
-// (second selection = revert), selecting a different one replaces it. No flyTo here --
-// unlike the other three kinds, a bus route isn't one point, so the map stays put and
-// busLayer() (map-layers.js) re-renders in place to bring that route's vehicles forward.
+// The write sites for the shared `highlightedBusRoute` (state.js): this one, mirroring
+// alerts-banner.js's selectRoute() -- selecting the already-highlighted route clears it
+// (second selection = revert), selecting a different one replaces it -- and
+// clearBusRouteHighlight() below, behind the visible #bus-route-filter chip and Escape.
+// No flyTo here: unlike the other three kinds, a bus route isn't one point, so the map
+// stays put and busLayer() (map-layers.js) re-renders in place to bring that route's
+// vehicles forward.
 function selectBusRouteResult(result) {
   highlightedBusRoute = highlightedBusRoute === result.route ? null : result.route;
   enableBusLayer();
+  syncBusRouteFilterIndicator();
   if (typeof renderLayers === "function") renderLayers();
+}
+
+// Clears the bus-route highlight and re-renders the bus layer at its default styling.
+// Returns whether there was anything to clear, so keyboard callers know whether they
+// consumed the key.
+function clearBusRouteHighlight() {
+  if (!highlightedBusRoute) return false;
+  highlightedBusRoute = null;
+  syncBusRouteFilterIndicator();
+  if (typeof renderLayers === "function") renderLayers();
+  return true;
+}
+
+// The visible half of highlightedBusRoute: without it, dimmed buses are a filter the user
+// cannot see the cause of or undo. Shows "Bus route <label>" with a clear (x) control
+// while a route is highlighted, hidden otherwise. Called from every write site above.
+function syncBusRouteFilterIndicator() {
+  const chip = el("bus-route-filter");
+  const label = el("bus-route-filter-label");
+  if (!chip || !label) return;
+  if (!highlightedBusRoute) {
+    chip.hidden = true;
+    label.textContent = "";
+    return;
+  }
+  label.textContent = highlightedBusRoute;
+  chip.hidden = false;
+}
+
+// Escape clears the bus-route highlight, but only when nothing nearer the user claims the
+// key first: the shortcuts overlay and the detail panel (both closed by app.js's own
+// Escape handling), and a search box that still has text or open results (search.js's
+// input handler clears that). Registered in the capture phase so it sees the panel and
+// overlay state *before* app.js's bubble-phase handler closes either of them, and so
+// one press dismisses at most one thing, topmost first.
+function handleBusRouteEscape(ev) {
+  if (ev.key !== "Escape" || ev.defaultPrevented || !highlightedBusRoute) return;
+  const overlay = el("shortcuts-overlay");
+  if (overlay && !overlay.hidden) return;
+  const panel = el("detail-panel");
+  if (panel && !panel.hidden && panel.classList.contains("is-open")) return;
+  const input = el("search-input");
+  const results = el("search-results");
+  if (ev.target === input && (input.value || (results && !results.hidden))) return;
+  if (clearBusRouteHighlight()) ev.preventDefault();
 }
 
 // Same handoff handleMapClick (detail-panel.js) already uses for a clicked marker: look
@@ -360,21 +410,46 @@ function selectSearchResult(result) {
 function clearSearch() {
   const input = el("search-input");
   if (input) input.value = "";
+  dismissSearchResults();
+}
+
+// Hides the dropdown AND disarms it: the results array, the keyboard highlight and any
+// pending debounced search all go, so a later Enter can never select a row the user can
+// no longer see (and a debounce that was already queued when they clicked away cannot
+// pop the list back open behind their back). The typed text stays in the box; focusing
+// it again re-runs the search and shows fresh results (see initSearch's focus handler).
+function dismissSearchResults() {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = null;
+  }
   currentSearchResults = [];
   highlightedResultIndex = -1;
   renderSearchResults([], "");
+}
+
+// Whether the dropdown is actually showing selectable results right now. Enter acts
+// only when this is true.
+function searchResultsVisible() {
+  const list = el("search-results");
+  return Boolean(list) && !list.hidden && currentSearchResults.length > 0;
+}
+
+function runAndRenderSearch(rawQuery) {
+  currentSearchResults = runSearch(rawQuery);
+  // A fresh set of results has no highlight yet -- always start from "nothing
+  // selected" rather than carrying an index over from the previous query, which
+  // could silently point at an unrelated row (or past the end of a shorter list).
+  highlightedResultIndex = -1;
+  renderSearchResults(currentSearchResults, searchNormalize(rawQuery));
 }
 
 function handleSearchInput(ev) {
   const rawQuery = ev.target.value;
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
   searchDebounceTimer = setTimeout(() => {
-    currentSearchResults = runSearch(rawQuery);
-    // A fresh set of results has no highlight yet -- always start from "nothing
-    // selected" rather than carrying an index over from the previous query, which
-    // could silently point at an unrelated row (or past the end of a shorter list).
-    highlightedResultIndex = -1;
-    renderSearchResults(currentSearchResults, searchNormalize(rawQuery));
+    searchDebounceTimer = null;
+    runAndRenderSearch(rawQuery);
   }, SEARCH_DEBOUNCE_MS);
 }
 
@@ -403,19 +478,21 @@ function initSearch() {
       return;
     }
     if (ev.key === "ArrowDown") {
-      if (!currentSearchResults.length) return;
+      if (!searchResultsVisible()) return;
       ev.preventDefault(); // don't let the caret jump to the end of the input's text
       moveHighlight(1);
       return;
     }
     if (ev.key === "ArrowUp") {
-      if (!currentSearchResults.length) return;
+      if (!searchResultsVisible()) return;
       ev.preventDefault();
       moveHighlight(-1);
       return;
     }
     if (ev.key === "Enter") {
-      if (!currentSearchResults.length) return;
+      // Only a result the user can see: after a click-away the list is hidden and
+      // disarmed, and Enter must not open whatever used to be first in it.
+      if (!searchResultsVisible()) return;
       ev.preventDefault(); // no surrounding <form> to submit, but stay explicit
       const index = highlightedResultIndex === -1 ? 0 : highlightedResultIndex;
       selectSearchResult(currentSearchResults[index]);
@@ -424,10 +501,31 @@ function initSearch() {
   results.addEventListener("click", handleSearchResultClick);
   // Clicking anywhere outside the search box dismisses an open results list, the same
   // "click away closes it" convention the detail panel's own Escape handling implies.
+  // Dismissing disarms too (dismissSearchResults), not just hides.
   document.addEventListener("click", (ev) => {
     if (ev.target === input || results.contains(ev.target)) return;
-    if (!results.hidden) renderSearchResults([], "");
+    dismissSearchResults();
   });
+  // Keyboard click-away: Tab/Shift+Tab out of the search box (input + list). Watched on
+  // the wrapper so focus moving between the input and a result <li> (tabindex="-1",
+  // focusable by mouse, focused on mousedown before its click lands) never counts.
+  // relatedTarget is where focus is going; a null one (a click on something
+  // unfocusable, e.g. the map canvas) is left to the click handler above.
+  const box = input.closest(".search-box") || input.parentElement;
+  box.addEventListener("focusout", (ev) => {
+    const next = ev.relatedTarget;
+    if (next && !box.contains(next)) dismissSearchResults();
+  });
+  // Coming back to a box that still holds text re-runs the search over current data
+  // and shows the results again, so a dismissed list is one click/Tab away, never armed
+  // while invisible.
+  input.addEventListener("focus", () => {
+    if (searchNormalize(input.value) && results.hidden) runAndRenderSearch(input.value);
+  });
+  const clearButton = el("bus-route-filter-clear");
+  if (clearButton) clearButton.addEventListener("click", () => clearBusRouteHighlight());
+  document.addEventListener("keydown", handleBusRouteEscape, true);
+  syncBusRouteFilterIndicator();
 }
 
 if (document.readyState === "loading") {

@@ -192,13 +192,33 @@
             aria-controls="search-results"
             aria-autocomplete="list"
           />
+          <!-- tabindex="-1": an overflow:auto list is a Tab stop in Chromium by default,
+               but in this combobox focus stays on the input (search.js), so the list
+               itself must not take Tab focus. -->
           <ul
             id="search-results"
             class="search-results"
             role="listbox"
             aria-label="Search results"
+            tabindex="-1"
             hidden
           ></ul>
+        </div>
+        <!-- Visible state of a bus-route highlight (state.js's highlightedBusRoute, set by
+             picking a bus-route search result). Without it the dimmed buses are a filter
+             with no visible cause and no way out. search.js toggles `hidden`; the x and
+             Escape clear it. -->
+        <div id="bus-route-filter" class="bus-route-filter" role="status" hidden>
+          <span class="bus-route-filter-kind">Bus route</span>
+          <span id="bus-route-filter-label" class="bus-route-filter-label"></span>
+          <span class="bus-route-filter-note">others dimmed</span>
+          <button
+            type="button"
+            id="bus-route-filter-clear"
+            class="bus-route-filter-clear"
+            aria-label="Clear bus route highlight"
+            title="Clear bus route highlight (Esc)"
+          >×</button>
         </div>
         <h2>Borough</h2>
         <p class="hint">

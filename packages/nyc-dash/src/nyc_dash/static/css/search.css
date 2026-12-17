@@ -109,3 +109,78 @@
   #search-input { padding: 10px; font-size: 14px; }
   .search-result { padding: 10px 8px; }
 }
+
+/* The bus-route highlight indicator (#bus-route-filter, search.js's
+   syncBusRouteFilterIndicator): a recessed pill under the search box saying which route
+   is highlighted, with a clear control. Kind badge reuses .search-result-kind's
+   bus_route accent so it reads as the same thing the user picked from the dropdown. */
+.bus-route-filter[hidden] { display: none; }
+.bus-route-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: calc(-1 * var(--space-sm)) 0 var(--space-xl);
+  padding: var(--space-2xs) var(--space-2xs) var(--space-2xs) var(--space-sm);
+  background: var(--surface-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-sm);
+  color: var(--muted);
+}
+
+.bus-route-filter-kind {
+  flex: 0 0 auto;
+  font-size: var(--font-size-2xs);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-md);
+  border: 1px solid #f4d35e;
+  border-radius: var(--radius-pill);
+  padding: var(--space-3xs) 7px;
+  color: #f4d35e;
+}
+
+.bus-route-filter-label {
+  flex: 0 0 auto;
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+
+.bus-route-filter-note {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bus-route-filter-clear {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font: inherit;
+  font-size: var(--font-size-lg);
+  line-height: var(--leading-none);
+  color: var(--muted);
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: color var(--duration-fast) ease, border-color var(--duration-fast) ease;
+}
+
+.bus-route-filter-clear:hover { color: var(--text); border-color: var(--muted); }
+.bus-route-filter-clear:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+.bus-route-filter-clear:active { transform: translateY(1px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .bus-route-filter-clear { transition: none; }
+  .bus-route-filter-clear:active { transform: none; }
+}
+
+@media (max-width: 480px) {
+  .bus-route-filter-clear { width: var(--tap-target); height: var(--tap-target); }
+}

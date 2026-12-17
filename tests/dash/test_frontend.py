@@ -619,38 +619,53 @@ def test_every_detail_builder_passes_its_feed_key_and_record_as_identity() -> No
 
 
 def test_record_gone_state_is_explicit_not_a_silent_freeze() -> None:
-    """If the tracked record drops out of a later envelope entirely (train completed its
-    run, bus went out of service, etc.), the panel must show an explicit message instead
-    of leaving the last-known render up forever -- and must stop re-checking once shown,
-    rather than re-touching the DOM on every subsequent poll."""
+    """If the tracked record drops out of a later envelope, the panel must show an explicit
+    message instead of leaving the last-known render up forever. But "no longer tracked"
+    is a claim about the world: it may only be drawn from a fresh, complete envelope.
+    An errored envelope (no records at all) or a stale/truncated/filtered one is a partial
+    view, and absence from it must read as "unavailable" / "not in current page". Nothing
+    latches: the panel must recover when the record reappears. Runtime behaviour is
+    exercised in a browser by tests/dash/test_lane_b_ui.py; this pins the decision rule."""
     detail_js = (STATIC_DIR / "js" / "detail-panel.js").read_text()
-    assert "function showRecordGoneState(feedKey)" in detail_js
     assert "const RECORD_GONE_MESSAGES = {" in detail_js
-    assert "if (!match) {" in detail_js
-    assert "showRecordGoneState(feedKey);" in detail_js
-    assert "let openPanelGone = false;" in detail_js
-    assert "if (openPanelGone) return;" in detail_js
-    assert "openPanelGone = true;" in detail_js
+    # the old one-way latch is gone
+    assert "openPanelGone" not in detail_js
+    conclusive = detail_js[detail_js.index("function envelopeIsConclusive(envelope) {") :]
+    conclusive = conclusive[: conclusive.index("\n}\n")]
+    assert 'envelope.status !== "fresh"' in conclusive
+    assert "envelope.truncated" in conclusive
+    assert "total_before_filter" in conclusive
+    refresh = detail_js[detail_js.index("function refreshOpenDetailPanel(feedKey, envelope) {") :]
+    refresh = refresh[: refresh.index("\n}\n")]
+    # "gone" only via the conclusive check; errors and partial views say so instead
+    assert 'reason = "gone"' in refresh
+    assert refresh.index("envelopeIsConclusive(envelope)") < refresh.index('reason = "gone"')
+    assert 'reason = "error"' in refresh and 'let reason = "partial"' in refresh
+    # no early return on a previously-missing state: the next envelope is always checked
+    assert "if (openPanelMissing) return;" not in refresh
+    # the tracked identity is never dropped by a missing state, so recovery is possible
+    missing = detail_js[detail_js.index("function showRecordMissingState(") :]
+    missing = missing[: missing.index("\n}\n")]
+    assert "openPanelRecord = null" not in missing
 
 
 def test_record_gone_state_is_announced_to_screen_readers() -> None:
-    """The record-gone message is a significant, one-time state change happening to
-    content inside a role="dialog" panel a screen-reader user can't re-glance at, so
-    (unlike a routine ETA-tick refresh) it must be announced: emptyStateHtml() takes an
-    opt-in `live` option -- defaulting to false so every other call site (a static empty
-    state, or content already inside its own aria-live wrapper like
-    #camera-density-history/#subway-stop-list) is unaffected -- and showRecordGoneState
-    is the one caller that turns it on."""
+    """The missing-record message is a significant state change happening to content
+    inside a role="dialog" panel a screen-reader user can't re-glance at, so (unlike a
+    routine ETA-tick refresh) it must be announced: emptyStateHtml() takes an opt-in
+    `live` option -- defaulting to false so every other call site is unaffected -- and
+    showRecordMissingState is the one caller that turns it on. It must also not re-announce
+    the same message on every poll, so the DOM write is gated on the message changing."""
     detail_js = (STATIC_DIR / "js" / "detail-panel.js").read_text()
     assert "function emptyStateHtml(icon, message, { live = false } = {})" in detail_js
     assert 'const liveAttrs = live ? \' role="status" aria-live="polite"\' : "";' in detail_js
     assert '<div class="detail-empty-state"${liveAttrs}>' in detail_js
-    assert "{ live: true }" in detail_js
-    # only showRecordGoneState opts in -- no other emptyStateHtml call passes it.
+    # only showRecordMissingState opts in -- no other emptyStateHtml call passes it.
     assert detail_js.count("{ live: true }") == 1
-    gone_state_fn = detail_js[detail_js.index("function showRecordGoneState(feedKey) {") :]
-    gone_state_fn = gone_state_fn[: gone_state_fn.index("\n}\n")]
-    assert "{ live: true }" in gone_state_fn
+    missing = detail_js[detail_js.index("function showRecordMissingState(") :]
+    missing = missing[: missing.index("\n}\n")]
+    assert "{ live: true }" in missing
+    assert "body.dataset.missingMessage === message" in missing
     # the existing aria-live precedent this follows (loading states), left untouched.
     assert 'aria-busy="true" aria-live="polite"' in detail_js
 
@@ -689,8 +704,14 @@ def test_refresh_preserves_scroll_position_on_the_full_rebuild_path() -> None:
     bikeDetail, busDetail) refresh via a full body rebuild; that must not yank a
     mid-scroll reader (e.g. the inspection-history list) back to the top every poll."""
     detail_js = (STATIC_DIR / "js" / "detail-panel.js").read_text()
-    assert "const scrollTop = body.scrollTop;" in detail_js
-    assert "body.scrollTop = scrollTop;" in detail_js
+    refresh = detail_js[detail_js.index("function refreshOpenDetailPanel(feedKey, envelope) {") :]
+    refresh = refresh[: refresh.index("\n}\n")]
+    # captured before the rebuild, restored after it (except when recovering from a
+    # missing-record message, which has no scroll position worth carrying over)
+    captured = refresh.index("const scrollTop = body.scrollTop;")
+    rebuilt = refresh.index("applyBuildResult(openPanelBuildBody(body, match));")
+    restored = refresh.index("body.scrollTop = wasMissing ? 0 : scrollTop;")
+    assert captured < rebuilt < restored
 
 
 def test_global_shortcuts_never_fire_while_the_user_is_typing() -> None:

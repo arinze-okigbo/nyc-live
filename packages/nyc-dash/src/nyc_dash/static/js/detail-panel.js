@@ -68,11 +68,15 @@ let panelTrapAttached = false;
 let openPanelFeedKey = null;
 let openPanelRecord = null;
 let openPanelBuildBody = null;
-// True once the tracked record has been confirmed absent from a fresh envelope (train
-// completed its run, bus went out of service, etc.) -- stops refreshOpenDetailPanel from
-// re-doing that check (and re-touching the DOM) on every subsequent poll for a panel
-// that's already showing the "no longer tracked" state.
-let openPanelGone = false;
+// Why the tracked record is not currently on screen, or null while it is. Only
+// "gone" is a claim about the real world (the train finished its run, the bus went out
+// of service), and it is only ever drawn from a fresh, complete envelope -- see
+// envelopeIsConclusive(). "error" (the feed is down, or the dashboard API is
+// unreachable) and "partial" (the envelope is stale, or truncated/filtered so the record
+// may simply be on a page we did not receive) say what we actually know: nothing. None
+// of the three latches. openPanelRecord keeps the last-seen record's identity through
+// all of them, so the panel re-renders the moment the record shows up again.
+let openPanelMissing = null;
 
 // One identity field per feed, stable enough to re-find the same real-world entity
 // across polls -- matches the record types in contracts.py exactly (SubwayArrival.trip_id,
@@ -105,6 +109,36 @@ const RECORD_GONE_MESSAGES = {
   mta_elevator_outages: "This outage is over -- MTA is no longer reporting it.",
   air_quality: "This grid cell is no longer being reported.",
 };
+
+// Shown instead when the record is absent but the envelope cannot tell us whether it is
+// gone: a stale or truncated envelope may just not include it this cycle. Never phrased
+// as a claim that the entity disappeared.
+const RECORD_PARTIAL_MESSAGE =
+  "Not in the current feed page. The feed returned only part of its data this cycle " +
+  "(stale or truncated), so this item may still exist. It will reappear here if it " +
+  "shows up again.";
+
+// An errored envelope carries no records at all, so it says nothing about this item.
+function recordUnavailableMessage(envelope) {
+  const detail = envelope && envelope.error && envelope.error.message;
+  const base = "This feed is unavailable right now, so this item's current state is unknown";
+  return `${detail ? `${base} (${detail}).` : `${base}.`} It will refresh here when the feed recovers.`;
+}
+
+// Absence from an envelope proves absence from the feed only when the envelope is the
+// whole, current snapshot: status "fresh" (not "stale" last-good data, not "error"
+// with an empty record list), not truncated by a limit, and not narrowed by a geo
+// filter (total_before_filter, when present, must equal what we received). Anything
+// else is a partial view and absence from it means nothing.
+function envelopeIsConclusive(envelope) {
+  if (!envelope || envelope.status !== "fresh") return false;
+  if (envelope.truncated) return false;
+  const total = envelope.total_before_filter;
+  if (total != null && Array.isArray(envelope.records) && total !== envelope.records.length) {
+    return false;
+  }
+  return true;
+}
 
 // Every identity field above is now 1:1 with a record, including dohmh_inspections'
 // camis: NYC publishes one row per violation per visit, but the adapter collapses that
@@ -145,68 +179,81 @@ function applyBuildResult(result) {
 // Called by data-sync.js's applyEnvelope every time a feed refreshes (poll or SSE),
 // once per feed, regardless of whether a panel is open. A no-op unless the open panel
 // actually belongs to `feedKey`. Finds the tracked record's fresh version by identity;
-// if it's still present, re-renders (via the builder's own lightweight `update`, or a
-// full body rebuild if it has none); if it's gone, shows an explicit message instead of
-// leaving the stale render up forever.
+// if it's present, re-renders (via the builder's own lightweight `update`, or a full
+// body rebuild if it has none or if a missing-state message replaced the body). If it
+// is absent, says why honestly: "gone" only from a conclusive envelope, otherwise
+// "feed unavailable" / "not in current page". Nothing latches: the tracked identity
+// survives every missing state so the panel recovers when the record returns.
 function refreshOpenDetailPanel(feedKey, envelope) {
   if (!openPanelFeedKey || openPanelFeedKey !== feedKey) return;
-  if (openPanelGone) return;
   const idFn = DETAIL_IDENTITY[feedKey];
-  if (!idFn || !openPanelRecord || !envelope || !Array.isArray(envelope.records)) return;
-  const match = findMatchingRecord(idFn, envelope.records, openPanelRecord);
+  if (!idFn || !openPanelRecord || !envelope) return;
+  const records = Array.isArray(envelope.records) ? envelope.records : [];
+  const match =
+    envelope.status === "error" ? null : findMatchingRecord(idFn, records, openPanelRecord);
   if (!match) {
-    showRecordGoneState(feedKey);
+    let reason = "partial";
+    if (envelope.status === "error") reason = "error";
+    else if (envelopeIsConclusive(envelope)) reason = "gone";
+    showRecordMissingState(feedKey, reason, envelope);
     return;
   }
+  const wasMissing = openPanelMissing !== null;
+  openPanelMissing = null;
   openPanelRecord = match;
-  if (panelUpdate) {
+  if (panelUpdate && !wasMissing) {
     panelUpdate(match);
     return;
   }
   if (!openPanelBuildBody) return;
   const body = el("detail-panel-body");
   if (!body) return;
-  // Full rebuild path (used by builders with no async subsections to protect): preserve
-  // scroll position across the innerHTML replacement so a mid-scroll reader (e.g. the
-  // inspection violation list) doesn't get yanked back to the top every poll cycle.
+  delete body.dataset.missingMessage;
+  delete body.dataset.missingReason;
+  // Full rebuild path (builders with no async subsections to protect, and recovery from
+  // a missing state, whose message replaced the body and tore down its subsections):
+  // preserve scroll position across the innerHTML replacement so a mid-scroll reader
+  // (e.g. the inspection violation list) doesn't get yanked back to the top every poll.
+  // Recovering from a missing state starts at the top: the message it replaces has no
+  // meaningful scroll position to carry over.
   const scrollTop = body.scrollTop;
   if (panelCleanup) {
     panelCleanup();
     panelCleanup = null;
   }
   applyBuildResult(openPanelBuildBody(body, match));
-  body.scrollTop = scrollTop;
+  body.scrollTop = wasMissing ? 0 : scrollTop;
 }
 
-// Accessibility: this is the one live-refresh transition in this file that genuinely
-// needs an announcement. The panel already carries role="dialog"/aria-modal="true"
-// (openDetailPanel), so a screen-reader user knows they're inside a modal, but nothing
-// tells them its content just changed out from under them -- a sighted user simply
-// notices the visual swap. This is a significant, one-time state change (the record
-// disappeared, openPanelGone latches it so it can only fire once per panel), the exact
-// kind of event aria-live is for -- unlike the routine ~15s summary-field refresh in
-// cameraDetail/subwayDetail's `update()` (panelUpdate), which is deliberately left
-// without any live-region treatment: making an ETA tick "polite" would have a screen
-// reader narrate "in 3 min… now in 2 min… now in 1 min" every poll cycle, the exact
-// spammy result a sighted user avoids just by not staring at the panel. The record-gone
-// message stays reachable on demand (it's regular panel content), it just also gets
-// announced once, the moment it appears.
-function showRecordGoneState(feedKey) {
+// Accessibility: a missing-state transition is the one live-refresh change in this file
+// that genuinely needs an announcement. The panel already carries role="dialog"/
+// aria-modal="true" (openDetailPanel), so a screen-reader user knows they're inside a
+// modal, but nothing tells them its content just changed out from under them -- a
+// sighted user simply notices the visual swap. It is announced only when what the panel
+// says changes (the dataset check below gates the DOM write), unlike the routine ~15s
+// summary-field refresh in cameraDetail/subwayDetail's `update()` (panelUpdate), which
+// is deliberately left without any live-region treatment: making an ETA tick "polite"
+// would have a screen reader narrate every poll cycle.
+function showRecordMissingState(feedKey, reason, envelope) {
+  const body = el("detail-panel-body");
+  const message =
+    reason === "gone"
+      ? RECORD_GONE_MESSAGES[feedKey] || "This item is no longer being tracked."
+      : reason === "error"
+        ? recordUnavailableMessage(envelope)
+        : RECORD_PARTIAL_MESSAGE;
+  openPanelMissing = reason;
+  if (body && body.dataset.missingMessage === message) return;
   if (panelCleanup) {
     panelCleanup();
     panelCleanup = null;
   }
   panelUpdate = null;
-  const body = el("detail-panel-body");
   if (body) {
-    body.innerHTML = emptyStateHtml(
-      "⚠️",
-      RECORD_GONE_MESSAGES[feedKey] || "This item is no longer being tracked.",
-      { live: true }
-    );
+    body.innerHTML = emptyStateHtml("⚠️", message, { live: true });
+    body.dataset.missingMessage = message;
+    body.dataset.missingReason = reason;
   }
-  openPanelRecord = null;
-  openPanelGone = true;
 }
 
 // "Focusable" for trap purposes: only elements that are actually visible and reachable
@@ -270,7 +317,7 @@ function closeDetailPanel({ restoreFocus = true } = {}) {
   openPanelFeedKey = null;
   openPanelRecord = null;
   openPanelBuildBody = null;
-  openPanelGone = false;
+  openPanelMissing = null;
   if (panelCloseTimer) {
     clearTimeout(panelCloseTimer);
     panelCloseTimer = null;
@@ -355,7 +402,7 @@ function openDetailPanel(title, buildBody, iconKey, identity) {
   openPanelBuildBody = buildBody;
   openPanelFeedKey = identity ? identity.feedKey : null;
   openPanelRecord = identity ? identity.record : null;
-  openPanelGone = false;
+  openPanelMissing = null;
   applyBuildResult(buildBody(el("detail-panel-body"), openPanelRecord));
   // Move focus into the panel so keyboard users land somewhere useful, and so
   // Escape-to-close (wired in app.js) works immediately without an extra Tab.
@@ -386,8 +433,8 @@ function fieldsHtml(pairs) {
 // modern browser/AT combinations without needing a pre-existing live region in the DOM
 // (the same pattern toast/alert widgets use) -- so this works even when, unlike
 // #camera-density-history / #subway-stop-list below, there's no already-open wrapper
-// to hang the attribute on ahead of time. Only showRecordGoneState opts in: that's a
-// one-time, significant "this thing is gone" transition, not a routine content refresh,
+// to hang the attribute on ahead of time. Only showRecordMissingState opts in: that's a
+// significant "this item is gone / unavailable" transition, not a routine refresh,
 // and every other current caller (a static empty state at open time, or content already
 // inside an aria-live wrapper of its own) would get nothing but duplicate/unwanted
 // announcements from turning this on by default.
@@ -725,29 +772,68 @@ function bikeDetail(record) {
   );
 }
 
-// Raw trip data (with the full stop_times list) and the static stop names are each
-// fetched at most once per page load and cached here, no matter how many trains get
-// clicked -- exactly the two endpoints the task already fetches elsewhere in spirit
-// (mta_subway, mta_subway_stops), just lazily, since nothing else on this page needed
-// them yet.
-let subwayTripsCache = null;
+// Raw trip data (the full stop_times list per trip) is fetched lazily on first click and
+// cached, but NOT for the page's lifetime: the realtime feed adds trips and moves stop
+// times every cycle, so a map frozen at first fetch misses later trips ("no longer
+// available" for a train that is plainly running) and shows stale times for the rest.
+// The cache lives until the envelope's own stale_after (floored a few seconds out so a
+// stale/skewed timestamp can't cause a refetch storm), and is also rebuilt early when a
+// clicked trip is missing from a map that is at least SUBWAY_TRIPS_MIN_AGE_MS old. Each
+// rebuild replaces the map wholesale (it never grows), all callers share one in-flight
+// request, and a failure -- including an errored envelope -- is never cached. The static
+// stop names (loadSubwayStops below) really are fixed for a page load.
+const SUBWAY_TRIPS_URL = "/api/mta_subway?limit=5000"; // live feed carries ~740 trips
+const SUBWAY_TRIPS_MIN_AGE_MS = 5000;
+let subwayTripsCache = null; // { byTripId, fetchedAtMs, staleAtMs, conclusive }
+let subwayTripsInFlight = null;
 let subwayStopsCache = null;
 
-function loadSubwayTrips() {
-  if (!subwayTripsCache) {
-    subwayTripsCache = fetch("/api/mta_subway?limit=800", { headers: { accept: "application/json" } })
-      .then((r) => r.json())
-      .then((env) => {
+function fetchSubwayTrips() {
+  if (!subwayTripsInFlight) {
+    subwayTripsInFlight = fetch(SUBWAY_TRIPS_URL, { headers: { accept: "application/json" } })
+      .then(async (r) => {
+        const env = await r.json();
+        if (!r.ok) throw new Error(env.detail || `HTTP ${r.status}`);
+        if (!env || env.status === "error") {
+          throw new Error((env && env.error && env.error.message) || "trip feed unavailable");
+        }
+        const now = Date.now();
+        const staleAfter = env.stale_after ? Date.parse(env.stale_after) : NaN;
         const byTripId = new Map();
         for (const trip of env.records || []) byTripId.set(trip.trip_id, trip);
-        return byTripId;
+        subwayTripsCache = {
+          byTripId,
+          fetchedAtMs: now,
+          staleAtMs: Math.max(Number.isFinite(staleAfter) ? staleAfter : 0, now + SUBWAY_TRIPS_MIN_AGE_MS),
+          // Same rule as the panel itself: only a fresh, complete envelope lets a miss
+          // mean "this trip is gone" rather than "not in what we received".
+          conclusive: envelopeIsConclusive(env),
+        };
+        return subwayTripsCache;
       })
-      .catch((err) => {
-        subwayTripsCache = null; // let the next click retry instead of caching a failure
-        throw err;
+      .finally(() => {
+        subwayTripsInFlight = null;
       });
   }
-  return subwayTripsCache;
+  return subwayTripsInFlight;
+}
+
+// Resolves { trip, conclusive } for one trip_id: trip is null when absent, and
+// `conclusive` says whether that absence means anything. Rejects when the trip feed
+// (or the dashboard API) is unavailable.
+async function loadSubwayTrip(tripId) {
+  let cache = subwayTripsCache;
+  const now = Date.now();
+  if (!cache || now >= cache.staleAtMs) {
+    cache = await fetchSubwayTrips();
+  } else if (!cache.byTripId.has(tripId) && now - cache.fetchedAtMs >= SUBWAY_TRIPS_MIN_AGE_MS) {
+    cache = await fetchSubwayTrips();
+  }
+  return { trip: cache.byTripId.get(tripId) || null, conclusive: cache.conclusive };
+}
+
+function subwayTripsCacheIsStale() {
+  return !subwayTripsCache || Date.now() >= subwayTripsCache.staleAtMs;
 }
 
 function loadSubwayStops() {
@@ -797,45 +883,65 @@ function subwayDetail(record) {
          </div>`;
       const listNode = body.querySelector("#subway-stop-list");
       let cancelled = false;
-      Promise.all([loadSubwayTrips(), loadSubwayStops()])
-        .then(([trips, stops]) => {
-          if (cancelled) return;
-          listNode.removeAttribute("aria-busy");
-          const trip = trips.get(initialRecord.trip_id);
-          if (!trip || !trip.stop_times.length) {
-            listNode.innerHTML = emptyStateHtml(
-              "🚇",
-              trip
-                ? "No stop times reported for this trip."
-                : "This train's raw trip data is no longer available (it may have completed its run)."
-            );
-            return;
-          }
-          listNode.innerHTML = `<ul class="detail-stop-list">${trip.stop_times
-            .map((st) => {
-              const stop = stops.get(st.stop_id);
-              const name = stop ? stop.name : st.stop_id;
-              const when = st.arrival ? hhmmss(st.arrival) : "—";
-              return `<li><span>${escapeHtml(name)}</span><span>${when}</span></li>`;
-            })
-            .join("")}</ul>`;
-        })
-        .catch((err) => {
-          if (cancelled) return;
-          listNode.removeAttribute("aria-busy");
-          listNode.innerHTML = emptyStateHtml("⚠️", `Could not load the full stop list: ${err.message}`);
+      let refreshing = false;
+      const renderStopList = ({ trip, conclusive }, stops) => {
+        listNode.removeAttribute("aria-busy");
+        if (!trip) {
+          listNode.innerHTML = emptyStateHtml(
+            "🚇",
+            conclusive
+              ? "This train is no longer in the realtime trip feed (it may have completed its run)."
+              : "This train is not in the current trip feed page (the feed is stale or truncated), so its stop list is unavailable right now."
+          );
+          return;
+        }
+        if (!trip.stop_times.length) {
+          listNode.innerHTML = emptyStateHtml("🚇", "No stop times reported for this trip.");
+          return;
+        }
+        listNode.innerHTML = `<ul class="detail-stop-list">${trip.stop_times
+          .map((st) => {
+            const stop = stops.get(st.stop_id);
+            const name = stop ? stop.name : st.stop_id;
+            const when = st.arrival ? hhmmss(st.arrival) : "—";
+            return `<li><span>${escapeHtml(name)}</span><span>${when}</span></li>`;
+          })
+          .join("")}</ul>`;
+      };
+      const renderStopListError = (err) => {
+        listNode.removeAttribute("aria-busy");
+        listNode.innerHTML = emptyStateHtml(
+          "⚠️",
+          `The full stop list is unavailable right now: ${err.message}`
+        );
+      };
+      const loadStopList = (tripId) =>
+        Promise.all([loadSubwayTrip(tripId), loadSubwayStops()]).then(([result, stops]) => {
+          if (!cancelled) renderStopList(result, stops);
         });
+      loadStopList(initialRecord.trip_id).catch((err) => {
+        if (!cancelled) renderStopListError(err);
+      });
       return {
         cleanup: () => {
           cancelled = true;
         },
-        // Refresh path: only the ETA/next-stop summary is rebuilt. The full stop list
-        // is keyed on trip_id alone (which never changes for the same trip) and was
-        // already fetched once above, so re-running that fetch and re-flashing its
-        // loading skeleton every ~15s poll cycle would be pure waste.
+        // Refresh path: the ETA/next-stop summary is rebuilt every poll. The stop list
+        // is re-rendered (in place, no skeleton flash) only once the trip cache has
+        // passed its own stale_after, so its times follow the feed instead of freezing
+        // at first click without refetching ~740 trips on every ~15s tick.
         update: (freshRecord) => {
           const fieldsNode = body.querySelector("#subway-summary-fields");
           if (fieldsNode) fieldsNode.innerHTML = subwaySummaryFieldsHtml(freshRecord);
+          if (refreshing || !subwayTripsCacheIsStale()) return;
+          refreshing = true;
+          loadStopList(freshRecord.trip_id)
+            .catch((err) => {
+              if (!cancelled) renderStopListError(err);
+            })
+            .finally(() => {
+              refreshing = false;
+            });
         },
       };
     },
