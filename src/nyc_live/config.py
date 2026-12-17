@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -97,6 +97,17 @@ class Settings(BaseSettings):
     )
 
     live_tests: bool = Field(default=False, alias="NYC_LIVE_TESTS")
+
+    @model_validator(mode="after")
+    def _duckdb_follows_data_dir(self) -> Settings:
+        """Unless NYC_LIVE_DUCKDB_PATH is set, the warehouse lives in NYC_LIVE_DATA_DIR.
+
+        Setting only NYC_LIVE_DATA_DIR used to leave the DuckDB file at ./data, so two
+        processes started from different directories read different warehouses.
+        """
+        if "duckdb_path" not in self.model_fields_set:
+            self.duckdb_path = self.data_dir / "nyc_live.duckdb"
+        return self
 
     @property
     def archive_dir(self) -> Path:
