@@ -141,3 +141,47 @@ Decisions (made autonomously under the user's /goal; logged here, not asked):
 - **Baselines** are same-slot (hour-of-week for hourly metrics, day-of-week for daily ones)
   over 8 weeks of `metric_samples`, and need n ≥ 6. Below that the answer is
   `insufficient_history`, never a guess. Phase 4 backfill provides the history.
+
+### Phase 3 gate: GREEN at `25d68a4` (2026-12-17, clean worktree)
+
+- `just check`: 1188 passed, 72 skipped.
+- `just smoke`: 19 OK, 3 SKIP (key-gated: `ny511_cameras`, `mta_bus`, `ny511_events`).
+- `just test-live`: 67 passed, 2 skipped (bus key not visible to this session; 511NY on
+  request). This includes **tests/coverage: 36/36 questions answered live** (9 from the
+  brief plus 27 added).
+- Lane commits:
+  - `9b451a8` (D: transit, catalog, pytz)
+  - `3f05633` (E: MCP surface)
+  - `ffa215f` (C: compute, unusual, history)
+  - `c498b94` (B: places, now)
+  - `c3e9530`/`3be165b` (coverage suite and join fixes)
+  - `25d68a4` (feed_health compatibility)
+- Headline question, live at 20:12 UTC: `city_now` returned 11 of 13 sections, each with
+  fresh provenance. Bus and 511 are Missing `not_configured`. `is_it_unusual` answers
+  "Cannot tell yet": 19 current values, 0 baselines. Phase 4 backfill is what makes this
+  answerable.
+
+Join findings, all fixed:
+
+- `transit_status` rejected valid lines that had no live trains. It now validates
+  against all 29 NYCT route_ids, checked against the live `routes.txt`.
+- `build_answer` gives a bare Missing synthesized provenance.
+- `locate` read an unregistered boundaries feed as "outside NYC".
+- `is_it_unusual` said "nothing unusual" when zero comparisons were possible.
+- Adding pytz changed `query_warehouse`'s timestamp output. Restored to ISO strings.
+- `feed_health` changed shape in place, which broke the seam tests. It is now additive over
+  the legacy keys.
+- The places↔now import cycle is broken by lazy `semantic` exports.
+
+Decisions:
+
+- `query_warehouse` carries a top-level `deprecation` key; its Envelope keys are unchanged.
+- The MCP stdio client passes the server only HOME/LOGNAME/PATH/SHELL/TERM/USER. In this
+  sandbox that drops the proxy and CA variables, so live stdio runs here must pass them
+  explicitly. Real installs are unaffected.
+
+Carried to later phases:
+
+- README and `docs/mcp.md` still describe the 15-tool surface. They get rewritten in the
+  Phase 8 truth pass (36 tools, 3 resources, 4 prompts).
+- The camera markers on the dashboard don't redraw after a wheel zoom (Phase 7).
