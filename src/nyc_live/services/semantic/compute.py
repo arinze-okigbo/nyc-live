@@ -561,7 +561,9 @@ async def _density(c: _Ctx, defs: list[MetricDef]) -> list[Provenance]:
             )
         return []
     window = max(_MIN_DENSITY_WINDOW, c.now - c.hour)
-    env = density_now(store, window=window, limit=None, now=c.now)
+    cenv = c.envs.get(FeedName.DOT_CAMERAS)
+    cams = list(cenv.records) if cenv is not None and cenv.status != "error" else []
+    env = density_now(store, window=window, limit=None, cameras=cams, now=c.now)
     prov = provenance_from_envelope(env)
     if env.status == "error":
         assert env.error is not None
@@ -628,7 +630,9 @@ _SYNC: dict[str, Callable[[_Ctx, MetricDef], None]] = {
 
 def _feeds_for(d: MetricDef) -> set[FeedName]:
     if d.name.startswith("density."):
-        return {FeedName.BOUNDARIES}  # NTA rollups; density itself is read from the store
+        # NTA rollups need boundaries; camera locations come from the live camera feed
+        # because a read-only reader cannot rely on nyc-vision having filled `cameras`.
+        return {FeedName.BOUNDARIES, FeedName.DOT_CAMERAS}
     if d.name in ("rail.trips_active", "rail.delay_s_median"):
         return set(_RAIL_AGENCY_FEEDS.values())
     if d.name == "rail.alerts_active":

@@ -33,6 +33,31 @@ shutdown.
 The DuckDB store follows the same reader policy as the MCP server
 (`services/registry.py::open_store_for_reader`, described in `docs/mcp.md`): read-only if the
 file exists, created writable once if it does not, and `None` if it cannot be opened at all.
+### Camera density sampler
+
+A real run (not demo, not tests) starts `nyc_dash.density_sampler`. Every
+`NYC_DASH_DENSITY_INTERVAL_S` (default 300 s) it takes a fixed set of
+`NYC_DASH_DENSITY_CAMERAS` (default 24) online DOT cameras, chosen by a hash of their ids so
+the set is stable. It fetches one frame each through the shared frame source (2 s minimum per
+camera), runs YOLO11n on ONNX Runtime on one CPU thread, and spools counts and box statistics
+as Parquet in `$NYC_LIVE_DATA_DIR/density_spool`. Frames are dropped as soon as detection
+returns. Finished days are compacted to one file; days past `NYC_DASH_DENSITY_RETENTION_DAYS`
+(default 56) are deleted.
+
+Same model and thresholds as nyc-vision (conf 0.25, 640 px, NMS IoU 0.7). On 15 real DOT frames
+the ONNX path found 115 boxes and the torch path 113. The model is `models/yolo11n.onnx`
+(AGPL-3.0, see `models/README.md`). If it is missing, the sampler downloads the pinned file and
+checks its SHA-256.
+
+`/api/health` reports the sampler under `density_sampler`: `running` with the last tick's
+frames sampled and failed, or `off` with the reason (switched off with `NYC_DASH_DENSITY=off`,
+no model, onnxruntime missing). While it is off, density keeps answering `not_configured`. It
+never writes made-up samples.
+
+Baselines for "is this unusual" still come from `metric_samples`, which only `nyc-collect`
+writes. Without a collector, crowd answers carry the live counts and a confidence label, and
+the baseline is reported as `insufficient_history`.
+
 With no store the `density` endpoint answers `status="error"`, `error.kind="internal"`.
 
 ## Endpoints

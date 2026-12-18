@@ -110,6 +110,12 @@ Both are cached for 24 h and parsed off the event loop.
 * The legacy API (`https://511ny.org/api/getevents`) has returned the new SPA's HTML since the replatform (around 2026-12-09). The adapter rejects non-feed bodies.
 * The Terms of Use forbid automated extraction outside the agreement, so the new site's backend is **not** used.
 * Both feeds stay `not_configured` until `NY511_API_KEY` is set.
+* The feed URL and its documentation come with NYSDOT's approval; they are not published. Set
+  `NYC_LIVE_NY511_EVENTS_URL` to the approved events URL alongside the key. Until both are
+  right, the adapter names the problem instead of a bare decode error: an HTML page (the
+  retired legacy path), an empty body, XML, or a non-JSON body, each with the HTTP status,
+  content type and size (never the key). Checked 2026-12-18: the Developers page still lists
+  "Traffic events (JSON)" behind the request form, and every legacy path serves the web app.
 
 ## NYC Open Data (Socrata)
 

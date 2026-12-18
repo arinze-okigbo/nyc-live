@@ -94,6 +94,12 @@ NY511_REPLATFORM_NOTE = (
 )
 
 
+def body_summary(resp: httpx.Response) -> str:
+    """Content type and size only: enough to diagnose, never the body or the key."""
+    ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower() or "none"
+    return f"HTTP {resp.status_code}, content-type {ctype}, {len(resp.content)} bytes"
+
+
 def reject_non_feed_body(resp: httpx.Response, *, feed: FeedName, url: str, what: str) -> None:
     """Raise UPSTREAM_PARSE with a reason if ``resp`` is clearly not a JSON feed body.
 
@@ -105,6 +111,15 @@ def reject_non_feed_body(resp: httpx.Response, *, feed: FeedName, url: str, what
     """
     ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
     head = resp.content[:64].lstrip().lower()
+    if not resp.content.strip():
+        raise FeedUnavailable(
+            feed,
+            f"{what} URL returned an empty body (HTTP {resp.status_code}, "
+            f"content-type {ctype or 'none'}). {NY511_REPLATFORM_NOTE}.",
+            kind=ErrorKind.UPSTREAM_PARSE,
+            url=url,
+            upstream_status=resp.status_code,
+        )
     if ctype == "text/html" or head.startswith((b"<!doctype html", b"<html")):
         raise FeedUnavailable(
             feed,
@@ -235,7 +250,7 @@ class Ny511CamerasAdapter:
         except ValueError as exc:
             raise FeedUnavailable(
                 self.name,
-                f"camera list is not valid JSON: {exc}",
+                f"camera list is not valid JSON ({body_summary(resp)}): {exc}",
                 kind=ErrorKind.UPSTREAM_PARSE,
                 url=self.list_url,
                 upstream_status=resp.status_code,
@@ -634,7 +649,7 @@ class NY511EventsAdapter:
         except ValueError as exc:
             raise FeedUnavailable(
                 self.name,
-                f"event list is not valid JSON: {exc}",
+                f"event list is not valid JSON ({body_summary(resp)}): {exc}",
                 kind=ErrorKind.UPSTREAM_PARSE,
                 url=self.source_url,
                 upstream_status=resp.status_code,
@@ -707,6 +722,7 @@ __all__ = [
     "POLYLINE_PRECISION",
     "NY511EventsAdapter",
     "Ny511CamerasAdapter",
+    "body_summary",
     "decode_polyline",
     "event_points",
     "extract_event_rows",

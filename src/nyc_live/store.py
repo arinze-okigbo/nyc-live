@@ -18,6 +18,7 @@ from typing import Any
 
 import duckdb
 
+from nyc_live import density_spool
 from nyc_live.contracts import (
     DUCKDB_SCHEMA,
     PARQUET_ARCHIVE_TABLES,
@@ -83,9 +84,16 @@ class CityEventItem:
 
 
 class Store:
-    def __init__(self, path: Path | str = ":memory:", *, read_only: bool = False) -> None:
+    def __init__(
+        self,
+        path: Path | str = ":memory:",
+        *,
+        read_only: bool = False,
+        density_spool_dir: Path | None = None,
+    ) -> None:
         self.path = Path(path) if path != ":memory:" else None
         self.read_only = read_only
+        self.density_spool_dir = density_spool_dir
         if self.path is not None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
@@ -167,6 +175,10 @@ class Store:
                 for r in rows
             ),
         )
+
+    def density_relation(self) -> str:
+        """`density_samples`, unioned with the lock-free Parquet spool when it has files."""
+        return density_spool.relation_sql(self.density_spool_dir)
 
     def insert_density_samples(self, rows: Iterable[DensitySample]) -> int:
         return self.executemany(

@@ -59,7 +59,7 @@ def test_no_rows_is_not_configured_error(store: Store) -> None:
         assert env.error is not None
         assert env.error.kind == ErrorKind.NOT_CONFIGURED
         assert env.error.feed == FeedName.DENSITY
-        assert "nyc-vision has not produced density samples yet" in env.error.message
+        assert "no camera density samples yet" in env.error.message
 
 
 def test_missing_store_is_internal_error() -> None:

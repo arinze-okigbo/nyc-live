@@ -3,7 +3,14 @@ name = "nyc-dash"
 version = "0.1.0"
 description = "nyc-dash: FastAPI + MapLibre/Deck.gl live dashboard over the nyc-live service layer."
 requires-python = ">=3.12,<3.13"
-dependencies = ["nyc-live", "fastapi>=0.111", "uvicorn[standard]>=0.30"]
+dependencies = [
+    "nyc-live",
+    "fastapi>=0.111",
+    "uvicorn[standard]>=0.30",
+    "onnxruntime>=1.20",
+    "numpy>=1.26",
+    "pillow>=10",
+]
 
 [project.scripts]
 nyc-dash = "nyc_dash.__main__:main"

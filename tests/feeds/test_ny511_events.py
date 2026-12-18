@@ -484,6 +484,24 @@ async def test_html_body_names_the_replatform(
     assert "replatformed" in exc.value.message
 
 
+@pytest.mark.parametrize("body", [b"", b"  \n"])
+async def test_empty_body_is_named_with_status_and_type(
+    client: httpx.AsyncClient, ev_settings: Settings, respx_mock: respx.MockRouter, body: bytes
+) -> None:
+    """An empty 200 used to surface as a bare "Expecting value: line 1 column 1" error."""
+    respx_mock.get(EVENTS_URL).mock(
+        return_value=httpx.Response(200, headers={"content-type": "application/json"}, content=body)
+    )
+    with pytest.raises(FeedUnavailable) as exc:
+        await adapter(client, ev_settings).fetch()
+    assert exc.value.kind is ErrorKind.UPSTREAM_PARSE
+    assert "empty body (HTTP 200, content-type application/json)" in exc.value.message
+    assert "511ny.org/help/24" in exc.value.message
+    key = ev_settings.ny511_api_key
+    assert key
+    assert key not in exc.value.message
+
+
 async def test_xml_body_is_named_not_misparsed(
     client: httpx.AsyncClient, ev_settings: Settings, respx_mock: respx.MockRouter
 ) -> None:

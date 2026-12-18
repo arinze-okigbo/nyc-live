@@ -51,6 +51,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from nyc_dash import api, semantic
 from nyc_dash import demo as demo_mod
 from nyc_dash.api import FEED_KEYS, ROUTE_BY_KEY, ROUTES, FeedRoute, Params
+from nyc_dash.density_sampler import DensitySampler
 from nyc_dash.grid import (
     MAX_ZOOM,
     MIN_ZOOM,
@@ -254,12 +255,17 @@ def create_app(  # noqa: PLR0915
     settings: Settings | None = None,
     static_dir: Path | None = None,
     demo: demo_mod.DemoSnapshot | Path | str | None = None,
+    density_sampler: bool | None = None,
 ) -> FastAPI:
     """Build the dashboard app. Pass `services` to bypass the lifespan (tests).
 
     `demo` (a loaded snapshot or its directory) switches to replay mode: `/api/<feed>`,
     `/api/stream`, `/api/health` and `/api/semantic/*` serve the recorded envelopes and no
     `Services` are ever built, so nothing touches the network.
+
+    `density_sampler` starts the in-process camera density sampler
+    (`nyc_dash.density_sampler`). Default: on when the lifespan builds its own `Services`
+    (a real run), off when tests inject them. It still obeys `NYC_DASH_DENSITY=off`.
     """
     state = _State(services, settings)
     snapshot = (
@@ -273,6 +279,7 @@ def create_app(  # noqa: PLR0915
             log.info("nyc-dash demo mode: replaying %s", snapshot.source)
             yield
             return
+        sampler: DensitySampler | None = None
         try:
             svc = state.get()
             log.info(
@@ -280,8 +287,15 @@ def create_app(  # noqa: PLR0915
                 len(svc.registry.names()),
                 "none" if svc.store is None else ("read-only" if svc.store.read_only else "rw"),
             )
+            run_sampler = density_sampler if density_sampler is not None else state.owned
+            if run_sampler:
+                sampler = DensitySampler(svc)
+                app.state.density_sampler = sampler
+                sampler.start()
             yield
         finally:
+            if sampler is not None:
+                await sampler.stop()
             await state.close()
 
     app = FastAPI(title=TITLE, description=DESCRIPTION, version="0.1.0", lifespan=lifespan)
@@ -326,7 +340,14 @@ def create_app(  # noqa: PLR0915
             if snapshot.health is None:
                 raise HTTPException(status_code=404, detail="no health in the demo snapshot")
             return _recorded(snapshot.health)
-        return JSONResponse(api.health_payload(state.get()), headers={"cache-control": "no-store"})
+        payload = api.health_payload(state.get())
+        sampler: DensitySampler | None = getattr(app.state, "density_sampler", None)
+        payload["density_sampler"] = (
+            sampler.status.as_dict()
+            if sampler is not None
+            else {"state": "off", "message": "not started in this process"}
+        )
+        return JSONResponse(payload, headers={"cache-control": "no-store"})
 
     @app.get(
         "/api/stream",

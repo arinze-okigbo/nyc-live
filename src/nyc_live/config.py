@@ -98,6 +98,16 @@ class Settings(BaseSettings):
 
     live_tests: bool = Field(default=False, alias="NYC_LIVE_TESTS")
 
+    density_spool_dir_override: Path | None = Field(
+        default=None,
+        alias="NYC_LIVE_DENSITY_SPOOL_DIR",
+        description=(
+            "Where lock-free density samples are spooled as Parquet (the in-dashboard "
+            "sampler writes here; every reader unions it with `density_samples`). "
+            "Defaults to $NYC_LIVE_DATA_DIR/density_spool."
+        ),
+    )
+
     @model_validator(mode="after")
     def _duckdb_follows_data_dir(self) -> Settings:
         """Unless NYC_LIVE_DUCKDB_PATH is set, the warehouse lives in NYC_LIVE_DATA_DIR.
@@ -112,6 +122,10 @@ class Settings(BaseSettings):
     @property
     def archive_dir(self) -> Path:
         return self.data_dir / "archive"
+
+    @property
+    def density_spool_dir(self) -> Path:
+        return self.density_spool_dir_override or self.data_dir / "density_spool"
 
 
 @lru_cache(maxsize=1)

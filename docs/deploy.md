@@ -46,6 +46,10 @@ is harmless.
 > the dashboard can't open the file from another process, so they report `no_store`.
 > Run collection between sessions, or point the readers at a copy.
 
+Camera density does not go through that lock. The dashboard's sampler writes Parquet parts
+under `/data/density_spool`, and every reader (dashboard and MCP, both read-only) unions them
+with the `density_samples` table, so density works while both readers hold the file.
+
 Two consequences for compose:
 
 1. The reader policy in `src/nyc_live/services/registry.py::open_store_for_reader` opens the
@@ -72,9 +76,12 @@ from `packages/nyc-collect/src/nyc_collect/cli.py`.
 
 ## A small VPS (1 vCPU, 1 GB)
 
-Memory use of this stack has not been measured. The services are a FastMCP server, a FastAPI
-app and an idle collector with no model in memory, so a 1 GB host is plausible, but add swap
-and watch `docker stats` on the first day before you rely on it.
+Measured 2026-12-18 with `docker stats`: the dash container, with the camera density sampler
+running (24 cameras every 30 s for the test), used 111 MiB. The sampler loads YOLO11n on ONNX
+Runtime, not torch; locally it added about 130 MB to the process (90 MB with its memory arena
+off, which is how it ships) and held flat over 7 ticks. The image is 755 MB. The MCP server
+has not been measured on its own. Add swap and watch `docker stats` on the first day. Set
+`NYC_DASH_DENSITY=off` to drop the sampler if memory is tight.
 
 1. Install Docker Engine and the compose plugin. Open ports 80 and 443 only. The compose file
    binds 8000 and 8080 to `127.0.0.1`, so they are reachable only through the reverse proxy.

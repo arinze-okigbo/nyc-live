@@ -6,6 +6,23 @@ All notable changes to this project are recorded here. The format follows
 
 Every entry below comes from `docs/upgrade-log.md`, except where a commit is named directly. Commit hashes are the ones that log cites or that `git log` shows. The Phase 8 truth pass (2026-12-17) checked the counts and commands in this release against the running code.
 
+## [Unreleased]
+
+### Added
+
+- Camera density without torch: nyc-dash runs YOLO11n on ONNX Runtime in-process and spools
+  counts as Parquet that every reader unions with `density_samples`. This works on the 1 GB
+  production VM, where the dashboard and MCP hold DuckDB read-only. See `docs/dashboard.md`.
+
+### Fixed
+
+- 511NY: an empty response body is now named, with its status and content type, instead of
+  surfacing as a bare JSON decode error. Every non-JSON body error now carries that summary.
+- Crowd and city answers find camera locations from the live camera feed, so density works in
+  a read-only reader where nyc-vision never filled the `cameras` table.
+- The Docker image no longer bakes uv's download cache into a layer (298 MB). It goes from
+  700 MB to 755 MB even with ONNX Runtime and the model added.
+
 ## [0.1.0] - 2026-12-17 (unreleased)
 
 ### Added

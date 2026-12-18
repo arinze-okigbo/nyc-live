@@ -17,6 +17,7 @@ FROM python:3.12-slim
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
 ENV UV_LINK_MODE=copy \
+    UV_NO_CACHE=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=never \
     PYTHONUNBUFFERED=1
@@ -29,6 +30,8 @@ COPY src ./src
 # Every workspace member must be present for uv to resolve the workspace, including
 # nyc-vision, but only the packages named below are installed.
 COPY packages ./packages
+# YOLO11n ONNX for the in-dashboard density sampler (no torch); see models/README.md.
+COPY models ./models
 
 # --package installs one workspace member and its dependencies. --inexact stops each sync from
 # removing what the previous one installed, so the three runs accumulate into one environment.
