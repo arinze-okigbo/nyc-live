@@ -194,3 +194,9 @@ docs/upgrade-log.md.
 - Vision run started 22:40Z: 60 cameras, interval 60s, timeout 110 min, DB data/runs/vision-2026-12-17.duckdb, log scratchpad/vision-run.log. After: `nyc-vision --db ... report` for frame-failure rate; chart.
 - Phase 5 code next (inline): compute.py `_density` -> add NTA rollups (generalize `_assign_boroughs` to kind NTA; BoundaryKind.NTA exists; MetricSample.nta field; density metrics scopes ("camera","nta")); `_feeds_for` density -> {BOUNDARIES}. Confidence from sample_count in density_now/density_history/crowd_level. docs/vision.md: 24h runbook + measured under-2h numbers.
 - Then Phase 6, Phase 7 gate, Phase 8. Upgrade-log needs Phase 7 lane decisions entry (no train motion: data lacks previous stop; alerts badge = disrupted now; ?tab= query; Shift+digit tabs).
+
+## Final checkpoint 2026-12-18 00:35Z
+- All phases closed. Clean gate green (1b724ec/53d0a49): check 1339 passed; smoke 19 OK/3 SKIP; test-live 68 passed.
+- Done-when stranger test passed (docs/evidence/). PR #2 title/body updated with per-phase summary + blocked list; comment posted.
+- Blocked (documented): 24 h vision gate (no persistent machine), MTA bus key not visible, 511NY key-gated, Docker unbuilt, not on PyPI.
+- PR #2 safety-net check-in re-armed (send_later, hourly).
