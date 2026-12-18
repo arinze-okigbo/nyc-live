@@ -30,6 +30,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from nyc_dash import density_sampler
 from nyc_live import services as svc_api
 from nyc_live.contracts import (
     Camera,
@@ -129,6 +130,7 @@ def health_payload(svc: Services) -> dict[str, Any]:
             "read_only": store.read_only if store is not None else None,
         },
         "feeds": [h.model_dump(mode="json") for h in svc.registry.health()],
+        "density_sampler": density_sampler.status_for(svc),
     }
 
 

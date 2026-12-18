@@ -8,7 +8,7 @@ history) we then take mean / max over frames. Camera name and coordinates come f
 fallback so the tools work before that table is populated.
 
 With no rows in the window the result is `status="error"`, `kind=not_configured`,
-saying no density samples have been produced yet. Never an empty success.
+saying nyc-vision has not produced samples yet. Never an empty success.
 """
 
 from __future__ import annotations
@@ -93,10 +93,10 @@ def _error(message: str, kind: ErrorKind) -> Envelope[CameraDensity]:
 
 def _no_samples(window_start: datetime, window_end: datetime) -> Envelope[CameraDensity]:
     return _error(
-        "no camera density samples yet "
-        f"(none between {window_start:%Y-%m-%d %H:%M:%SZ} and "
-        f"{window_end:%Y-%m-%d %H:%M:%SZ}); the nyc-dash sampler writes them every few "
-        "minutes once it has a model (NYC_DASH_DENSITY), or run `just vision run`",
+        "nyc-vision has not produced density samples yet "
+        f"(no density_samples rows between {window_start:%Y-%m-%d %H:%M:%SZ} and "
+        f"{window_end:%Y-%m-%d %H:%M:%SZ}); the nyc-dash density sampler writes them every "
+        "few minutes when it has a model (NYC_DASH_DENSITY), or run `just vision run`",
         ErrorKind.NOT_CONFIGURED,
     )
 

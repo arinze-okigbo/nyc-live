@@ -356,6 +356,18 @@ class SamplerStatus:
         return dict(self.__dict__)
 
 
+_ACTIVE: dict[int, DensitySampler] = {}
+"""Running samplers by `id(services)`, so `/api/health` and the SSE health event agree."""
+
+_NOT_STARTED = {"state": "off", "message": "not started in this process"}
+
+
+def status_for(services: Services) -> dict[str, Any]:
+    """The sampler status for these `Services`, or "not started" (tests, demo, other tools)."""
+    sampler = _ACTIVE.get(id(services))
+    return sampler.status.as_dict() if sampler is not None else dict(_NOT_STARTED)
+
+
 @dataclass
 class DensitySampler:
     services: Services
@@ -460,9 +472,11 @@ class DensitySampler:
 
     def start(self) -> None:
         if self._task is None:
+            _ACTIVE[id(self.services)] = self
             self._task = asyncio.create_task(self._run(), name="nyc-dash-density-sampler")
 
     async def stop(self) -> None:
+        _ACTIVE.pop(id(self.services), None)
         if self._task is not None:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

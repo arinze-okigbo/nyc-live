@@ -290,7 +290,6 @@ def create_app(  # noqa: PLR0915
             run_sampler = density_sampler if density_sampler is not None else state.owned
             if run_sampler:
                 sampler = DensitySampler(svc)
-                app.state.density_sampler = sampler
                 sampler.start()
             yield
         finally:
@@ -340,14 +339,7 @@ def create_app(  # noqa: PLR0915
             if snapshot.health is None:
                 raise HTTPException(status_code=404, detail="no health in the demo snapshot")
             return _recorded(snapshot.health)
-        payload = api.health_payload(state.get())
-        sampler: DensitySampler | None = getattr(app.state, "density_sampler", None)
-        payload["density_sampler"] = (
-            sampler.status.as_dict()
-            if sampler is not None
-            else {"state": "off", "message": "not started in this process"}
-        )
-        return JSONResponse(payload, headers={"cache-control": "no-store"})
+        return JSONResponse(api.health_payload(state.get()), headers={"cache-control": "no-store"})
 
     @app.get(
         "/api/stream",

@@ -234,7 +234,7 @@ def test_density_with_samples_uses_the_service_layer(client: TestClient, store: 
 
 def test_health_reports_every_registered_feed(client: TestClient) -> None:
     body = client.get("/api/health").json()
-    assert set(body) == {"checked_at", "store", "feeds"}
+    assert set(body) == {"checked_at", "store", "feeds", "density_sampler"}
     assert body["store"]["open"] is True
     assert body["store"]["read_only"] is False
     feeds = {f["feed"]: f for f in body["feeds"]}

@@ -103,7 +103,7 @@ def test_aliases_resolve_to_the_same_route(client: TestClient) -> None:
 
 def test_health_endpoint_reports_every_feed(client: TestClient) -> None:
     body = client.get("/api/health").json()
-    assert set(body) == {"checked_at", "store", "feeds"}
+    assert set(body) == {"checked_at", "store", "feeds", "density_sampler"}
     assert body["store"]["open"] is True
     assert body["store"]["read_only"] is True, "the dashboard must open DuckDB read-only"
     feeds = {f["feed"]: f for f in body["feeds"]}
