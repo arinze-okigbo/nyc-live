@@ -235,12 +235,44 @@ had data, and the rush summary.
 
 ### Gate status
 
-**The gate has not been run.** `webcams.nyctmc.org` was blocked from the build sandbox, so no
-frame was ever fetched, no `density_samples` row exists, and `docs/vision-rush.png` does not
-exist. Only the ultralytics weights host and the MTA static GTFS zip on S3 were reachable from
-that sandbox. Nothing in this repository reports a density number measured from a real camera.
-Running the three commands above on a machine with access to the DOT camera host is the
-remaining work for Phase 3.
+**The 24 h gate has not been run.** There is no persistent machine, and cloud sessions end.
+Run the three commands above on any machine that stays up for a day and can reach
+`webcams.nyctmc.org`.
+
+What has been measured: one collection run of under 2 h, on 2026-12-17 from 22:36Z to
+00:25Z, on CPU with `yolo11n.pt`:
+
+```bash
+NYC_VISION_CAMERAS=60 timeout 6600 uv run nyc-vision --db data/runs/vision-2026-12-17.duckdb run
+uv run nyc-vision --db data/runs/vision-2026-12-17.duckdb report --since 2h
+uv run nyc-vision --db data/runs/vision-2026-12-17.duckdb chart --day 2026-12-17 --out docs/vision-partial-2026-12-17.png
+```
+
+The report printed:
+
+```
+frame-fetch failure rate: 0.045% (3/6600 attempts over 60 cameras) [gate: <2% -> PASS]
+       3  upstream_parse: not_jpeg
+coverage: 60 cameras, 6510 frames, 39060 samples spanning 1.82 h (2026-12-17 22:36Z -> 2026-12-18 00:25Z) [gate: >=50 cameras and >=24 h -> FAIL]
+rush profile: 3 hours with data; PM peak 17:00 (person 0.30, vehicle 4.17) [2026-12-17, America/New_York]
+gate: FAIL
+```
+
+- 110 ticks; about 4 to 7 s per tick for 60 cameras on CPU.
+- 6600 attempts minus 3 fetch failures leaves 6597 frames fetched; 87 of those (1.3 %)
+  arrived but could not be decoded: 72 from one camera that sends truncated JPEGs, 15 from another.
+  That leaves the 6510 detected frames. The gate metric counts fetch failures only.
+- The partial chart, `docs/vision-partial-2026-12-17.png`, covers 3 local hours (17:00 to
+  19:00). It shows vehicle detections falling from 4.2 to 3.7 per frame as the PM rush
+  ends. That is not the AM/PM comparison the gate needs.
+- Per-NTA rollups on this data: 60 cameras rolled up into 45 NTAs, each with `n` = the
+  frames behind it.
+- `crowd_level` near St Nicholas Ave @ 181 St (the busiest camera):
+  - 3 cameras within 400 m, 12 frames, confidence `medium` ("only 12 frames in the
+    window").
+  - That camera's own row had confidence `low` (4 frames).
+  - There were no comparisons yet, because the 6-sample baseline needs weeks of the same
+    slot.
 
 ## Privacy
 

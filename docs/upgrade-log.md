@@ -315,3 +315,32 @@ Decisions:
     and on each comparison.
   - `density_now` and `density_history` return the frozen `CameraDensity` records, so
     they carry `sample_count` but no confidence field.
+
+## Phase 5 close (2026-12-18)
+
+The live vision run finished after 110 ticks, 22:36Z to 00:25Z, with 60 cameras on CPU.
+
+- Fetch failure rate: 0.045 %, 3 of 6,600 attempts, all `not_jpeg`. 87 frames could not be
+  decoded, 72 of them from one camera.
+- Totals: 6,510 frames, 39,060 samples.
+- Rollups on this real data cover 45 NTAs. `crowd_level` reports confidence `medium` from
+  12 frames.
+- The full report and commands are in `docs/vision.md` "Gate status".
+
+Decision: Phase 5 is closed as **done except the 24 h gate**. NTA rollups, confidence and
+coverage are built, tested and exercised on real frames. The 24 h, 50-camera gate needs a
+persistent machine, as agreed. It is a runbook and is listed as blocked in
+`docs/verification.md`, never as passed. The partial chart is
+`docs/vision-partial-2026-12-17.png`, labelled 3 of 24 hours.
+
+Phase 8 close: the truth pass is in (`9e904e0`) and the clean-copy gate is green
+(`1b724ec`). The done-when stranger test passed; the evidence is in `docs/evidence/` and
+`docs/verification.md`.
+
+Two test fixes found by the clean gate:
+
+- The real-YOLO test now also skips when torch is absent.
+- The alerts-badge test no longer races the board's first publish.
+
+The sandbox cannot download torch from `download-r2.pytorch.org` (TLS), and Python can't
+verify `unpkg.com`. Both workarounds are in `docs/verification.md`.

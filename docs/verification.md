@@ -76,7 +76,19 @@ tool-level run, `city_now` returned 13 sections with 30 provenance entries, and
 
 ## Phase 5: vision
 
-PHASE5_PLACEHOLDER
+- **NTA rollups and confidence:** code in `958306d` and `6bb2fd3`. Tests:
+  `tests/services/test_semantic_compute.py` (rollup, frame weighting, boundaries down) and
+  `tests/services/test_semantic_unusual.py` (confidence grading, `crowd_level` fields).
+- **Live run (under 2 h, 60 cameras):** fetch failure **0.045 %** (3 of 6,600 attempts);
+  60 cameras, 6,510 frames, 39,060 samples over 1.82 h. Exact commands and output are in
+  `docs/vision.md` "Gate status".
+- **On that data:**
+  - 45 NTAs got rollups.
+  - `crowd_level` returned detections with confidence `medium` (12 frames), a `low` camera
+    row (4 frames), and an honest "no baseline yet".
+- **24 h gate:** not run, because there is no persistent machine. The runbook is in
+  `docs/vision.md`. The partial chart `docs/vision-partial-2026-12-17.png` covers 3 local
+  hours and is labelled as such.
 
 ## Phase 6: distribution
 
