@@ -52,7 +52,7 @@ Two offline replay tests skip because their fixtures were never recorded: the DO
 
 ## Clients
 
-Claude Code over stdio and over authenticated HTTP was tested and showed `Connected` (a wrong token gave HTTP 401). Claude Desktop and Cursor configs are provided but untested. Every form, including the clone-based one, is in `docs/clients.md`. Tool reference: `docs/mcp.md`.
+Claude Code over stdio and over authenticated HTTP was tested and showed `Connected` (a wrong token gave HTTP 401). The Claude Desktop and Cursor config snippets were each tested with a real MCP client (`scripts/test_client_snippets.py`: 4 of 4 connected); the GUI apps themselves were not driven. Every form, including the clone-based one, is in `docs/clients.md`. Tool reference: `docs/mcp.md`.
 
 ## Dashboard
 

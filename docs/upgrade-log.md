@@ -344,3 +344,18 @@ Two test fixes found by the clean gate:
 
 The sandbox cannot download torch from `download-r2.pytorch.org` (TLS), and Python can't
 verify `unpkg.com`. Both workarounds are in `docs/verification.md`.
+
+## Client snippets tested (2026-12-18)
+
+`scripts/test_client_snippets.py` connects a real MCP client to every JSON snippet in
+`docs/clients.md`, against a local `nyc-mcp --http` with a token. All 4 printed
+`OK, 36 tools`:
+
+- Claude Desktop stdio
+- Claude Desktop remote via `mcp-remote`
+- Cursor stdio
+- Cursor URL with headers
+
+Decision: the GUI apps cannot run in this sandbox, so this tests the config content, and
+the docs say so. The 24 h vision gate and the Docker build stay blocked, as already agreed
+in the goal (runbook only, and marked unbuilt).

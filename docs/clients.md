@@ -6,9 +6,17 @@ and `claude mcp list` reported `√ Connected` for each:
 - the HTTP form, against a local `nyc-mcp --http` with a token. With a wrong token,
   `claude mcp list` reported `Failed to connect ... (HTTP 401)`.
 
-Every JSON snippet on this page parses (checked with `json.loads`). Claude Desktop and Cursor
-are GUI apps and were not run here. Their snippets use the same command line as the tested
-stdio form.
+Every JSON snippet on this page was tested with `scripts/test_client_snippets.py` on 2026-12-18. The script fills in the
+placeholders and connects to each snippet with a real MCP client: it spawns the command of
+each stdio snippet and connects to each URL snippet with its headers, against a local
+`nyc-mcp --http` with a token. All 4 completed `initialize` and `tools/list` (36 tools):
+
+- Desktop stdio
+- Desktop remote via `mcp-remote`
+- Cursor stdio
+- Cursor URL with headers
+
+The Claude Desktop and Cursor apps themselves are GUI apps and were not driven.
 
 Two ways to reach the server:
 
@@ -56,7 +64,7 @@ Code's own config in plain text. Keep that file private.
 
 ## Claude Desktop
 
-stdio, in `claude_desktop_config.json`. Untested here (Claude Desktop is a GUI app). Use the
+stdio, in `claude_desktop_config.json`. Snippet tested by the script above, not inside the Desktop app. Use the
 absolute path of `uv`, because Desktop does not inherit your shell PATH.
 
 ```json
@@ -72,8 +80,8 @@ absolute path of `uv`, because Desktop does not inherit your shell PATH.
 
 Restart Claude Desktop after editing. For a remote HTTP server, Desktop's config file takes
 stdio entries only. Add it through Settings, Connectors, or bridge it with `mcp-remote`
-(requires Node; untested here, and bearer headers via `--header` depend on the version of
-`mcp-remote` you get):
+(requires Node). Tested by the script above with the `mcp-remote` that `npx -y` fetched on
+2026-12-18; header handling can differ in other `mcp-remote` versions:
 
 ```json
 {
@@ -95,8 +103,8 @@ stdio entries only. Add it through Settings, Connectors, or bridge it with `mcp-
 
 ## Cursor
 
-Project file `.cursor/mcp.json`, or `~/.cursor/mcp.json` for all projects. Untested here
-(Cursor is a GUI app).
+Project file `.cursor/mcp.json`, or `~/.cursor/mcp.json` for all projects. Both snippets were tested by the script above,
+not inside the Cursor app.
 
 stdio:
 

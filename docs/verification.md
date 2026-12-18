@@ -105,8 +105,16 @@ tool-level run, `city_now` returned 13 sections with 30 provenance entries, and
     Retry-After, 413, open healthz, refusing a non-loopback host without tokens, tool
     timeout).
 - **Claude Code stdio:** `claude mcp add nyc-live -- uv run --directory <repo> nyc-mcp`,
-  then `claude mcp list`, gave `√ Connected` from a temp HOME. Claude Desktop and Cursor
-  are GUI apps and were not run. Their JSON snippets parse.
+  then `claude mcp list`, gave `√ Connected` from a temp HOME.
+- **Claude Desktop and Cursor snippets:** `uv run python scripts/test_client_snippets.py
+  "$PWD" http://127.0.0.1:8794/mcp <token>`, against `nyc-mcp --http` with that token,
+  printed `OK, 36 tools` for all four snippets:
+  - Desktop stdio
+  - Desktop remote via `mcp-remote`
+  - Cursor stdio
+  - Cursor URL with headers
+
+  The apps themselves are GUI apps and were not driven.
 - **Docker:** `deploy/Dockerfile` and `deploy/compose.yaml` are **unbuilt**, because there
   is no Docker daemon here. The Dockerfile's three `uv sync` steps were run outside Docker
   into a fresh environment and install nyc-mcp, nyc-dash and nyc-collect without torch.
