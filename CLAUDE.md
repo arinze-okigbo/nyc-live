@@ -61,3 +61,13 @@ Need a new dependency? Report it; the orchestrator adds it to `pyproject.toml`.
 ## Torch / ultralytics (Phase 3)
 
 Install CPU wheels on Linux via the `pytorch-cpu` index (`[[tool.uv.index]] name = "pytorch-cpu"`, `url = "https://download.pytorch.org/whl/cpu"`, with `torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }` in `[tool.uv.sources]`). On macOS, default wheels include MPS; select the device with `NYC_VISION_DEVICE=mps`.
+
+## Production (branch `claude/confident-tesla-krwwhc` is prod)
+
+Production runs at https://live.arinzeokigbo.com on a GCP e2-micro VM (1 GB RAM plus swap). The VM tracks this branch and redeploys within 10 minutes of the branch head changing, with a health check and rollback. **A push to this branch is a production deploy.**
+
+* Never push a red build. Run the full gate (`just check` on a clean worktree, plus `just smoke`) before every push.
+* Keep these working: the dashboard entrypoint `nyc-dash --host 0.0.0.0 --port 8080`, `GET /api/health`, and in-place DuckDB migration (prod data persists across deploys; schema changes must migrate existing files, never require a wipe).
+* Keep the dashboard image lean: no `nyc-vision`, no torch.
+* New env vars must degrade honestly when unset (`not_configured`, never fake data). Keys are added on the VM only, never in the repo.
+* After each push, add an entry to `docs/upgrade-log.md` saying the change will be live within 10 minutes.

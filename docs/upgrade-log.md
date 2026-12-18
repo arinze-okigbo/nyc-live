@@ -370,3 +370,22 @@ is removed.
 
 Decision: the committed Dockerfile carries no CA lines. A normal network does not need
 them, and baking a proxy CA into a public image would be wrong.
+
+## 2026-12-18 — Production rules recorded
+
+Production is live at https://live.arinzeokigbo.com (GCP e2-micro VM). The VM tracks
+`claude/confident-tesla-krwwhc` and redeploys within 10 minutes of a new head, with a
+health check and rollback. Checked before this push: `/api/health` answered from `dc0b1af`
+with the store open and feeds reporting.
+
+Decision: the prod rules (green gate before every push, keep the `nyc-dash` entrypoint,
+`/api/health` and in-place DuckDB migration, lean image without torch, honest degradation for
+unset env vars, a live-in-10-minutes note after each push) are now in `CLAUDE.md` so every
+later session follows them.
+
+Push: docs only (`CLAUDE.md`, this log). Full gate run first. Live within 10 minutes of the push.
+
+Gate evidence (clean worktree): `just check` exit 0, 1346 passed, 74 skipped; `just smoke`
+20 OK, 2 SKIP (ny511_cameras, ny511_events). `mta_bus` now returns real data (n=1625) because
+`MTA_BUS_TIME_API_KEY` is visible in this session. The docs still list the bus feed as
+key-gated; that wording gets revisited in a later push.
