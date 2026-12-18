@@ -389,3 +389,41 @@ Gate evidence (clean worktree): `just check` exit 0, 1346 passed, 74 skipped; `j
 20 OK, 2 SKIP (ny511_cameras, ny511_events). `mta_bus` now returns real data (n=1625) because
 `MTA_BUS_TIME_API_KEY` is visible in this session. The docs still list the bus feed as
 key-gated; that wording gets revisited in a later push.
+
+## 2026-12-18 — Crowd density on prod, 511NY diagnostics
+
+Asked: fix the 511NY events feed and crowd density on https://live.arinzeokigbo.com.
+
+Crowd density. Prod answered `not_configured` ("nyc-vision has not produced density samples
+yet") because nothing ran a detector there: the dashboard image leaves out torch, the VM has
+1 GB, and (verified with two processes) a DuckDB file held read-only by the dashboard refuses
+any other writer, so even a separate detector container could never insert a row.
+Decisions:
+* Detector: YOLO11n exported to ONNX (`models/yolo11n.onnx`, 10.7 MB, AGPL-3.0 weights, same
+  license exposure nyc-vision already has) on ONNX Runtime, no torch. On 15 real DOT frames:
+  115 boxes vs 113 for the torch path, 90 ms per frame on one thread, 120 MB peak with the
+  memory arena off (torch path 418 MB).
+* Runs inside nyc-dash (`nyc_dash.density_sampler`), on by default when the model resolves,
+  `NYC_DASH_DENSITY=off` to disable. 24 stable cameras every 300 s.
+* Storage: a lock-free Parquet spool (`nyc_live.density_spool`) that every reader unions with
+  `density_samples`. No schema change, so the in-place DuckDB migration is untouched.
+* Semantic density now takes camera locations from the live camera feed, since a read-only
+  reader never had nyc-vision filling `cameras`.
+* Dockerfile: `COPY models` and `UV_NO_CACHE=1`. uv's cache had been baked into the image
+  (298 MB); the image is 755 MB now against 700 MB before, with ONNX Runtime and the model in.
+Evidence: dash on live feeds with a read-only store, 24/24 cameras per tick, `/api/density`
+fresh; a second read-only process got `crowd_level` with confidence "low, 3 frames" and the
+baseline reported as `insufficient_history` (baselines still need `nyc-collect`). Memory flat
+over 7 ticks. Container: 111 MiB, model found at `/app/models`, spool at `/data/density_spool`.
+
+511NY events. Not fixable in code yet. The new 511NY platform issues its feed URL and docs only
+with NYSDOT approval of the Data Feed Request (https://511ny.org/help/24, checked today; it lists
+"Traffic events (JSON)"). The only keyless source is the website's own backend, which the goal
+rules out. Prod's error was a bare JSON decode error; the adapter now names an empty body and
+reports status, content type and size for any non-JSON body (never the key).
+`NYC_LIVE_NY511_EVENTS_URL` takes the approved URL with the key, both on the VM.
+
+Gate (clean worktree at `eed6f45`): `just check` exit 0, 1364 passed, 74 skipped; `just smoke`
+20 OK, 2 SKIP (ny511_cameras, ny511_events). Pushed to `claude/confident-tesla-krwwhc`: live
+within 10 minutes (VM auto-deploy). After deploy, `/api/health` shows `density_sampler` and the
+first density samples arrive about 5 minutes later.
