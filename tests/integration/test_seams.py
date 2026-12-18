@@ -54,7 +54,9 @@ async def test_feed_health_means_the_same_thing_to_nyc_mcp_and_nyc_dash(
     assert isinstance(mcp_payload, dict)
     # feed_health is additive over the legacy shape: dash's keys keep their meaning, and the
     # SemanticAnswer keys sit beside them (Phase 3).
-    assert set(dash_payload) <= set(mcp_payload)
+    # `density_sampler` is the dashboard process's own in-process sampler; nyc-mcp runs none,
+    # so it is the one dash-only key. It reads the same spool either way.
+    assert set(dash_payload) - {"density_sampler"} <= set(mcp_payload)
     assert {"semantic_version", "sections", "provenance"} <= set(mcp_payload)
     assert mcp_payload["store"] == dash_payload["store"]
     mcp_feeds = {f["feed"]: f for f in mcp_payload["feeds"]}
