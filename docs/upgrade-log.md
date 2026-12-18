@@ -359,3 +359,14 @@ verify `unpkg.com`. Both workarounds are in `docs/verification.md`.
 Decision: the GUI apps cannot run in this sandbox, so this tests the config content, and
 the docs say so. The 24 h vision gate and the Docker build stay blocked, as already agreed
 in the goal (runbook only, and marked unbuilt).
+
+## Docker built and run (2026-12-18)
+
+`dockerd` exists in this sandbox and starts when launched by hand, so the earlier "no Docker
+daemon" finding came from not trying to start one. Built `deploy/Dockerfile` with only the
+sandbox proxy CA added in a scratch copy, then ran the containers and the compose stack. The
+evidence is in `docs/verification.md` Phase 6 and `docs/deploy.md`. Every "unbuilt" label
+is removed.
+
+Decision: the committed Dockerfile carries no CA lines. A normal network does not need
+them, and baking a proxy CA into a public image would be wrong.

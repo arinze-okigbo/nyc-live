@@ -115,9 +115,25 @@ tool-level run, `city_now` returned 13 sections with 30 provenance entries, and
   - Cursor URL with headers
 
   The apps themselves are GUI apps and were not driven.
-- **Docker:** `deploy/Dockerfile` and `deploy/compose.yaml` are **unbuilt**, because there
-  is no Docker daemon here. The Dockerfile's three `uv sync` steps were run outside Docker
-  into a fresh environment and install nyc-mcp, nyc-dash and nyc-collect without torch.
+- **Docker (built and run, 2026-12-18):** `dockerd` 29.9.3 could be started in this
+  sandbox after all.
+  - Build: `docker build --build-context ca=/root/.ccr -f <scratch copy> -t nyc-live:dev .`
+    finished in 15 s and produced a 700 MB image. The scratch copy only adds the sandbox
+    proxy CA, and its diff is the 3 lines described in the Dockerfile header. The
+    unmodified file fails only at TLS to PyPI through this proxy.
+  - Container as uid 10001, without torch, running `nyc-mcp --http`:
+    - `/healthz` returned `{"status": "ok", "version": "0.1.0", "tools": 36}`.
+    - `/mcp` returned 401 without a token and 200 for `initialize` with one.
+    - `claude mcp list` showed `√ Connected`.
+    - The token appears 0 times in `docker logs`.
+  - `nyc-dash` container: `/` returned 200, and `/api/citibike` was `fresh`.
+  - Compose (`NYC_MCP_TOKENS=... docker compose -f deploy/compose.yaml up -d --no-build`):
+    - `config -q` is valid.
+    - `init` exited and `mcp` became `(healthy)`.
+    - `dash` on 8080 served `fresh` subway data.
+    - `--profile collect run --rm collect nyc-collect once` wrote rows (449 subway
+      positions, 3 weather observations).
+    - Without `NYC_MCP_TOKENS`, compose refuses to start ("required variable ... missing").
 - **Registry:** `server.json` validates against
   `https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json` with
   `jsonschema`.
@@ -154,6 +170,5 @@ tool-level run, `city_now` returned 13 sections with 30 provenance entries, and
   this session, so the feed reports `not_configured`.
 - **511NY:** needs `NY511_API_KEY` from NYSDOT, so it is key-gated. The keyless website
   backend is deliberately not used.
-- **Docker image:** unbuilt, because there is no daemon.
 - **PyPI:** `nyc-mcp` and `nyc-live` are not published. The quick start installs from
   GitHub with `uvx --from git+...`.

@@ -56,7 +56,7 @@ Every entry below comes from `docs/upgrade-log.md`, except where a commit is nam
 - Packaging and distribution files for this release: `deploy/Dockerfile`,
   `deploy/compose.yaml`, `.dockerignore`, `server.json`, `docs/deploy.md`, `docs/clients.md`,
   `docs/security.md`. `server.json` validates against the registry schema 2025-09-29.
-  The Docker files have not been built.
+  The Docker image and compose stack were built and run on 2026-12-18.
 
 ### Changed
 
@@ -110,7 +110,6 @@ Every entry below comes from `docs/upgrade-log.md`, except where a commit is nam
   60 cameras measured a 0.045 % fetch failure rate (`docs/vision.md`). The owner has no
   persistent machine, so it is documented with a runbook and never reported as passed. A
   60-camera run of under 2 h is in progress; its results go in `docs/upgrade-log.md`.
-- The Dockerfile and compose file are unbuilt.
 - No street-address geocoding. Places resolve from station, NTA, borough, camera and Citi
   Bike names.
 - MTA extension 1005 (track and status text) is not decoded.

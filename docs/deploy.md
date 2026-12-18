@@ -1,13 +1,20 @@
 # Deploying nyc-live
 
-Status of everything on this page: **unbuilt and unrun in the development environment.** No
-Docker daemon was available, so `deploy/Dockerfile` and `deploy/compose.yaml` have never been
-built, and no memory or CPU figure below has been measured. Each file carries the same warning
-at its top. Treat the first build as the test, and report what breaks. Outside Docker, the
-Dockerfile's `uv sync` steps were run against a fresh environment and install all three
-services without torch. `nyc-mcp --http` with `NYC_MCP_TOKENS` was run here too:
-`/healthz` returned 200, `/mcp` returned 401 without a token, and Claude Code connected
-with one.
+Status: **built and run in the development environment on 2026-12-18**, with Docker 29.9.3
+and Compose v5.7.1. Details are in `docs/verification.md`.
+
+- Image: 700 MB. Runs as uid 10001, and torch is not installed.
+- `nyc-mcp --http` in the container:
+  - `/healthz` returns 200.
+  - `/mcp` returns 401 without a token and 200 with one.
+  - Claude Code over HTTP shows `√ Connected`.
+  - The token never appears in the logs.
+- `nyc-dash` in the container served fresh live data.
+- Compose: `init` exited 0, `mcp` reported `healthy`, `dash` served on 8080, and the
+  `collect` profile's `nyc-collect once` wrote rows to the volume.
+- The sandbox build added the proxy CA in a scratch copy of the Dockerfile, as its header
+  explains. On a normal network the file builds as is.
+- No memory or CPU figure on a small VPS has been measured.
 
 What the image contains: `nyc-live` (the shared library), `nyc-mcp`, `nyc-dash` and
 `nyc-collect`. It does not contain `nyc-vision`, torch or ultralytics. The vision pipeline is

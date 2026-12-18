@@ -45,7 +45,7 @@ State on 2026-12-17. `just smoke` printed 19 feeds OK and 3 skipped.
 | `bus_positions` (`mta_bus`) | Blocked | Needs `MTA_BUS_TIME_API_KEY`; reports `not_configured` without it |
 | `traffic_events_511`, 511NY cameras | Blocked | Need `NY511_API_KEY`, issued by NYSDOT on request (https://511ny.org/help/24); report `not_configured` without it |
 | Street-address lookup | Not built | Places resolve from station, neighborhood, borough, camera and Citi Bike names only |
-| Docker image and compose file | Unbuilt | No Docker daemon was available; see `docs/deploy.md` |
+| Docker image and compose file | Works | Built and run here on 2026-12-18: mcp healthy with token auth, dash live, collect wrote rows; see `docs/deploy.md` |
 | Dashboard browser first-paint | Measured in lane runs only | 160 to 276 ms warm, per `docs/upgrade-log.md` (Phase 7) |
 
 Two offline replay tests skip because their fixtures were never recorded: the DOT camera list (`cameras.json`) and a camera frame (`frame.jpg`); see `tests/fixtures/cameras/RECORD.md` and the frame decision in `docs/privacy.md`. Terms for NYC Open Data are not verified; see `docs/data-sources.md`.

@@ -1,7 +1,9 @@
-# UNBUILT IN THE DEVELOPMENT ENVIRONMENT: no Docker daemon was available when this file was
-# written, so the image has never been built or run. Verified outside Docker on 2026-12-17:
-# the three `uv sync --frozen --no-dev [--inexact] --package ...` steps install nyc-mcp,
-# nyc-dash and nyc-collect into a fresh environment, and torch is absent. See docs/deploy.md.
+# Built and run on 2026-12-18 with Docker 29.9.3 and Compose v5.7.1 (`docs/verification.md`).
+# The development sandbox sits behind a TLS-intercepting proxy, so that build used a scratch
+# copy of this file. The copy adds three lines after `FROM` to trust the proxy CA
+# (`COPY --from=ca ...`, `ENV SSL_CERT_FILE=... UV_NATIVE_TLS=1`) and was built with
+# `--build-context ca=<CA dir>`. Nothing else was changed. On a normal network, build this
+# file as is.
 #
 # Build from the repository root:
 #   docker build -f deploy/Dockerfile -t nyc-live .

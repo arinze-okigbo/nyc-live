@@ -1,5 +1,6 @@
-# UNBUILT IN THE DEVELOPMENT ENVIRONMENT: no Docker daemon was available when this file was
-# written. It has never been run. See docs/deploy.md.
+# Run on 2026-12-18 (Compose v5.7.1) with `up -d --no-build` on the image built from
+# deploy/Dockerfile. init exited 0, mcp became healthy, dash served live data, and
+# `--profile collect run --rm collect nyc-collect once` wrote rows. See docs/deploy.md.
 #
 # Usage, from the repository root:
 #   cp .env.example .env     # then set NYC_MCP_TOKENS and NYC_LIVE_USER_AGENT
