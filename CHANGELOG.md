@@ -106,7 +106,8 @@ Every entry below comes from `docs/upgrade-log.md`, except where a commit is nam
 
 ### Not done
 
-- The Phase 5 vision gate (24 h over 50 or more cameras) was not run. The owner has no
+- The Phase 5 vision gate (24 h over 50 or more cameras) was not run. A 1.82 h run over
+  60 cameras measured a 0.045 % fetch failure rate (`docs/vision.md`). The owner has no
   persistent machine, so it is documented with a runbook and never reported as passed. A
   60-camera run of under 2 h is in progress; its results go in `docs/upgrade-log.md`.
 - The Dockerfile and compose file are unbuilt.

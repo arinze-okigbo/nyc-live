@@ -85,8 +85,8 @@ point `--db` at a copy).
 24 h continuous over >= 50 cameras, < 2 % frame-fetch failure, and a chart showing AM
 and PM rush. **It has not been run**: there is no persistent machine to leave it on, so it is
 never reported as passed (`docs/upgrade-log.md`, 2026-12-17). A shorter run, 60 cameras every
-60 s for at most 110 minutes, is in progress and its results are logged there when it ends
-(`docs/vision.md` has the full runbook). On a machine that can reach `webcams.nyctmc.org`:
+60 s for 1.82 h on 2026-12-17, measured a 0.045 % frame-fetch failure rate over 6,600
+attempts (`docs/vision.md` "Gate status" has the output and the full runbook). On a machine that can reach `webcams.nyctmc.org`:
 
 ```bash
 # 1. start the pipeline and leave it for a full local day (plus a little)

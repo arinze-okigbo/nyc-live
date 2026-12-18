@@ -41,7 +41,7 @@ State on 2026-12-17. `just smoke` printed 19 feeds OK and 3 skipped.
 | LIRR, Metro-North, commuter-rail alerts, NYC Ferry | Works | Keyless. Metro-North vehicle positions are mostly missing upstream; see `docs/data-sources.md` |
 | Citi Bike, 311, collisions, permitted events, street closures, inspections, weather, air quality, DOT cameras, boundaries | Works | Keyless |
 | `is_it_unusual` baselines | Works after a backfill or collection | Needs at least 6 same-slot samples; below that it answers "insufficient history". The backfill covers 311 and collisions only |
-| `crowd_level`, `density_now`, `density_history` | Empty until nyc-vision has run | A 60-camera vision run of under 2 h is in progress. The 24 h, 50-camera gate is a runbook in `docs/vision.md` and has not been run, because there is no persistent machine |
+| `crowd_level`, `density_now`, `density_history` | Empty until nyc-vision has run | A 1.8 h live run over 60 cameras (2026-12-17) had a 0.045 % fetch failure rate and filled 45 neighborhood rollups (`docs/vision.md`). The 24 h, 50-camera gate is a runbook in `docs/vision.md` and has not been run, because there is no persistent machine |
 | `bus_positions` (`mta_bus`) | Blocked | Needs `MTA_BUS_TIME_API_KEY`; reports `not_configured` without it |
 | `traffic_events_511`, 511NY cameras | Blocked | Need `NY511_API_KEY`, issued by NYSDOT on request (https://511ny.org/help/24); report `not_configured` without it |
 | Street-address lookup | Not built | Places resolve from station, neighborhood, borough, camera and Citi Bike names only |
