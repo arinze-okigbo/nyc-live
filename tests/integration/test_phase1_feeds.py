@@ -29,7 +29,7 @@ import pytest
 from nyc_live import smoke
 from nyc_live.config import Settings, get_settings
 from nyc_live.contracts import DEFAULT_TTL, ErrorKind, FeedName
-from nyc_live.feeds import ADAPTER_SPECS
+from nyc_live.feeds import ADAPTER_SPECS, KEY_PENDING_FEEDS
 from nyc_live.http import RateLimiter
 from nyc_live.services import build_services, open_services
 from nyc_live.store import Store
@@ -151,6 +151,11 @@ async def test_refresh_all_is_honest_when_every_upstream_is_down(
                     f"{name.value} is key-gated and unset; expected not_configured, "
                     f"got {env.error.kind.value}"
                 )
+                if name in KEY_PENDING_FEEDS:
+                    # 511NY is disabled while its key is unset: left out of health
+                    # entirely (no fetch attempts), still honest on a direct request.
+                    assert name not in health
+                    continue
                 assert not health[name].configured
             else:
                 assert env.error.kind is not ErrorKind.NOT_CONFIGURED
