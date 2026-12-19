@@ -766,3 +766,26 @@ measurement exists.
   `just smoke`: 20 OK, 2 SKIP.
 - Pushed with this entry. It will be live within 10 minutes (VM auto-deploy), and the
   restart comes up with the metric sampler off.
+
+**Mitigation verified on prod (18:43–18:47 UTC):**
+- Sampler reads "switched off"; 20 of 20 feeds fresh (511NY is now hidden by `c52ae94`);
+  homepage 0.21 s.
+- `/api/places/neighborhoods` is fresh with 262 entries.
+- Browser: "astoria" finds 5 neighbourhoods, then stations. No console errors, no overflow at
+  390 px.
+- "Unusual vs baseline" grades 3 figures, using the real backfill history already in the
+  spool.
+
+**Revised read of the outages:**
+- Just before my push was picked up, the previous build ran a normal sampler tick (674
+  rows; backfill skipped by its marker) with responses of 0.5–0.9 s.
+- The outage then ran from 18:30 to 18:42, starting when the VM picked up the push.
+- So the image build and restart on the 1 GB e2-micro is the main cause: about 12 minutes
+  down per deploy today, against 2.5 minutes earlier. The backfill may have added to the
+  17:58 stall.
+- The sampler stays off until measured under a 1 GB cap.
+- Highest-value fix: build the image off the VM (CI to a registry) so a deploy is a pull
+  and a restart.
+
+This entry was committed locally and not pushed on its own, because every push currently
+costs about 12 minutes of downtime. It goes out with the next code push.
