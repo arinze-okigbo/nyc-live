@@ -427,3 +427,15 @@ Gate (clean worktree at `eed6f45`): `just check` exit 0, 1364 passed, 74 skipped
 20 OK, 2 SKIP (ny511_cameras, ny511_events). Pushed to `claude/confident-tesla-krwwhc`: live
 within 10 minutes (VM auto-deploy). After deploy, `/api/health` shows `density_sampler` and the
 first density samples arrive about 5 minutes later.
+
+## 2026-12-19 14:50 UTC: density sampler startup delay (`2dec2ce`)
+
+Approved by the user. The sampler now waits `NYC_DASH_DENSITY_STARTUP_DELAY_S` (default 120 s,
+0 disables) after process start before loading the model and running the first tick. On the
+previous deploy the first tick overlapped feed warm-up and the root page took 25 s and 11 s; the
+delay lets the cold start serve pages first. Unset means the 120 s default; no key involved.
+
+Gate (clean worktree at `2dec2ce`): `just check` exit 0, 1366 passed, 74 skipped; `just smoke`
+20 OK, 2 SKIP (ny511_cameras, ny511_events). Pushed to `claude/confident-tesla-krwwhc`: live
+within 10 minutes (VM auto-deploy). After deploy, `/api/health` shows the sampler message
+"waiting 120 s after startup before the first tick" for about two minutes, then ticks resume.
