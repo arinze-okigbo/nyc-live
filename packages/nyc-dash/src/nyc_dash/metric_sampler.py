@@ -5,7 +5,7 @@ the previous weeks, read from `metric_samples`. Production runs nyc-dash alone, 
 the DuckDB file read-only, with no nyc-collect process, so that table never gained a row
 and every comparison answered `insufficient_history`. This sampler closes the gap:
 
-* every ``NYC_DASH_METRIC_INTERVAL_S`` (default 600 s; 0 turns it off) it computes the
+* every ``NYC_DASH_METRIC_INTERVAL_S`` (default 0 = off; 600 is the intended cadence) it computes the
   catalog metrics with `semantic.compute.current_samples`, from the same cached feeds the
   dashboard already serves (the feed warmer keeps them fresh), so it adds no upstream
   traffic beyond what the cache's TTLs already allow;
@@ -52,7 +52,10 @@ from nyc_live.services.semantic.metrics import MetricSample
 log = logging.getLogger(__name__)
 
 COLLECTOR = "nyc-dash/live"
-DEFAULT_INTERVAL_S = 600.0
+DEFAULT_INTERVAL_S = 0.0
+"""Off by default. On 2026-12-19 the first prod run (backfill, then the first tick) left the
+1 GB e2-micro unresponsive for minutes; it stays opt-in until it is proven inside a 1 GB
+memory and CPU budget. Set NYC_DASH_METRIC_INTERVAL_S=600 to run it."""
 DEFAULT_STARTUP_DELAY_S = 180.0
 DEFAULT_RETENTION_DAYS = 63
 DEFAULT_BACKFILL_WEEKS = 10

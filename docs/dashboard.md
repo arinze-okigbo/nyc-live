@@ -63,7 +63,7 @@ the DuckDB file read-only and no `nyc-collect` runs, so a real run also starts
 `nyc_dash.metric_sampler`:
 
 * After `NYC_DASH_METRIC_STARTUP_DELAY_S` (default 180 s), then every
-  `NYC_DASH_METRIC_INTERVAL_S` (default 600 s; 0 = off), it computes the catalog metrics with
+  `NYC_DASH_METRIC_INTERVAL_S` (default 0, meaning off; set 600 to run it), it computes the catalog metrics with
   `semantic.compute.current_samples` from the dashboard's own cached feeds. That adds no
   upstream traffic beyond the cache TTLs.
 * It writes the rows whose value changed as a Parquet part in
@@ -80,7 +80,7 @@ the DuckDB file read-only and no `nyc-collect` runs, so a real run also starts
 * Finished days are compacted; days past `NYC_DASH_METRIC_RETENTION_DAYS` (default 63) are
   deleted.
 
-Daily 311 and collision metrics can be graded as soon as the backfill lands. Hourly metrics
+The sampler is off by default since the 2026-12-19 prod incident (see `docs/upgrade-log.md`); with it on, daily 311 and collision metrics can be graded as soon as the backfill lands. Hourly metrics
 (trains, alerts, bikes, weather) need `MIN_BASELINE_SAMPLES` (6) samples in the same weekday
 and hour, which takes six weeks of uptime. Until then they stay an honest
 `insufficient_history`. `/api/health` reports the sampler under `metric_sampler`. The read-only

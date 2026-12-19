@@ -659,3 +659,42 @@ smoke`: 20 OK, 2 SKIP (ny511_cameras, ny511_events). Pushed to
 `claude/confident-tesla-krwwhc` together with this entry, so there is one deploy. It will be
 live within 10 minutes (VM auto-deploy). The metric sampler's first tick runs 3 minutes
 after start, and the backfill a few minutes after that.
+
+## 2026-12-19 — Incident: prod unresponsive after the baseline push; metric sampler now opt-in
+
+**What happened** (`9414577`, pushed 17:31 UTC):
+- 17:40–17:53: the site timed out, static files included. That is far longer than the usual
+  2.5-minute deploy restart.
+- 17:53: the new build answered (homepage 0.3 s, feeds recovering).
+- 17:56: the metric sampler's first run began the one-time Socrata backfill.
+- From about 17:58 the VM stopped answering again; it was still down at 18:05.
+
+**Cause, as far as I can see from outside:**
+- The timing points at the metric sampler's first run (backfill, then the first tick).
+- That run came on top of the cold start (feed warmer, density model load) on the 1 GB
+  e2-micro.
+- I cannot see the VM's memory or CPU from here. Locally the same run peaked at 292 MB and
+  took 130 s, but this container has far more CPU and no swap.
+- That local check was not a valid proxy for prod.
+
+**Mitigation:**
+- The sampler is now off by default (`NYC_DASH_METRIC_INTERVAL_S` defaults to 0). That
+  returns the dashboard's background work to the last verified-stable set: warmer and density
+  sampler.
+- The readers (table plus spool), neighbourhood search and the endpoint stay. They do nothing
+  until asked.
+- Any spool files already written on prod are read as history; they are real samples.
+
+**Consequence:** "unusual vs baseline" goes back to honest `insufficient_history` on prod
+until the sampler is proven safe.
+
+**Before re-enabling it:**
+- Run the sampler and the backfill inside a 1 GB, 2-vCPU-burst budget, such as a
+  memory-capped cgroup, with the warmer and density sampler running.
+- Move the backfill out of the web process: a one-shot job, or a low-priority thread with
+  small pages.
+- Re-enable by setting the environment variable on the VM. Do not change the code default.
+
+**Lesson:** a background job's first run on prod must be measured under prod's memory and
+CPU limits, not just locally. On a 1 GB VM, new background work stays opt-in until that
+measurement exists.
