@@ -35,7 +35,9 @@ The DuckDB store follows the same reader policy as the MCP server
 file exists, created writable once if it does not, and `None` if it cannot be opened at all.
 ### Camera density sampler
 
-A real run (not demo, not tests) starts `nyc_dash.density_sampler`. Every
+A real run (not demo, not tests) starts `nyc_dash.density_sampler`. It waits
+`NYC_DASH_DENSITY_STARTUP_DELAY_S` (default 120 s) after process start before loading the
+model, so a cold start serves pages first. Then every
 `NYC_DASH_DENSITY_INTERVAL_S` (default 300 s) it takes a fixed set of
 `NYC_DASH_DENSITY_CAMERAS` (default 24) online DOT cameras, chosen by a hash of their ids so
 the set is stable. It fetches one frame each through the shared frame source (2 s minimum per

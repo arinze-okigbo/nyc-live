@@ -202,6 +202,38 @@ async def test_off_switch_and_missing_model_are_reported(
     assert "does not exist" in missing.status.message
 
 
+def test_startup_delay_defaults_to_two_minutes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NYC_DASH_DENSITY_STARTUP_DELAY_S", raising=False)
+    assert ds.SamplerConfig.from_env().startup_delay_s == 120.0
+    monkeypatch.setenv("NYC_DASH_DENSITY_STARTUP_DELAY_S", "0")
+    assert ds.SamplerConfig.from_env().startup_delay_s == 0.0
+    monkeypatch.setenv("NYC_DASH_DENSITY_STARTUP_DELAY_S", "-5")
+    assert ds.SamplerConfig.from_env().startup_delay_s == 0.0
+
+
+async def test_run_waits_the_startup_delay_before_setup(
+    settings: Settings, fakes: Fakes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc = _services(settings, fakes, Frames())
+    sampler = ds.DensitySampler(
+        svc,
+        config=_cfg(tmp_path, startup_delay_s=120.0, model_path=tmp_path / "nope.onnx"),
+        detector_factory=StubDetector,
+    )
+    slept: list[float] = []
+    seen: list[str] = []
+
+    async def fake_sleep(s: float) -> None:
+        slept.append(s)
+        seen.append(sampler.status.message)
+
+    monkeypatch.setattr(ds.asyncio, "sleep", fake_sleep)
+    await sampler._run()  # pyright: ignore[reportPrivateUsage]
+    assert slept == [120.0]
+    assert "waiting 120 s" in seen[0]
+    assert sampler.status.state == "off" and "does not exist" in sampler.status.message
+
+
 async def test_model_download_is_hash_checked(
     settings: Settings, respx_mock: Any, tmp_path: Path
 ) -> None:

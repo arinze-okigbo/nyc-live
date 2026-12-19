@@ -88,6 +88,9 @@ DEFAULT_CAMERAS = 24
 DEFAULT_INTERVAL_S = 300.0
 DEFAULT_RETENTION_DAYS = 56
 MIN_INTERVAL_S = 30.0
+DEFAULT_STARTUP_DELAY_S = 120.0
+"""Wait after process start before loading the model and running the first tick, so a cold
+start (feed warm-up, first page loads) is not competing with detection on a 1 GB VM."""
 
 
 def _env_int(name: str, default: int, lo: int, hi: int) -> int:
@@ -115,6 +118,7 @@ class SamplerConfig:
     cameras: int
     interval_s: float
     retention_days: int
+    startup_delay_s: float = 0.0
 
     @classmethod
     def from_env(cls) -> SamplerConfig:
@@ -129,6 +133,9 @@ class SamplerConfig:
             ),
             retention_days=_env_int(
                 "NYC_DASH_DENSITY_RETENTION_DAYS", DEFAULT_RETENTION_DAYS, 1, 3660
+            ),
+            startup_delay_s=_env_float(
+                "NYC_DASH_DENSITY_STARTUP_DELAY_S", DEFAULT_STARTUP_DELAY_S, 0.0
             ),
         )
 
@@ -457,6 +464,10 @@ class DensitySampler:
         return len(rows)
 
     async def _run(self) -> None:
+        delay = self.config.startup_delay_s
+        if delay > 0 and self.config.mode != "off":
+            self.status.message = f"waiting {delay:g} s after startup before the first tick"
+            await asyncio.sleep(delay)
         if not await self.setup():
             return
         while True:
