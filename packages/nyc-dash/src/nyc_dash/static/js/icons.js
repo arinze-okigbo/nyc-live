@@ -62,8 +62,34 @@ const ICONS = {
   chart: `<path d="M2.5 13.5h11M4 13V9.5M7.3 13V6M10.6 13V8M13.9 13V4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`,
 };
 
+// Interface-only glyphs: used in panels and search, never drawn on the map, so they stay
+// out of ICONS and out of the map sprite atlas built from it below.
+const UI_ICONS = {
+  check: `<path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+  station: `<circle cx="8" cy="8" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/>`,
+  line: `<path d="M2.5 12.5c3-1 3.5-8 11-9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="2.8" cy="12.4" r="1.4" fill="currentColor"/><circle cx="13.2" cy="3.6" r="1.4" fill="currentColor"/>`,
+  borough: `<path d="M3 4.2 6.4 2.6l3.2 1.6 3.4-1.6v9.2l-3.4 1.6-3.2-1.6L3 13.4V4.2Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M6.4 2.6v9.2M9.6 4.2v9.2" stroke="currentColor" stroke-width="1.1"/>`,
+};
+
+// The page's status vocabulary as shapes (docs/design-brief.md, "Status"): Live is a
+// filled dot, Stale a hollow ring, Down a cross, Awaiting key a dash. Always paired with
+// the word, so the colour (set by the caller's CSS) is never the only cue.
+const STATUS_GLYPHS = {
+  live: `<circle cx="8" cy="8" r="4.2" fill="currentColor"/>`,
+  stale: `<circle cx="8" cy="8" r="3.8" fill="none" stroke="currentColor" stroke-width="1.8"/>`,
+  down: `<path d="m4.4 4.4 7.2 7.2M11.6 4.4l-7.2 7.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+  awaiting: `<path d="M4 8h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
+};
+
+function statusGlyph(kind, className) {
+  const svg = STATUS_GLYPHS[kind];
+  if (!svg) return "";
+  const cls = className ? ` ${className}` : "";
+  return `<svg class="status-glyph${cls}" data-status-glyph="${kind}" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">${svg}</svg>`;
+}
+
 function icon(key, className) {
-  const svg = ICONS[key];
+  const svg = ICONS[key] || UI_ICONS[key];
   if (!svg) return "";
   const cls = className ? ` ${className}` : "";
   return `<svg class="icon${cls}" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">${svg}</svg>`;

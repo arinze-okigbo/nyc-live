@@ -167,7 +167,14 @@ class CachedFeed[RecordT: BaseModel]:
 
     def health(self) -> FeedHealth:
         status: Any
-        if self._snapshot is None and self._last_error is None:
+        if self._snapshot is None and not self.adapter.is_configured():
+            # Key-gated and keyless: say so up front, without waiting for a request to try.
+            status = "error"
+            if self._last_error is None:
+                self._last_error = FeedUnavailable(
+                    self.name, "feed not configured (missing key)", kind=ErrorKind.NOT_CONFIGURED
+                ).to_model()
+        elif self._snapshot is None and self._last_error is None:
             status = "never_fetched"
         elif self._snapshot is None:
             status = "error"

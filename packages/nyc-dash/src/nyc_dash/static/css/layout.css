@@ -74,7 +74,7 @@
 .tab-count[data-status="stale"] { background: var(--stale-tint); color: var(--stale); }
 
 .panel-tabpanel { padding-top: var(--space-2xs); }
-.panel-tabpanel:focus-visible { outline: none; }
+.panel-tabpanel:focus-visible { outline: none; box-shadow: none; }
 .panel-tabpanel:focus-visible > .panel-section:first-child {
   box-shadow: inset 2px 0 0 var(--text);
 }
@@ -202,7 +202,7 @@ body.is-demo #map::after {
     box-shadow: var(--shadow-sheet);
     transition: height var(--duration-base) var(--ease-out);
   }
-  main #panel.is-dragging { transition: none; }
+  main #panel.is-dragging { transition: none; user-select: none; -webkit-user-select: none; }
   main #panel[data-snap="peek"] { overflow-y: hidden; }
 
   .sheet-handle {
@@ -239,14 +239,66 @@ body.is-demo #map::after {
     transition: background-color var(--duration-fast) ease;
   }
   .sheet-handle:hover .sheet-grip { background: var(--muted); }
-  .sheet-handle:focus-visible { outline: none; }
+  .sheet-handle:focus-visible { outline: none; box-shadow: none; }
   .sheet-handle:focus-visible .sheet-grip {
     background: var(--text);
     box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text);
   }
 
-  /* The tab bar sticks under the handle while the sheet scrolls. */
-  .panel-tabs { top: var(--sheet-handle-h); height: calc(var(--tap-target) + 1px); }
+  /* The tab bar sticks under the handle while the sheet scrolls. Four equal 44px
+     targets that share the width, so all four fit from 320px up without scrolling. It
+     is also a drag area for the sheet (layout.js), hence touch-action. */
+  .panel-tabs {
+    top: var(--sheet-handle-h);
+    height: calc(var(--tap-target) + 1px);
+    gap: 0;
+    padding: 0 var(--space-xs);
+    touch-action: none;
+  }
+  .panel-tab {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    min-height: var(--tap-target);
+    gap: var(--space-2xs);
+    padding: 0 var(--space-2xs);
+    white-space: nowrap;
+  }
+  .panel-tab::after { left: var(--space-xs); right: var(--space-xs); }
+
+  /* Peek: the sheet shows the tab bar and the first lines of the Now tab and nothing
+     scrolls, so a swipe anywhere on it moves the sheet (layout.js) instead of fighting
+     a scroll. Half and full scroll normally; drag them by the handle or the tab bar. */
+  main #panel[data-snap="peek"] { touch-action: none; }
+  main #panel { overscroll-behavior: contain; }
+
+  /* Safe areas (notch, home indicator): the sheet's content clears the home indicator
+     and its sides clear rounded corners in landscape. Needs viewport-fit=cover in the
+     viewport meta to be non-zero; harmless (0) without it. */
+  main #panel {
+    padding-left: max(var(--space-xl), env(safe-area-inset-left));
+    padding-right: max(var(--space-xl), env(safe-area-inset-right));
+    padding-bottom: calc(var(--space-2xl) + env(safe-area-inset-bottom));
+  }
+
+  /* The legend sits above the attribution row, never on it: layout.js measures the
+     attribution control's height into --map-attrib-h. */
+  main .map-legend { bottom: calc(var(--sheet-h, 220px) + var(--map-attrib-h, 28px) + var(--space-xs)); }
+  /* Short phone maps (under ~420 px between header and sheet): the zoom/home/link stack
+     fills the left edge, so the legend toggle moves to the top-right corner instead of
+     covering the copy-link control. Zoom buttons stay: pinch needs a single-pointer
+     alternative (WCAG 2.5.1). */
+  @media (max-width: 600px) {
+    main .map-legend {
+      top: var(--space-sm);
+      right: var(--space-sm);
+      left: auto;
+      bottom: auto;
+      max-height: calc(100% - var(--sheet-h, 220px) - 2 * var(--space-sm));
+      overflow: auto;
+    }
+  }
+  #map .maplibregl-ctrl-attrib { max-width: calc(100vw - 2 * var(--space-sm)); }
 
   /* Map chrome stays above the sheet: attribution and any bottom controls ride on it. */
   #map .maplibregl-ctrl-bottom-right,
@@ -291,6 +343,11 @@ body.is-demo #map::after {
   #topbar #shortcuts-button::after { content: ""; position: absolute; inset: -4px; }
   .demo-badge { height: 28px; }
   .demo-badge-long { display: none; }
-  .panel-tabs { gap: var(--space-2xl); }
+}
+
+/* 360px and under: the count badges shrink so "Alerts 12" and "Feeds 3" still fit. */
+@media (max-width: 360px) {
+  .panel-tab { font-size: var(--font-size-label); }
+  .tab-count { min-width: 16px; height: 16px; line-height: 16px; padding: 0 var(--space-3xs); }
 }
 #connection-badge[data-mode="demo"]::before { background: var(--demo); }

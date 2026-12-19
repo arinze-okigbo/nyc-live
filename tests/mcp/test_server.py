@@ -369,7 +369,9 @@ async def test_feed_health_lists_every_feed_and_flags_key_gated(mcp: Client) -> 
     feeds = {h["feed"]: h for h in out["feeds"]}
     assert {"dot_cameras", "mta_subway", "mta_bus", "ny511_cameras", "citibike"} <= set(feeds)
     assert feeds["mta_bus"]["configured"] is False
-    assert feeds["mta_bus"]["status"] == "never_fetched"
+    # Keyless feeds say so up front rather than "never_fetched" (2026-12-19).
+    assert feeds["mta_bus"]["status"] == "error"
+    assert feeds["mta_bus"]["last_error"]["kind"] == "not_configured"
     assert out["store"]["open"] is True and out["store"]["read_only"] is False
     await call(mcp, "citibike_status")
     out = await call(mcp, "feed_health_v0")

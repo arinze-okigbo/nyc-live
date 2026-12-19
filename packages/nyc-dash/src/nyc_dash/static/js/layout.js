@@ -8,7 +8,7 @@
  *   window.linesNotGood  number of subway lines not in good service (set by the panels
  *                        code). Missing or non-numeric means no count badge on the tab.
  * Globals it defines:
- *   selectSidebarTab(name, opts)   "now" | "alerts" | "layers"
+ *   selectSidebarTab(name, opts)   "now" | "alerts" | "layers" | "feeds"
  *   setSheetSnap(snap)             "peek" | "half" | "full"; a no-op on desktop
  */
 
@@ -36,7 +36,7 @@ const SHEET_FLICK_SPEED = 0.5;
 const LINES_NOT_GOOD_POLL_MS = 2000;
 
 let currentTab = DEFAULT_TAB;
-const tabScroll = { now: 0, alerts: 0, layers: 0 };
+const tabScroll = { now: 0, alerts: 0, layers: 0, feeds: 0 };
 let sheetSnap = "peek";
 let sheetPeekPx = SHEET_PEEK_FALLBACK_PX;
 let sheetMedia = null;
@@ -108,7 +108,7 @@ function isTypingElement(node) {
   return node.tagName === "INPUT" || node.tagName === "TEXTAREA" || node.tagName === "SELECT";
 }
 
-// Shift+1/2/3 select a tab. Plain digits already toggle layers (app.js), so the tabs
+// Shift+1/2/3/4 select a tab. Plain digits already toggle layers (app.js), so the tabs
 // take the shifted row; matched on `code`, not `key`, because Shift+1 is "!" on US
 // layouts and something else elsewhere. Same guards as app.js's shortcut layer: never
 // while typing, never with Ctrl/Cmd/Alt, never while the help dialog is open.
@@ -168,16 +168,21 @@ function sheetAvailablePx() {
   return main ? main.clientHeight : window.innerHeight;
 }
 
-// Peek shows the handle, the search box, the tab bar and the "Right now" row. Measured
-// from the live layout whenever the Now tab is showing (the row's height depends on the
-// font and on what the tiles say), remembered for the other tabs.
+// Peek shows the handle, the search box, the tab bar and the first lines of the Now tab:
+// the first row of the 2x2 "Right now" grid (trains and disruptions). Measured from the
+// live layout whenever the Now tab is showing (the row's height depends on the font and
+// on what the tiles say), remembered for the other tabs, and never more than
+// SHEET_PEEK_MAX_RATIO of the screen so the map stays the first thing people see.
+const SHEET_PEEK_MAX_RATIO = 0.45;
 function measureSheetPeek() {
   const panel = el("panel");
-  const grid = document.querySelector("#tabpanel-now .now-grid");
-  if (!panel || !grid || grid.offsetParent === null) return sheetPeekPx;
+  const tile = document.querySelector("#tabpanel-now .now-grid > .now-tile");
+  if (!panel || !tile || tile.offsetParent === null) return sheetPeekPx;
   const panelTop = panel.getBoundingClientRect().top;
-  const bottom = grid.getBoundingClientRect().bottom - panelTop + panel.scrollTop;
-  if (bottom > 0) sheetPeekPx = Math.round(bottom + 12);
+  const bottom = tile.getBoundingClientRect().bottom - panelTop + panel.scrollTop;
+  if (bottom > 0) {
+    sheetPeekPx = Math.round(Math.min(bottom + 12, sheetAvailablePx() * SHEET_PEEK_MAX_RATIO));
+  }
   return sheetPeekPx;
 }
 
@@ -242,29 +247,49 @@ function nearestSnap(px, velocity) {
   return SHEET_SNAPS[best];
 }
 
+// Where a drag may start: the handle always; the tab bar always (it never scrolls); and
+// anywhere on the sheet while it is peeked, because a peeked sheet has nothing to scroll.
+// Half and full sheets scroll their content, so a drag there starts only from the handle
+// or the tab bar: the content's own scroll never fights the sheet.
+function canStartSheetDrag(target) {
+  if (!target || !target.closest) return false;
+  if (target.closest("#sheet-handle") || target.closest("#panel-tabs")) return true;
+  if (sheetSnap !== "peek") return false;
+  // Text entry keeps its own gestures (caret placement, selection).
+  return !target.closest("input, textarea, select");
+}
+
 function initSheetDrag(handle) {
+  const panel = el("panel");
   let drag = null;
-  handle.addEventListener("pointerdown", (ev) => {
+  let suppressClickUntil = 0;
+  panel.addEventListener("pointerdown", (ev) => {
     if (!isSheetLayout() || (ev.pointerType === "mouse" && ev.button !== 0)) return;
-    const panel = el("panel");
+    if (!canStartSheetDrag(ev.target)) return;
     drag = {
       id: ev.pointerId,
       startY: ev.clientY,
-      startH: panel ? panel.getBoundingClientRect().height : sheetHeightFor(sheetSnap),
+      startH: panel.getBoundingClientRect().height,
       lastY: ev.clientY,
       lastT: ev.timeStamp,
       velocity: 0,
       moved: false,
+      scrollTop: panel.scrollTop,
     };
-    handle.setPointerCapture(ev.pointerId);
   });
-  handle.addEventListener("pointermove", (ev) => {
+  panel.addEventListener("pointermove", (ev) => {
     if (!drag || ev.pointerId !== drag.id) return;
     const dy = ev.clientY - drag.startY;
     if (!drag.moved && Math.abs(dy) < SHEET_DRAG_THRESHOLD_PX) return;
     if (!drag.moved) {
       drag.moved = true;
-      el("panel").classList.add("is-dragging");
+      panel.classList.add("is-dragging");
+      // Capture only once it is a drag, so a plain tap still clicks what it landed on.
+      try {
+        panel.setPointerCapture(ev.pointerId);
+      } catch (_err) {
+        /* the pointer may already be gone */
+      }
     }
     const dt = Math.max(ev.timeStamp - drag.lastT, 1);
     drag.velocity = (ev.clientY - drag.lastY) / dt;
@@ -272,27 +297,35 @@ function initSheetDrag(handle) {
     drag.lastT = ev.timeStamp;
     const height = Math.min(Math.max(drag.startH - dy, sheetHeightFor("peek")), sheetHeightFor("full"));
     applySheetHeight(height);
+    // A drag moves the sheet, never its content (no selection autoscroll either).
+    if (panel.scrollTop !== drag.scrollTop) panel.scrollTop = drag.scrollTop;
+    ev.preventDefault();
   });
   const finish = (ev) => {
     if (!drag || ev.pointerId !== drag.id) return;
     const wasDrag = drag.moved;
     const velocity = drag.velocity;
     drag = null;
-    const panel = el("panel");
     panel.classList.remove("is-dragging");
-    if (!wasDrag) return; // a tap: the click handler cycles
-    handle.dataset.suppressClick = "1";
+    if (!wasDrag) return; // a tap: the click handler (handle) or the control itself acts
+    suppressClickUntil = performance.now() + 400;
     setSheetSnap(nearestSnap(panel.getBoundingClientRect().height, velocity));
   };
-  handle.addEventListener("pointerup", finish);
-  handle.addEventListener("pointercancel", finish);
-  handle.addEventListener("click", () => {
-    if (handle.dataset.suppressClick) {
-      delete handle.dataset.suppressClick;
-      return;
-    }
-    cycleSheet();
-  });
+  panel.addEventListener("pointerup", finish);
+  panel.addEventListener("pointercancel", finish);
+  // The click that ends a drag is not a tap on whatever was under the finger.
+  panel.addEventListener(
+    "click",
+    (ev) => {
+      if (performance.now() < suppressClickUntil) {
+        suppressClickUntil = 0;
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+    },
+    true
+  );
+  handle.addEventListener("click", () => cycleSheet());
   handle.addEventListener("keydown", (ev) => {
     if (ev.key === "ArrowUp") stepSheet(1);
     else if (ev.key === "ArrowDown") stepSheet(-1);
@@ -301,6 +334,35 @@ function initSheetDrag(handle) {
     else return;
     ev.preventDefault();
   });
+}
+
+// The MapLibre attribution is created by app.js once the map loads, and its height
+// changes when it expands, collapses or wraps. Its measured height goes into
+// --map-attrib-h on <main>, so layout.css keeps the legend above it on a phone.
+function watchAttribution() {
+  const main = document.querySelector("main");
+  const mapNode = el("map");
+  if (!main || !mapNode || typeof ResizeObserver !== "function") return;
+  let observed = null;
+  const measure = () => {
+    const ctrl = mapNode.querySelector(".maplibregl-ctrl-bottom-right");
+    if (!ctrl) return;
+    const h = Math.ceil(ctrl.getBoundingClientRect().height);
+    main.style.setProperty("--map-attrib-h", `${h}px`);
+  };
+  const attach = () => {
+    const ctrl = mapNode.querySelector(".maplibregl-ctrl-bottom-right");
+    if (!ctrl || ctrl === observed) return false;
+    observed = ctrl;
+    new ResizeObserver(measure).observe(ctrl);
+    measure();
+    return true;
+  };
+  if (attach()) return;
+  const mo = new MutationObserver(() => {
+    if (attach()) mo.disconnect();
+  });
+  mo.observe(mapNode, { childList: true, subtree: true });
 }
 
 // Keyboard and screen-reader users can reach every control in the sheet: moving focus
@@ -350,7 +412,8 @@ function initSheet() {
     sheetMedia.addEventListener("change", onSheetMediaChange);
   }
   const handle = el("sheet-handle");
-  if (handle) initSheetDrag(handle);
+  if (handle && el("panel")) initSheetDrag(handle);
+  watchAttribution();
   const panel = el("panel");
   if (panel) panel.addEventListener("focusin", onPanelFocusIn);
   window.addEventListener("resize", () => {
@@ -359,7 +422,7 @@ function initSheet() {
     }
   });
   setSheetSnap("peek");
-  // The Right-now row grows once its numbers land; re-measure peek when it does.
+  // The Right-now tiles grow once their numbers land; re-measure peek when they do.
   const grid = document.querySelector("#tabpanel-now .now-grid");
   if (grid && typeof ResizeObserver === "function") {
     new ResizeObserver(() => {

@@ -113,3 +113,10 @@ async def test_refresh_expired_survives_a_failing_feed(clock: _Clock) -> None:
     await reg.refresh_expired()
     status = {h.feed: h.status for h in reg.health()}
     assert status[FeedName.METRO_NORTH] == "error" and status[FeedName.LIRR] == "fresh"
+
+
+def test_unconfigured_feed_reports_not_configured_without_a_request() -> None:
+    feed: CachedFeed[Camera] = CachedFeed(_Adapter(FeedName.NY511_EVENTS, 120, configured=False))
+    h = feed.health()
+    assert h.status == "error" and not h.configured
+    assert h.last_error is not None and h.last_error.kind.value == "not_configured"

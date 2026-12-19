@@ -79,10 +79,13 @@
    search result's kind badge matches its map pin. (Citi Bike was #104281, a navy that
    measured 1.7:1 on --panel and was effectively invisible; it now uses the layer's own
    #72a8e2, 6.9:1.) */
-.search-result-kind[data-kind="subway"] { color: var(--brand); border-color: var(--brand); }
+/* Kind badges are neutral: amber is reserved for "live" and the current selection. */
+.search-result-kind[data-kind="subway"] { color: var(--text); border-color: var(--muted); }
+.search-result-kind[data-kind="line"] { color: var(--text); border-color: var(--muted); }
+.search-result-kind[data-kind="borough"] { color: var(--muted); border-color: var(--muted); }
 .search-result-kind[data-kind="citibike"] { color: #72a8e2; border-color: #72a8e2; }
 .search-result-kind[data-kind="cameras"] { color: var(--muted); border-color: var(--muted); }
-.search-result-kind[data-kind="bus_route"] { color: var(--brand); border-color: var(--brand); }
+.search-result-kind[data-kind="bus_route"] { color: #2dbeb4; border-color: #2dbeb4; }
 
 .search-result-text {
   display: flex;
@@ -191,3 +194,33 @@
 @media (max-width: 900px) {
   .bus-route-filter-clear { width: var(--tap-target); height: var(--tap-target); }
 }
+
+/* Line bullet: the route letter in the MTA's own colour, as on station signage. */
+.search-line-bullet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  margin-right: 6px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: 1px;
+}
+
+/* Freshness of the feed each result was read from: status as glyph + word. */
+.search-result-fresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.search-result-fresh .status-glyph { width: 9px; height: 9px; }
+.search-result-fresh[data-status="live"] .status-glyph { color: var(--fresh); }
+.search-result-fresh[data-status="stale"] .status-glyph { color: var(--stale); }

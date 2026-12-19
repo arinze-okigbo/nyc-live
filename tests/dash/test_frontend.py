@@ -139,7 +139,8 @@ def test_deck_layers_cover_the_brief() -> None:
 
 def test_error_status_hides_the_layer_and_stale_shows_last_good() -> None:
     assert 'if (entry.envelope.status === "error") continue;' in APP_JS
-    assert "last good ${hhmmss(envelope.fetched_at)}" in APP_JS
+    # Stale times are New York times since the hero lane (status-panel.js / hero.js nycTime).
+    assert "last good ${nycTime(envelope.fetched_at)}" in APP_JS
     assert "envelope.error.message" in APP_JS
 
 
@@ -483,25 +484,21 @@ def test_search_kind_badge_css_exists_for_cameras_and_bus_routes() -> None:
     assert '.search-result-kind[data-kind="bus_route"]' in STYLE
 
 
-def test_detail_panel_has_a_focus_trap_and_restores_focus_on_close() -> None:
-    """The click-detail panel behaves like a modal overlay (map-layers.js's
-    handleMapClick and search.js's selectSearchResult both open it over the map/sidebar),
-    so it needs: (1) ARIA modal semantics, (2) a Tab/Shift+Tab focus trap so keyboard
-    users can't tab out into the content it's covering, and (3) focus restored to
-    whatever triggered it when it closes, instead of dropping to document.body."""
+def test_detail_panel_is_a_labelled_region_and_restores_focus_on_close() -> None:
+    """The detail drawer is a labelled, NON-modal region (UI upgrade, Lane MAP: the map
+    and sidebar stay usable while it is open, so it must not trap focus or hide the page
+    from assistive tech as an aria-modal dialog would). Escape closes it (app.js), and
+    focus is restored to whatever triggered it, or to the map canvas when a marker
+    click opened it, instead of dropping to document.body."""
     detail_js = (STATIC_DIR / "js" / "detail-panel.js").read_text()
-    # ARIA modal semantics, set on open.
-    assert 'panel.setAttribute("role", "dialog");' in detail_js
-    assert 'panel.setAttribute("aria-modal", "true");' in detail_js
+    assert 'panel.setAttribute("role", "region");' in detail_js
+    assert 'panel.removeAttribute("aria-modal");' in detail_js
+    assert 'panel.setAttribute("aria-modal", "true");' not in detail_js
     assert 'panel.setAttribute("aria-labelledby", "detail-panel-title");' in detail_js
     assert 'id="detail-panel-title"' in detail_js
-    # Tab trap: a keydown listener that wraps focus at the panel's first/last
-    # focusable element, attached directly to the panel so it only ever fires while
-    # focus is already inside it.
-    assert "function trapPanelFocus(ev)" in detail_js
-    assert 'if (ev.key !== "Tab") return;' in detail_js
+    assert "function trapPanelFocus(ev)" not in detail_js
     assert "function panelFocusableElements(panel)" in detail_js
-    assert 'panel.addEventListener("keydown", trapPanelFocus);' in detail_js
+    assert "function mapFocusTarget()" in detail_js
     # Focus restoration: the trigger is captured on open and restored on a real close,
     # but not when one panel is immediately replaced by another (there is nothing to
     # restore to there -- focus is about to move into the new panel instead).
@@ -530,9 +527,14 @@ def test_map_view_is_deep_linkable_via_the_url_hash() -> None:
     view; an absent or malformed hash must fall back to NYC rather than crash."""
     assert "function parseHashView()" in APP_JS
     assert "function writeHashView()" in APP_JS
-    assert "function scheduleHashUpdate()" in APP_JS
+    # Lane MAP: takes the moveend event so a default re-fit never writes a hash.
+    assert "function scheduleHashUpdate(ev)" in APP_JS
     assert 'map.on("moveend", scheduleHashUpdate);' in APP_JS
     assert 'history.replaceState(null, "", hash);' in APP_JS
+    # Lane MAP: with no hash the page opens fitted to the five boroughs, and that
+    # default fit never writes a hash (it is fitted before the moveend listener).
+    assert "const NYC_BOUNDS = [" in APP_JS
+    assert "frameNyc();" in APP_JS
     assert "history.pushState(" not in APP_JS
     assert "clearTimeout(hashUpdateTimer);" in APP_JS
     assert "setTimeout(writeHashView, HASH_UPDATE_DEBOUNCE_MS);" in APP_JS
@@ -776,8 +778,11 @@ def test_global_shortcut_map_covers_search_layers_recenter_and_borough() -> None
     assert "const checkbox = el(`toggle-${feed.key}`);" in app_js
     assert "checkbox.click();" in app_js
     assert "function digitLayerIndex(key)" in app_js
-    # recenter uses the same target as map-layers.js's own recenter control.
-    assert "map.flyTo({ center: [NYC.longitude, NYC.latitude], zoom: NYC.zoom });" in app_js
+    # Lane MAP: `h` (and `r`) go home to the same five-borough framing as the initial
+    # view and the map's home button; `l` copies the shareable link.
+    assert "h: recenterMap," in app_js
+    assert "l: copyLinkShortcut," in app_js
+    assert "if (!frameNyc({ animate: true })) return false;" in app_js
     # borough cycle walks state.js's canonical list, "all" first, and wraps.
     assert 'const BOROUGH_CYCLE = ["all", ...BOROUGHS];' in app_js
     assert "BOROUGH_CYCLE[(current + 1) % BOROUGH_CYCLE.length]" in app_js
@@ -869,7 +874,10 @@ def test_inspection_clean_visit_reads_as_a_result_not_as_missing_data() -> None:
     ARIA path: that is reserved for the one-time record-gone transition, and this string
     is static content re-rendered unchanged on every poll."""
     detail_js = (STATIC_DIR / "js" / "detail-panel.js").read_text()
-    assert 'emptyStateHtml("\u2705", "No violations were cited on this inspection.")' in detail_js
+    # Lane MAP: the emoji became the shared SVG check glyph (no emoji icons).
+    assert (
+        'emptyStateHtml(icon("check"), "No violations were cited on this inspection.")' in detail_js
+    )
     violations_fn = detail_js[detail_js.index("function inspectionViolationsHtml(record) {") :]
     violations_fn = violations_fn[: violations_fn.index("\n}\n")]
     assert "{ live: true }" not in violations_fn
@@ -1106,7 +1114,8 @@ def test_critical_violations_are_never_signalled_by_colour_alone() -> None:
     rule = rule[: rule.index("}")]
     assert "border-left-color: var(--error);" in rule
     detail_js = (STATIC_DIR / "js" / "detail-panel.js").read_text()
-    assert '<span aria-hidden="true">⚠️</span>' in detail_js
+    # Lane MAP: the emoji marker became the shared SVG alert glyph (aria-hidden via icon()).
+    assert 'icon("alert", "inspection-critical-glyph")' in detail_js
     assert "inspection-violation-flag" in detail_js
 
 

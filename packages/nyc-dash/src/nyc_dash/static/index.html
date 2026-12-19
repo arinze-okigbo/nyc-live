@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>nyc-live dashboard</title>
     <!-- Inline SVG favicon, no separate binary asset: a "live pulse" dot (the app's own
          gold subway/live-marker color, #f4d35e, on the same dark chrome background,
@@ -62,7 +62,7 @@
       <!-- Hero strip (hero.js): the NYC clock and one sentence about the city built only
            from live or stale envelopes, plus how fresh they are. Static text until data. -->
       <div id="hero" class="hero">
-        <time id="hero-clock" class="hero-clock" aria-label="Time in New York"></time>
+        <time id="hero-clock" class="hero-clock"></time>
         <p id="hero-summary" class="hero-summary">Reading the city's feeds…</p>
       </div>
       <!-- Demo mode label (layout.js fills it from GET /api `demo`); hidden on live data.
@@ -81,7 +81,7 @@
         <p id="demo-popover-recorded" class="demo-popover-recorded"></p>
         <p id="demo-popover-note" class="demo-popover-note"></p>
       </div>
-      <div id="status-chip" class="status-chip" role="status" aria-live="polite">
+      <div id="status-chip" class="status-chip">
         <span id="connection-badge" class="badge" data-mode="connecting">connecting…</span>
         <span id="health-badge" class="badge" data-status="loading">feeds…</span>
       </div>
@@ -288,22 +288,22 @@
             Citi Bike: hexagon or dock, brighter = more bikes available</li>
           <li><span class="swatch" style="background:#d03b3b"></span> 311 service request</li>
           <li><span class="swatch heat"></span> camera crowd density (people + vehicles)</li>
-          <li><span class="swatch" style="background:#8d99ae"></span> DOT camera (dim = offline)</li>
+          <li><span class="swatch" style="background:#8d99ae"></span> DOT camera (hollow ring = offline)</li>
           <li><span class="swatch" style="background:#d03b3b"></span>out now
             <span class="swatch" style="background:#d97f24"></span>scheduled
-            elevator / escalator outage</li>
-          <li><span class="swatch ramp" style="background:linear-gradient(90deg,#ee352e,#0039a6,#fccc0a)"></span>
-            bus, coloured by the subway line it parallels (yellow when unmatched)</li>
+            elevator / escalator outage (hollow ring = scheduled)</li>
+          <li><span class="swatch" style="background:#2dbeb4"></span>
+            bus (one teal for every route; search a route to highlight it)</li>
           <li><span class="swatch" style="background:#d03b3b"></span>major
             <span class="swatch" style="background:#d97f24"></span>minor
-            <span class="swatch" style="background:#898781"></span>unranked traffic incident</li>
+            <span class="swatch" style="background:#898781"></span>unranked traffic incident (hollow ring = unranked)</li>
           <li><span class="swatch" style="background:#2ecc71"></span>A
             <span class="swatch" style="background:#d97f24"></span>B
             <span class="swatch" style="background:#ef476f"></span>C
-            <span class="swatch" style="background:#898781"></span>ungraded restaurant</li>
+            <span class="swatch" style="background:#898781"></span>ungraded restaurant (grade letter in the disc at street zoom)</li>
           <li><span class="swatch" style="background:#2ecc71"></span>good
             <span class="swatch" style="background:#d97f24"></span>moderate
-            <span class="swatch" style="background:#d03b3b"></span>unhealthy air quality (US EPA AQI)</li>
+            <span class="swatch" style="background:#d03b3b"></span>unhealthy air quality (US EPA AQI; the number shows in the disc at street zoom)</li>
         </ul>
         <div id="shortcuts-body"></div>
         <!-- Static, not part of app.js's renderShortcutsBody(): layout.js owns these keys.
@@ -314,6 +314,7 @@
           <li><span class="shortcut-keys"><kbd>Shift</kbd><kbd>2</kbd></span><span class="shortcut-desc">Show the Alerts tab</span></li>
           <li><span class="shortcut-keys"><kbd>Shift</kbd><kbd>3</kbd></span><span class="shortcut-desc">Show the Layers tab</span></li>
           <li><span class="shortcut-keys"><kbd>Shift</kbd><kbd>4</kbd></span><span class="shortcut-desc">Show the Feeds tab</span></li>
+          <li><span class="shortcut-keys"><kbd>P</kbd></span><span class="shortcut-desc">Pause or resume live updates</span></li>
           <li><span class="shortcut-keys"><kbd>←</kbd><span class="shortcut-key-sep">/</span><kbd>→</kbd></span><span class="shortcut-desc">Move between tabs while a tab has focus (<kbd>Home</kbd> / <kbd>End</kbd> jump to the first / last)</span></li>
         </ul>
         <p class="shortcuts-foot">

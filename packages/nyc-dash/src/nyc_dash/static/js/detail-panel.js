@@ -185,7 +185,14 @@ function applyBuildResult(result) {
 // "feed unavailable" / "not in current page". Nothing latches: the tracked identity
 // survives every missing state so the panel recovers when the record returns.
 function refreshOpenDetailPanel(feedKey, envelope) {
+  // A `?sel=` link waits for its feed's first envelope (restorePendingSelection below);
+  // this is the one hook every feed refresh already passes through.
+  if (pendingSelection && pendingSelection.feedKey === feedKey) {
+    restorePendingSelection(envelope);
+    return;
+  }
   if (!openPanelFeedKey || openPanelFeedKey !== feedKey) return;
+  renderProvenance(feedKey, envelope);
   const idFn = DETAIL_IDENTITY[feedKey];
   if (!idFn || !openPanelRecord || !envelope) return;
   const records = Array.isArray(envelope.records) ? envelope.records : [];
@@ -250,7 +257,7 @@ function showRecordMissingState(feedKey, reason, envelope) {
   }
   panelUpdate = null;
   if (body) {
-    body.innerHTML = emptyStateHtml("⚠️", message, { live: true });
+    body.innerHTML = emptyStateHtml(icon("alert"), message, { live: true });
     body.dataset.missingMessage = message;
     body.dataset.missingReason = reason;
   }
@@ -269,32 +276,33 @@ function panelFocusableElements(panel) {
   );
 }
 
-// A hand-rolled focus trap (no dependency for something this small): while the panel is
-// open, Tab/Shift+Tab must cycle only among its own focusable elements instead of
-// escaping into the map/sidebar it's visually covering. Attached once, directly on the
-// panel element, so it only ever sees keydowns that bubble up from something already
-// inside the panel -- it's a no-op whenever the panel is hidden.
-function trapPanelFocus(ev) {
-  if (ev.key !== "Tab") return;
+// The drawer is a labelled, NON-modal region (role="region", aria-labelledby the title):
+// the map and sidebar stay usable while it is open (click another marker, toggle a
+// layer, search), so it must not trap focus or hide the rest of the page from assistive
+// tech the way an aria-modal dialog does. Tab simply continues past its last control.
+// Escape closes it from anywhere (app.js) and focus goes back to whatever opened it, or
+// to the map if a canvas click opened it. Shift+Tab from the close button stays put on
+// the first control rather than leaving the drawer backwards into the map canvas, which
+// on a phone is behind the drawer and gives no visible focus.
+function keepFocusAtPanelStart(ev) {
+  if (ev.key !== "Tab" || !ev.shiftKey) return;
   const panel = el("detail-panel");
   if (panel.hidden) return;
   const focusable = panelFocusableElements(panel);
-  if (!focusable.length) return;
-  const first = focusable[0];
-  const last = focusable[focusable.length - 1];
-  const active = document.activeElement;
-  const goingBackward = ev.shiftKey;
-  const atEdge = goingBackward ? active === first : active === last;
-  if (atEdge || !panel.contains(active)) {
-    ev.preventDefault();
-    (goingBackward ? last : first).focus();
-  }
+  if (focusable.length && document.activeElement === focusable[0]) ev.preventDefault();
 }
 
 function ensurePanelFocusTrapAttached(panel) {
   if (panelTrapAttached) return;
-  panel.addEventListener("keydown", trapPanelFocus);
+  panel.addEventListener("keydown", keepFocusAtPanelStart);
   panelTrapAttached = true;
+}
+
+// Where focus goes on close when the opener was not a focusable control (a deck.gl
+// marker is drawn on a canvas, so document.activeElement was <body>): the map canvas,
+// which MapLibre makes keyboard-focusable, so the person is back on the map they clicked.
+function mapFocusTarget() {
+  return document.querySelector("#map canvas.maplibregl-canvas");
 }
 
 function prefersReducedMotion() {
@@ -328,7 +336,11 @@ function closeDetailPanel({ restoreFocus = true } = {}) {
   panelTriggerElement = null;
   panelTriggerFallback = null;
   const isUsable = (node) =>
-    node && node.isConnected && typeof node.focus === "function";
+    node &&
+    node.isConnected &&
+    typeof node.focus === "function" &&
+    node !== document.body &&
+    node !== document.documentElement;
   const restoreFocusIfRequested = () => {
     if (!restoreFocus) return;
     // Prefer the real trigger; fall back to whatever panelFocusFallback supplied (e.g.
@@ -336,9 +348,17 @@ function closeDetailPanel({ restoreFocus = true } = {}) {
     // Focusing a detached node throws in some browsers, and even where it doesn't,
     // there is nothing sensible to restore to -- this is a deliberate no-op rather
     // than forcing focus onto document.body when neither is usable.
-    const target = isUsable(trigger) ? trigger : isUsable(fallback) ? fallback : null;
+    const map = mapFocusTarget();
+    const target = isUsable(trigger) ? trigger : isUsable(fallback) ? fallback : isUsable(map) ? map : null;
     if (target) target.focus({ preventScroll: true });
   };
+  if (restoreFocus) {
+    // A real close (Escape, the x): the selection is gone from the shareable URL and
+    // its ring from the map.
+    if (typeof writeUrlState === "function") writeUrlState();
+    if (typeof renderLayers === "function") renderLayers();
+    if (typeof padMapForDrawer === "function") padMapForDrawer(false);
+  }
   if (panel.hidden) {
     restoreFocusIfRequested();
     return;
@@ -384,19 +404,18 @@ function openDetailPanel(title, buildBody, iconKey, identity) {
   ensurePanelFocusTrapAttached(panel);
   panel.hidden = false;
   panel.classList.remove("is-open");
-  // role="dialog" + aria-modal="true": this panel behaves like a modal overlay (it
-  // covers map/sidebar content and traps Tab focus while open), so it needs the ARIA
-  // semantics that imply that to assistive tech, not just the visual styling.
-  panel.setAttribute("role", "dialog");
-  panel.setAttribute("aria-modal", "true");
+  // A labelled region, not a modal dialog: see keepFocusAtPanelStart above.
+  panel.setAttribute("role", "region");
+  panel.removeAttribute("aria-modal");
   panel.setAttribute("aria-labelledby", "detail-panel-title");
   panel.innerHTML = `
     <div class="detail-panel-head">
       ${iconKey ? icon(iconKey) : ""}
-      <span class="detail-panel-title" id="detail-panel-title">${title}</span>
-      <button type="button" class="detail-panel-close" id="detail-panel-close" aria-label="Close">×</button>
+      <h2 class="detail-panel-title" id="detail-panel-title">${title}</h2>
+      <button type="button" class="detail-panel-close" id="detail-panel-close" aria-label="Close details (Esc)" title="Close (Esc)">×</button>
     </div>
-    <div class="detail-panel-body" id="detail-panel-body"></div>`;
+    <div class="detail-panel-body" id="detail-panel-body"></div>
+    <footer class="detail-provenance" id="detail-panel-provenance" aria-label="Where this data comes from"></footer>`;
   const closeBtn = el("detail-panel-close");
   closeBtn.addEventListener("click", () => closeDetailPanel());
   openPanelBuildBody = buildBody;
@@ -404,6 +423,13 @@ function openDetailPanel(title, buildBody, iconKey, identity) {
   openPanelRecord = identity ? identity.record : null;
   openPanelMissing = null;
   applyBuildResult(buildBody(el("detail-panel-body"), openPanelRecord));
+  if (openPanelFeedKey) {
+    const entry = typeof state !== "undefined" && state.get ? state.get(openPanelFeedKey) : null;
+    renderProvenance(openPanelFeedKey, entry ? entry.envelope : null);
+  }
+  if (typeof writeUrlState === "function") writeUrlState();
+  if (typeof renderLayers === "function") renderLayers(); // the selection ring
+  if (typeof padMapForDrawer === "function") padMapForDrawer(true, openPanelRecord);
   // Move focus into the panel so keyboard users land somewhere useful, and so
   // Escape-to-close (wired in app.js) works immediately without an extra Tab.
   closeBtn.focus({ preventScroll: true });
@@ -527,7 +553,7 @@ function cameraDetail(camera) {
          <div class="camera-live">
            <img id="camera-live-img" alt="Live view of ${escapeHtml(camera.name)}" hidden />
            <div class="camera-live-error" id="camera-live-error" hidden>
-             ${emptyStateHtml("📷", "Live image is unavailable right now.")}
+             ${emptyStateHtml(icon("dot_cameras"), "Live image is unavailable right now.")}
            </div>
          </div>
          <p class="detail-subhead">${icon("chart")} Density (last hour)</p>
@@ -548,8 +574,35 @@ function cameraDetail(camera) {
         liveBadge.hidden = false;
         img.src = `${camera.image_url}?_ts=${Date.now()}`;
       };
+      // WCAG 2.2.2: the global "Pause updates" (updatesPaused, data-sync.js) also stops
+      // this 3 s image refresh; resuming fetches a current frame, never a replay.
+      const isPaused = () => typeof updatesPaused !== "undefined" && updatesPaused;
+      let timer = null;
+      const startTimer = () => {
+        clearInterval(timer);
+        timer = isPaused() || document.visibilityState === "hidden" ? null : setInterval(refresh, CAMERA_REFRESH_MS);
+      };
+      const showPausedBadge = () => {
+        liveBadge.hidden = false;
+        liveBadge.dataset.paused = "true";
+        liveBadge.lastChild.textContent = "PAUSED";
+      };
+      const onPaused = () => {
+        clearInterval(timer);
+        timer = null;
+        showPausedBadge();
+      };
+      const onResumed = () => {
+        delete liveBadge.dataset.paused;
+        liveBadge.lastChild.textContent = "LIVE";
+        refresh();
+        startTimer();
+      };
+      document.addEventListener("nyc:updates-paused", onPaused);
+      document.addEventListener("nyc:updates-resumed", onResumed);
       refresh();
-      let timer = setInterval(refresh, CAMERA_REFRESH_MS);
+      startTimer();
+      if (isPaused()) showPausedBadge();
       // Good-network-citizen behavior: nyctmc.org does not rate-limit this endpoint
       // itself, so a hidden background tab still polling every 3s is wasted load with
       // no one watching. Pause while hidden, refresh immediately on return so the image
@@ -557,9 +610,9 @@ function cameraDetail(camera) {
       const onVisibilityChange = () => {
         if (document.visibilityState === "hidden") {
           clearInterval(timer);
-        } else {
+        } else if (!isPaused()) {
           refresh();
-          timer = setInterval(refresh, CAMERA_REFRESH_MS);
+          startTimer();
         }
       };
       document.addEventListener("visibilitychange", onVisibilityChange);
@@ -592,6 +645,8 @@ function cameraDetail(camera) {
           chartCancelled = true;
           clearInterval(timer);
           document.removeEventListener("visibilitychange", onVisibilityChange);
+          document.removeEventListener("nyc:updates-paused", onPaused);
+          document.removeEventListener("nyc:updates-resumed", onResumed);
         },
         // Refresh path: only the summary strip is rebuilt. The live image poll and the
         // one-shot density-history fetch above are intentionally left running
@@ -615,7 +670,7 @@ function cameraDetail(camera) {
 function inspectionDateLabel(iso) {
   if (!iso) return "unknown date";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString();
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString([], { timeZone: NYC_TIME_ZONE });
 }
 
 // The only critical_flag value that changes how a row should read. Measured against the
@@ -647,7 +702,7 @@ function violationRowHtml(violation) {
   const flag = violation.critical_flag
     ? escapeHtml(violation.critical_flag)
     : "severity not stated";
-  const marker = critical ? '<span aria-hidden="true">⚠️</span> ' : "";
+  const marker = critical ? `${icon("alert", "inspection-critical-glyph")} ` : "";
   const description = escapeHtml(
     violation.description || "DOHMH published no description for this violation."
   );
@@ -687,7 +742,7 @@ function inspectionViolationsHtml(record) {
     ? `<ul class="detail-stop-list inspection-history-list inspection-violation-list">${violations
         .map(violationRowHtml)
         .join("")}</ul>`
-    : emptyStateHtml("✅", "No violations were cited on this inspection.");
+    : emptyStateHtml(icon("check"), "No violations were cited on this inspection.");
   return heading + listOrEmpty + note;
 }
 
@@ -860,12 +915,13 @@ function loadSubwayStops() {
 // Riders read "in 4 min" and "9:20 PM", not "9:20:37 PM" or a raw ETA in seconds.
 // Every time here is computed from the record's own timestamps against the clock now.
 
-/** "9:20 PM" (locale clock, no seconds). */
+/** "9:20 PM" in New York time (no seconds). Every clock on this page is NYC time,
+ * whatever the reader's own time zone: these are times of events in the city. */
 function clockLabel(iso) {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return escapeHtml(iso);
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: NYC_TIME_ZONE });
 }
 
 /** "in 4 min" / "now" / "2 min ago" for a moment relative to now. */
@@ -963,7 +1019,7 @@ function subwayDetail(record) {
         listNode.removeAttribute("aria-busy");
         if (!trip) {
           listNode.innerHTML = emptyStateHtml(
-            "🚇",
+            icon("subway"),
             conclusive
               ? "This train is no longer in the realtime trip feed (it may have completed its run)."
               : "This train is not in the current trip feed page (the feed is stale or truncated), so its stop list is unavailable right now."
@@ -971,7 +1027,7 @@ function subwayDetail(record) {
           return;
         }
         if (!trip.stop_times.length) {
-          listNode.innerHTML = emptyStateHtml("🚇", "No stop times reported for this trip.");
+          listNode.innerHTML = emptyStateHtml(icon("subway"), "No stop times reported for this trip.");
           return;
         }
         const nowMs = Date.now();
@@ -1005,7 +1061,7 @@ function subwayDetail(record) {
       const renderStopListError = (err) => {
         listNode.removeAttribute("aria-busy");
         listNode.innerHTML = emptyStateHtml(
-          "⚠️",
+          icon("alert"),
           `The full stop list is unavailable right now: ${err.message}`
         );
       };
@@ -1086,7 +1142,7 @@ function whenLabel(iso) {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return escapeHtml(iso);
-  const opts = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
+  const opts = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: NYC_TIME_ZONE };
   if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
   return escapeHtml(d.toLocaleString([], opts));
 }
@@ -1186,4 +1242,278 @@ function handleMapClick(info) {
   }
   const builder = DETAIL_BUILDERS[layerKey(info.layer)];
   if (builder) builder(info.object);
+}
+
+// ---------------------------------------------------------------------------
+// Provenance footer: every detail ends with where its data came from and how fresh it is.
+// ---------------------------------------------------------------------------
+//
+//   Source        feed name, plus the upstream URL from GET /api/ledger
+//   Fetched       when this dashboard fetched the snapshot (NYC time, and how long ago)
+//   Stale after   the snapshot's own TTL deadline
+//   Status        Live / Stale / Down / Awaiting key, as text and a glyph shape
+//   Published     the agency's own as-of time (Envelope.upstream_generated_at), when given
+//
+// Envelopes do not carry a source URL, so the ledger is fetched lazily, once, the first
+// time a detail opens, and cached by feed. If it cannot be fetched the footer says so;
+// it never shows a guessed URL.
+const NYC_TIME_ZONE = "America/New_York";
+const LEDGER_URL = "/api/ledger";
+let ledgerSources = null; // Map<feed name, ledger row> once loaded
+let ledgerRequest = null; // in-flight Promise
+let ledgerProblem = null; // why the ledger could not be read, or null
+
+function loadLedgerSources() {
+  if (ledgerSources) return Promise.resolve(ledgerSources);
+  if (!ledgerRequest) {
+    ledgerRequest = fetch(LEDGER_URL, { headers: { accept: "application/json" } })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const payload = await response.json();
+        const rows = new Map();
+        for (const row of (payload && payload.feeds) || []) rows.set(row.feed, row);
+        ledgerSources = rows;
+        ledgerProblem = null;
+        return rows;
+      })
+      .catch((err) => {
+        ledgerProblem = err.message || "request failed";
+        return null;
+      })
+      .finally(() => {
+        ledgerRequest = null;
+      });
+  }
+  return ledgerRequest;
+}
+
+const nycClockFormat = new Intl.DateTimeFormat("en-US", {
+  timeZone: NYC_TIME_ZONE,
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit",
+});
+const nycDateTimeFormat = new Intl.DateTimeFormat("en-US", {
+  timeZone: NYC_TIME_ZONE,
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+const nycDayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: NYC_TIME_ZONE });
+
+/** "3:17:44 PM ET" today in New York, "Dec 18, 7:06 AM ET" on any other day. */
+function nycTimeLabel(iso) {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const sameDay = nycDayFormat.format(new Date(ms)) === nycDayFormat.format(new Date());
+  return `${(sameDay ? nycClockFormat : nycDateTimeFormat).format(new Date(ms))} ET`;
+}
+
+/** "12 s ago", "4 min ago", "in 3 min", "2 h ago" relative to now. */
+function relativeAge(iso) {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  const delta = Math.round((Date.now() - ms) / 1000);
+  const future = delta < 0;
+  const s = Math.abs(delta);
+  let text;
+  if (s < 60) text = `${s} s`;
+  else if (s < 3600) text = `${Math.round(s / 60)} min`;
+  else if (s < 172800) text = `${Math.round(s / 3600)} h`;
+  else text = `${Math.round(s / 86400)} d`;
+  return future ? `in ${text}` : `${text} ago`;
+}
+
+function timeWithAge(iso) {
+  const clock = nycTimeLabel(iso);
+  if (!clock) return null;
+  return `<time datetime="${escapeHtml(iso)}">${escapeHtml(clock)}</time> <span class="prov-age">· ${escapeHtml(relativeAge(iso))}</span>`;
+}
+
+/** The brief's status vocabulary for one envelope: { kind, word, note }. */
+function drawerStatus(envelope) {
+  if (!envelope) return { kind: "awaiting", word: "Loading", note: "no snapshot received yet" };
+  const err = envelope.error;
+  if (envelope.status === "error") {
+    if (err && err.kind === "not_configured") {
+      return { kind: "awaiting", word: "Awaiting key", note: err.message || "" };
+    }
+    return { kind: "down", word: "Down", note: (err && err.message) || "feed unavailable" };
+  }
+  if (envelope.status === "stale") {
+    const clock = envelope.fetched_at ? nycTimeLabel(envelope.fetched_at) : null;
+    const why = err && err.message ? ` · ${err.message}` : "";
+    return { kind: "stale", word: "Stale", note: `${clock ? `last good ${clock}` : "last good snapshot"}${why}` };
+  }
+  return { kind: "live", word: "Live", note: "" };
+}
+
+function feedDisplayName(feedKey) {
+  const feed = typeof FEEDS !== "undefined" ? FEEDS.find((f) => f.key === feedKey) : null;
+  return feed ? feed.label : feedKey;
+}
+
+// A source URL that still holds a template ("{lat},{lon}", "{gtfs,gtfs-ace,...}") is a
+// description of many requests, not one address: shown as text with the template in its
+// title, never as a link that would 404.
+function sourceHtml(row) {
+  if (!row || !row.source_url) return null;
+  const url = row.source_url;
+  let host = url;
+  try {
+    host = new URL(url.replace(/\{[^}]*\}/g, "x")).host;
+  } catch (err) {
+    host = url;
+  }
+  if (/[{}]/.test(url) || !/^https?:\/\//.test(url)) {
+    return `<span class="prov-url" title="${escapeHtml(url)}">${escapeHtml(host)}</span>`;
+  }
+  return `<a class="prov-url" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(url)}">${escapeHtml(host)}<span class="detail-sr-only"> (opens in a new tab)</span></a>`;
+}
+
+function provenanceHtml(feedKey, envelope) {
+  const feedName = envelope && envelope.feed ? envelope.feed : null;
+  const row = ledgerSources && feedName ? ledgerSources.get(feedName) : null;
+  const status = drawerStatus(envelope);
+  let source = escapeHtml(feedDisplayName(feedKey));
+  if (feedName) source += ` <span class="prov-feed">(${escapeHtml(feedName)})</span>`;
+  const link = sourceHtml(row);
+  if (link) source += ` · ${link}`;
+  else if (ledgerProblem) source += ` · <span class="prov-missing">source URL unavailable (${escapeHtml(ledgerProblem)})</span>`;
+  else if (!ledgerSources) source += ` · <span class="prov-missing">loading source…</span>`;
+  else if (feedName) source += ` · <span class="prov-missing">no source URL published</span>`;
+  const rows = [["Source", source]];
+  rows.push(["Fetched", (envelope && envelope.fetched_at && timeWithAge(envelope.fetched_at)) || "never"]);
+  rows.push(["Stale after", (envelope && envelope.stale_after && timeWithAge(envelope.stale_after)) || "—"]);
+  rows.push([
+    "Status",
+    `<span class="prov-status" data-status="${status.kind}">${statusGlyph(status.kind)}<span class="prov-status-word">${escapeHtml(status.word)}</span></span>${
+      status.note ? ` <span class="prov-note">${escapeHtml(status.note)}</span>` : ""
+    }`,
+  ]);
+  const published = envelope && envelope.upstream_generated_at ? nycTimeLabel(envelope.upstream_generated_at) : null;
+  rows.push([
+    "Published",
+    published
+      ? `Published by agency at <time datetime="${escapeHtml(envelope.upstream_generated_at)}">${escapeHtml(published)}</time> <span class="prov-age">· ${escapeHtml(relativeAge(envelope.upstream_generated_at))}</span>`
+      : `<span class="prov-missing">the agency publishes no as-of time for this feed</span>`,
+  ]);
+  return `<dl class="prov-fields">${rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
+}
+
+function renderProvenance(feedKey, envelope) {
+  const node = el("detail-panel-provenance");
+  if (!node) return;
+  node.innerHTML = provenanceHtml(feedKey, envelope);
+  if (ledgerSources || ledgerProblem) return;
+  loadLedgerSources().then(() => {
+    // Still the same panel? Re-render with the source now known.
+    if (openPanelFeedKey !== feedKey) return;
+    const entry = typeof state !== "undefined" && state.get ? state.get(feedKey) : null;
+    const current = el("detail-panel-provenance");
+    if (current) current.innerHTML = provenanceHtml(feedKey, entry ? entry.envelope : envelope);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Shareable selection (`?sel=<layer>:<id>`, written by app.js's writeUrlState).
+// ---------------------------------------------------------------------------
+
+/** `{ feedKey, id }` for the open panel, or null. Read by app.js's writeUrlState. */
+function currentDetailSelection() {
+  if (!openPanelFeedKey || !openPanelRecord) return null;
+  const idFn = DETAIL_IDENTITY[openPanelFeedKey];
+  const id = idFn ? idFn(openPanelRecord) : null;
+  return id == null ? null : { feedKey: openPanelFeedKey, id: String(id) };
+}
+
+// A selection from the URL waiting for its feed's first envelope.
+let pendingSelection = null;
+
+function setPendingSelection(feedKey, id, { keepView = false } = {}) {
+  pendingSelection = { feedKey, id: String(id), keepView };
+}
+
+// Feed key -> the logical layer id DETAIL_BUILDERS is keyed by.
+const SELECTION_LAYER = {
+  subway_arrivals: "subway",
+  nyc_311: "nyc311",
+  citibike: "citibike",
+  dot_cameras: "cameras",
+  dohmh_inspections: "dohmh",
+  mta_bus: "bus",
+  ny511_events: "ny511",
+  mta_elevator_outages: "elevators",
+  air_quality: "airquality",
+};
+const SELECTION_FLY_ZOOM = 15.5;
+
+/** Open the linked item from its feed's first envelope, or say plainly why not. */
+function restorePendingSelection(envelope) {
+  const pending = pendingSelection;
+  pendingSelection = null;
+  const label = feedDisplayName(pending.feedKey);
+  const dropFromUrl = () => {
+    if (typeof writeUrlState === "function") writeUrlState();
+  };
+  if (!envelope || envelope.status === "error") {
+    const why = envelope && envelope.error && envelope.error.message ? `: ${envelope.error.message}` : "";
+    showMapNote(`The linked ${label} item could not be checked because the ${label} feed is down${why}.`);
+    dropFromUrl();
+    return;
+  }
+  const idFn = DETAIL_IDENTITY[pending.feedKey];
+  const records = Array.isArray(envelope.records) ? envelope.records : [];
+  // Trains are drawn once per trip at their next stop (subwayTrains): open that record.
+  const pool = pending.feedKey === "subway_arrivals" && typeof subwayTrains === "function" ? subwayTrains(records) : records;
+  const match = pool.find((r) => String(idFn(r)) === pending.id);
+  if (!match) {
+    showMapNote(
+      envelopeIsConclusive(envelope)
+        ? `The linked ${label} item is no longer in the live feed.`
+        : `The linked ${label} item is not in the part of the feed loaded now; it may still exist.`
+    );
+    dropFromUrl();
+    return;
+  }
+  const builder = DETAIL_BUILDERS[SELECTION_LAYER[pending.feedKey]];
+  if (!builder) return;
+  if (!pending.keepView && map && match.lat != null && match.lon != null) {
+    map.jumpTo({ center: [match.lon, match.lat], zoom: Math.max(map.getZoom(), SELECTION_FLY_ZOOM) });
+  }
+  builder(match);
+}
+
+// ---------------------------------------------------------------------------
+// Transient map note: one short sentence over the map (a shared item that no longer
+// exists, an unreadable link). Visible for a while, dismissable, and announced once
+// through the page's polite status region rather than a live region of its own.
+// ---------------------------------------------------------------------------
+const MAP_NOTE_MS = 9000;
+let mapNoteTimer = null;
+
+function showMapNote(message) {
+  const host = el("map");
+  if (!host) return;
+  let note = el("map-note");
+  if (!note) {
+    note = document.createElement("div");
+    note.id = "map-note";
+    note.className = "map-note";
+    host.appendChild(note);
+  }
+  note.innerHTML = `${icon("alert")}<span class="map-note-text">${escapeHtml(message)}</span><button type="button" class="map-note-close" aria-label="Dismiss note">×</button>`;
+  note.hidden = false;
+  note.querySelector(".map-note-close").addEventListener("click", hideMapNote);
+  const status = el("shortcut-status");
+  if (status) status.textContent = message;
+  clearTimeout(mapNoteTimer);
+  mapNoteTimer = setTimeout(hideMapNote, MAP_NOTE_MS);
+}
+
+function hideMapNote() {
+  clearTimeout(mapNoteTimer);
+  const note = el("map-note");
+  if (note) note.hidden = true;
 }

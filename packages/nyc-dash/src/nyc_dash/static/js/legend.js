@@ -49,6 +49,18 @@ function lgDot(rgb, glyph, extraClass) {
   return `<span class="${cls}" style="background:${rgbCss(rgb)}"></span>`;
 }
 
+/** The hollow-ring form of lgDot: the "not now" state of a status layer (scheduled
+ * outage, offline camera, unranked incident), drawn exactly as ringProps draws it. */
+function lgRing(rgb, glyph) {
+  const inner = glyph ? icon(glyph) : "";
+  return `<span class="lg-dot lg-ring${glyph ? " lg-disc" : ""}" style="border-color:${rgbCss(rgb)};color:${rgbCss(rgb)}">${inner}</span>`;
+}
+
+/** A disc carrying its value as text (restaurant grade letter, AQI number). */
+function lgText(rgb, text) {
+  return `<span class="lg-dot lg-disc lg-text" style="background:${rgbCss(rgb)};color:${rgbCss(contrastInk(rgb))}">${escapeHtml(text)}</span>`;
+}
+
 function lgRamp(colors) {
   const stops = colors.map((c) => (Array.isArray(c) ? rgbCss(c) : c)).join(",");
   return `<span class="lg-ramp" style="background:linear-gradient(90deg,${stops})"></span>`;
@@ -105,15 +117,16 @@ const LEGEND_ENTRIES = {
     );
   },
   air_quality(tier) {
-    const glyph = tier === "street" ? "air_quality" : null;
+    const street = tier === "street";
+    const key = (rgb, sample) => (street ? lgText(rgb, sample) : lgDot(rgb, null));
     return lgRow(
       "Air (AQI)",
       lgKeys([
-        [lgDot(GRADE_A, glyph), "good"],
-        [lgDot(GRADE_B, glyph), "moderate"],
-        [lgDot(STATUS_CRITICAL, glyph), "unhealthy"],
+        [key(GRADE_A, "42"), "good"],
+        [key(GRADE_B, "67"), "moderate"],
+        [key(STATUS_CRITICAL, "120"), "unhealthy"],
       ]),
-      "US EPA AQI"
+      street ? "US EPA AQI; the number in the disc is the reading" : "US EPA AQI"
     );
   },
   citibike(tier) {
@@ -158,9 +171,10 @@ const LEGEND_ENTRIES = {
     return lgRow(
       "Cameras",
       lgKeys([
-        [lgDot([141, 153, 174], glyph), "online"],
-        [lgDot([90, 96, 110], glyph), "offline"],
-      ])
+        [lgDot(CAMERA_COLOR, glyph), "online"],
+        [lgRing(CAMERA_COLOR, glyph), "offline"],
+      ]),
+      "hollow = offline"
     );
   },
   mta_elevator_outages(tier) {
@@ -172,13 +186,14 @@ const LEGEND_ENTRIES = {
       "Elevators",
       lgKeys([
         [lgDot(STATUS_CRITICAL, glyph), "out now"],
-        [lgDot(GRADE_B, glyph), "scheduled"],
-      ])
+        [lgRing(GRADE_B, glyph), "scheduled"],
+      ]),
+      "filled = out of service now, hollow = scheduled"
     );
   },
   mta_bus(tier) {
     const glyph = tier === "street" ? "bus" : null;
-    return lgRow("Buses", lgKeys([[lgDot(ROUTE_FALLBACK_COLOR, glyph), "live position"]]));
+    return lgRow("Buses", lgKeys([[lgDot(BUS_COLOR, glyph), "live position"]]), "one colour for every route; search a route to highlight it");
   },
   ny511_events(tier) {
     if (tier === "city") {
@@ -190,22 +205,24 @@ const LEGEND_ENTRIES = {
       lgKeys([
         [lgDot(STATUS_CRITICAL, glyph), "major"],
         [lgDot(GRADE_B, glyph), "minor"],
-        [lgDot(MUTED_INK, glyph), "unranked"],
-      ])
+        [lgRing(MUTED_INK, glyph), "unranked"],
+      ]),
+      "hollow = the publisher did not rank it"
     );
   },
   dohmh_inspections(tier) {
     if (tier === "city") return "";
-    const glyph =
-      tier === "street" && currentZoom >= STREET_FULL_MARKER_ZOOM.dohmh ? "dohmh_inspections" : null;
+    const letters = tier === "street" && currentZoom >= STREET_FULL_MARKER_ZOOM.dohmh;
+    const key = (rgb, letter) => (letters ? lgText(rgb, letter) : lgDot(rgb, null));
     return lgRow(
       "Restaurants",
       lgKeys([
-        [lgDot(GRADE_A, glyph), "A"],
-        [lgDot(GRADE_B, glyph), "B"],
-        [lgDot(GRADE_C, glyph), "C"],
-        [lgDot(MUTED_INK, glyph), "none"],
-      ])
+        [key(GRADE_A, "A"), "A"],
+        [key(GRADE_B, "B"), "B"],
+        [key(GRADE_C, "C"), "C"],
+        [key(MUTED_INK, "-"), "none"],
+      ]),
+      letters ? "the grade letter is in the disc" : "zoom in further to read the letter"
     );
   },
 };

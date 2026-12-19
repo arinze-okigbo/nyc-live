@@ -3,22 +3,23 @@
  * age + count), and the header's live-status chip. Everything here reads
  * envelope.status and nothing else -- see the degradation rules in data-sync.js.
  *
- * Depends on: utils.js (el, hhmmss, escapeHtml), state.js (state), map-layers.js (FEEDS,
+ * Depends on: utils.js (el, escapeHtml), state.js (state, updatesPaused), map-layers.js (FEEDS,
  * renderLayers, located, subwayTrains, aqiColor, aqiBand, hiddenAtCurrentZoom),
- * alerts-banner.js (lastAlertsEnvelope, totalActiveCount).
+ * alerts-banner.js (lastAlertsEnvelope, totalActiveCount). Calls hero.js's renderHero()
+ * when present, so the hero strip and the tiles always agree.
  */
 
 // Pictogram + accent colour for each layer row, matching that layer's map colour (see
 // map-layers.js). Continuous ramps and categorical layers pick one representative stop
 // from their own palette rather than inventing a new hue.
 const LAYER_ICON = {
-  subway_arrivals: { icon: "subway", color: "#f4d35e" }, // ROUTE_COLORS fallback
+  subway_arrivals: { icon: "subway", color: "#b0b8c4" }, // ROUTE_FALLBACK_COLOR (amber is reserved for live)
   density: { icon: "density", color: "#f2994a" }, // mid-stop of the heatmap's warm ramp
   nyc_311: { icon: "nyc_311", color: "#d03b3b" }, // STATUS_CRITICAL
   citibike: { icon: "citibike", color: "#72a8e2" }, // mid-stop of the bike ramp
   dot_cameras: { icon: "dot_cameras", color: "#8d99ae" },
   dohmh_inspections: { icon: "dohmh_inspections", color: "#2ecc71" }, // GRADE_A
-  mta_bus: { icon: "bus", color: "#f4d35e" }, // ROUTE_COLORS fallback, same as subway
+  mta_bus: { icon: "bus", color: "#2dbeb4" }, // BUS_COLOR in map-layers.js
   ny511_events: { icon: "incident", color: "#d97f24" }, // GRADE_B amber
   mta_elevator_outages: { icon: "elevator", color: "#ef476f" }, // GRADE_C
   air_quality: { icon: "air_quality", color: "#8d99ae" },
@@ -100,22 +101,71 @@ function ageLabel(iso) {
   return `${Math.round(h / 24)}d`;
 }
 
-/** The age text for one envelope, by status: fresh "12s ago", stale "stale · 4m",
- * error "error". The exact time is in the element's title. */
-function freshnessLabel(envelope) {
-  if (!envelope) return "";
-  if (envelope.status === "error") return "error";
-  const age = ageLabel(envelope.fetched_at);
-  if (envelope.status === "stale") return age ? `stale · ${age}` : "stale";
-  return age === "now" ? "just now" : age ? `${age} ago` : "";
+// -- Status vocabulary ------------------------------------------------------------
+//
+// One vocabulary for every feed state on the page (docs/design-brief.md, "Status"):
+// Live (filled dot), Stale (hollow ring, "last good hh:mm"), Down (cross) and Awaiting
+// key (dash) for an envelope or health row whose error kind is `not_configured`. Always
+// a word plus a glyph shape, never colour alone. The glyph is drawn in CSS
+// (.state-mark in chrome.css) and hidden from assistive tech; the word carries it.
+const STATE_WORD = { live: "Live", stale: "Stale", down: "Down", awaiting: "Awaiting key" };
+
+// Times on this page are New York times: the hero clock says "ET", so a visitor in
+// another zone never sees "last good 15:42" beside a clock reading 10:42.
+const NYC_TZ = "America/New_York";
+const NYC_HM = new Intl.DateTimeFormat("en-US", { timeZone: NYC_TZ, hour: "numeric", minute: "2-digit" });
+
+/** "10:42 AM" in New York for an ISO string, Date or epoch ms; "" when unparseable. */
+function nycTime(value) {
+  if (value == null || value === "") return "";
+  const d = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(d.getTime()) ? "" : NYC_HM.format(d);
 }
 
+function isNotConfigured(error) {
+  return Boolean(error && error.kind === "not_configured");
+}
+
+/** live | stale | down | awaiting | loading, from envelope.status (and error.kind). */
+function feedState(envelope) {
+  if (!envelope) return "loading";
+  if (envelope.status === "error") return isNotConfigured(envelope.error) ? "awaiting" : "down";
+  return envelope.status === "stale" ? "stale" : "live";
+}
+
+function stateMarkHtml(stateName) {
+  return `<i class="state-mark" data-state="${stateName}" aria-hidden="true"></i>`;
+}
+
+/** The freshness words for one envelope: "Live · 12s ago", "Stale · last good 10:42 AM",
+ * "Down", "Awaiting key". Plain text; the exact fetched time goes in a title. */
+function freshnessLabel(envelope) {
+  const st = feedState(envelope);
+  if (st === "loading") return "";
+  if (st === "down" || st === "awaiting") return STATE_WORD[st];
+  if (st === "stale") {
+    const at = nycTime(envelope.fetched_at);
+    return at ? `Stale · last good ${at}` : "Stale";
+  }
+  const age = ageLabel(envelope.fetched_at);
+  return age === "now" ? "Live · just now" : age ? `Live · ${age} ago` : "Live";
+}
+
+/** freshnessLabel with its glyph, as HTML. */
+function freshnessHtml(envelope) {
+  const text = freshnessLabel(envelope);
+  return text ? `${stateMarkHtml(feedState(envelope))}${escapeHtml(text)}` : "";
+}
+
+// While updates are paused (WCAG 2.2.2, hero.js) nothing on the page moves, ages
+// included: the hero says "Paused at hh:mm", so the frozen ages are read against that.
 function refreshAges() {
+  if (updatesPaused) return;
   for (const feed of FEEDS) {
     const entry = state.get(feed.key);
     const node = el(`age-${feed.key}`);
     if (!node || !entry || !entry.envelope) continue;
-    node.textContent = freshnessLabel(entry.envelope);
+    node.innerHTML = freshnessHtml(entry.envelope);
   }
   renderNowSummary();
 }
@@ -179,19 +229,35 @@ function setPill(key, envelope) {
   const row = el(`layer-${key}`);
   const age = el(`age-${key}`);
   const previousStatus = pill.dataset.status;
+  const st = feedState(envelope);
   pill.dataset.status = envelope.status;
   detail.dataset.status = envelope.status;
   if (row) row.dataset.status = envelope.status;
+  // `not_configured` is not "down" (it is waiting for a key): flagged for the CSS so
+  // it is drawn muted with a dash, never in the error colour.
+  for (const node of [pill, detail, row]) {
+    if (!node) continue;
+    if (st === "awaiting") node.dataset.kind = "not_configured";
+    else delete node.dataset.kind;
+  }
   if (age) {
-    age.textContent = freshnessLabel(envelope);
-    age.title = envelope.fetched_at ? `fetched ${hhmmss(envelope.fetched_at)}` : "";
+    age.innerHTML = freshnessHtml(envelope);
+    age.title = envelope.fetched_at ? `fetched ${nycTime(envelope.fetched_at)} ET` : "";
   }
   if (previousStatus && previousStatus !== "loading" && previousStatus !== envelope.status) {
     flashPill(pill);
   }
   refreshZoomHints();
+  // The not_configured message is already plain English and says what is missing (a
+  // key for 511NY, the vision pipeline for density), so it is the detail line itself.
+  if (st === "awaiting") {
+    pill.textContent = STATE_WORD.awaiting;
+    detail.textContent = envelope.error.message;
+    detail.title = "";
+    return;
+  }
   if (envelope.status === "error") {
-    pill.textContent = "error";
+    pill.textContent = STATE_WORD.down;
     const err = envelope.error;
     const summary = err && ERROR_KIND_SUMMARY[err.kind];
     detail.textContent = summary || (err ? err.message : "feed unavailable");
@@ -204,39 +270,118 @@ function setPill(key, envelope) {
     (feed && feed.count ? feed.count(envelope) : `${envelope.records.length} records`) +
       truncationNote(envelope);
   if (envelope.status === "stale") {
-    pill.textContent = "stale";
+    pill.textContent = STATE_WORD.stale;
     const err = envelope.error;
     const summary = err && ERROR_KIND_SUMMARY[err.kind];
     const why = err ? ` · ${summary || err.message}` : "";
-    detail.textContent = `last good ${hhmmss(envelope.fetched_at)} · ${counted}${why}`;
+    detail.textContent = `${counted}${why}`;
     detail.title = summary && err ? err.message : "";
     return;
   }
-  detail.title = `fetched ${hhmmss(envelope.fetched_at)}`;
-  pill.textContent = "fresh";
+  detail.title = `fetched ${nycTime(envelope.fetched_at)} ET`;
+  pill.textContent = STATE_WORD.live;
   detail.textContent = counted;
 }
 
-// The header's one status chip: stream mode (connection-badge, data-sync.js) plus how
-// many registered feeds are healthy right now. The per-feed breakdown is its title.
-function applyHealth(payload) {
-  const counts = { fresh: 0, stale: 0, error: 0, never_fetched: 0 };
-  const feeds = payload.feeds || [];
-  for (const feed of feeds) {
-    counts[feed.status] = (counts[feed.status] || 0) + 1;
+// The header's one status chip: stream mode (connection-badge, data-sync.js) plus an
+// honest count of the feeds behind the page. A feed whose key is not on this server yet
+// (health `configured: false`, or a last error of kind `not_configured`) is "awaiting
+// key", never "down": 511NY is waiting for NYSDOT, not broken. A configured feed nothing
+// has asked for yet (never_fetched) is left out of the count rather than called down.
+// The per-feed breakdown is the chip's title. hero.js reads `lastHealth` too.
+let lastHealth = null;
+
+// Display names for the health rows the chip names out loud (awaiting key, down). The
+// two 511NY feeds share one key, so they collapse to one "511NY".
+const HEALTH_FEED_NAME = {
+  ny511_cameras: "511NY",
+  ny511_events: "511NY",
+  mta_bus: "MTA Bus Time",
+  mta_subway: "Subway",
+  mta_subway_alerts: "Subway alerts",
+  mta_subway_stops: "Subway stops",
+  mta_subway_shapes: "Subway shapes",
+  mta_elevator_outages: "Elevators",
+  dot_cameras: "DOT cameras",
+  citibike: "Citi Bike",
+  nyc_311: "311",
+  dohmh_inspections: "Restaurant grades",
+  weather: "Weather",
+  air_quality: "Air quality",
+  collisions: "Collisions",
+  permitted_events: "Permitted events",
+  street_closures: "Street closures",
+  lirr: "LIRR",
+  metro_north: "Metro-North",
+  commuter_rail_alerts: "Rail alerts",
+  nyc_ferry: "NYC Ferry",
+  boundaries: "Boundaries",
+};
+
+function healthFeedName(feed) {
+  return HEALTH_FEED_NAME[feed] || feed.replace(/_/g, " ");
+}
+
+/** Classify every health row: live / stale / down / awaiting / pending (never fetched). */
+function healthSummary(payload) {
+  const out = { live: [], stale: [], down: [], awaiting: [], pending: [] };
+  for (const f of (payload && payload.feeds) || []) {
+    if (f.configured === false || isNotConfigured(f.last_error)) out.awaiting.push(f);
+    else if (f.status === "fresh") out.live.push(f);
+    else if (f.status === "stale") out.stale.push(f);
+    else if (f.status === "error") out.down.push(f);
+    else out.pending.push(f);
   }
+  return out;
+}
+
+function uniqueNames(feeds) {
+  return [...new Set(feeds.map((f) => healthFeedName(f.feed)))];
+}
+
+/** "20 of 21 feeds current · 1 stale · 1 down (Citi Bike) · 511NY awaiting key". */
+function healthSentence(summary) {
+  const counted = summary.live.length + summary.stale.length + summary.down.length;
+  const parts = [`${summary.live.length} of ${counted} feeds current`];
+  if (summary.stale.length) parts.push(`${summary.stale.length} stale`);
+  if (summary.down.length) {
+    const names = uniqueNames(summary.down);
+    parts.push(names.length <= 2 ? `${names.join(", ")} down` : `${summary.down.length} down`);
+  }
+  if (summary.awaiting.length) {
+    const names = uniqueNames(summary.awaiting);
+    parts.push(names.length <= 2 ? `${names.join(", ")} awaiting key` : `${names.length} awaiting key`);
+  }
+  return parts.join(" · ");
+}
+
+function healthRowTitle(f) {
+  const st =
+    f.configured === false || isNotConfigured(f.last_error)
+      ? STATE_WORD.awaiting
+      : f.status === "fresh"
+        ? STATE_WORD.live
+        : f.status === "stale"
+          ? STATE_WORD.stale
+          : f.status === "error"
+            ? STATE_WORD.down
+            : "not read yet";
+  const ok = f.last_ok_at ? ` · last good ${nycTime(f.last_ok_at)} ET` : "";
+  const err = f.last_error && st !== STATE_WORD.live ? ` (${f.last_error.message})` : "";
+  return `${healthFeedName(f.feed)} [${f.feed}]: ${st}${ok}${err}`;
+}
+
+function applyHealth(payload) {
+  if (updatesPaused) return;
+  lastHealth = payload;
+  const summary = healthSummary(payload);
   const badge = el("health-badge");
-  const bad = counts.error;
-  badge.dataset.status = bad || counts.stale ? (counts.fresh ? "stale" : "error") : "fresh";
-  // Only feeds something has asked for: a registered feed nothing on this page reads
-  // stays never_fetched, and counting it would make "11/22" look like half the city is down.
-  const parts = [`${counts.fresh} feeds fresh`];
-  if (counts.stale) parts.push(`${counts.stale} stale`);
-  if (bad) parts.push(`${bad} down`);
-  badge.textContent = parts.join(" · ");
-  badge.title = feeds
-    .map((f) => `${f.feed}: ${f.status}${f.last_error ? ` (${f.last_error.message})` : ""}`)
-    .join("\n");
+  // The chip's colour state: error only when something configured is actually down,
+  // stale when anything is stale; awaiting key never colours it.
+  badge.dataset.status = summary.down.length ? "error" : summary.stale.length ? "stale" : "fresh";
+  badge.textContent = healthSentence(summary);
+  badge.title = ((payload && payload.feeds) || []).map(healthRowTitle).join("\n");
+  if (typeof renderHero === "function") renderHero();
 }
 
 // -- "Right now" summary --------------------------------------------------------
@@ -247,10 +392,12 @@ function applyHealth(payload) {
 
 let lastWeatherEnvelope = null;
 
-function setNowTile(id, { status, value, meta, age, title }) {
+function setNowTile(id, { status, kind, value, meta, age, title }) {
   const tile = el(`now-${id}`) || (id === "weather" ? el("weather-badge") : null);
   if (!tile) return;
   tile.dataset.status = status;
+  if (kind) tile.dataset.kind = kind;
+  else delete tile.dataset.kind;
   const valueNode = el(`now-${id}-value`);
   const metaNode = el(`now-${id}-meta`);
   if (valueNode) valueNode.innerHTML = value;
@@ -261,7 +408,7 @@ function setNowTile(id, { status, value, meta, age, title }) {
     ageNode.className = "now-age";
     tile.appendChild(ageNode);
   }
-  ageNode.textContent = age || "";
+  ageNode.innerHTML = age || "";
   if (title !== undefined) tile.title = title;
 }
 
@@ -271,14 +418,20 @@ function errorText(envelope) {
   return ERROR_KIND_SUMMARY[err.kind] || err.message;
 }
 
+function fetchedTitle(envelope) {
+  return envelope && envelope.fetched_at ? `fetched ${nycTime(envelope.fetched_at)} ET` : "";
+}
+
 function nowTileFor(id, envelope, render) {
   if (!envelope) return;
-  if (envelope.status === "error") {
+  const st = feedState(envelope);
+  if (st === "awaiting" || st === "down") {
     setNowTile(id, {
       status: "error",
+      kind: st === "awaiting" ? "not_configured" : "",
       value: "–",
-      meta: escapeHtml(errorText(envelope)),
-      age: "unavailable",
+      meta: escapeHtml(st === "awaiting" ? envelope.error.message : errorText(envelope)),
+      age: freshnessHtml(envelope),
       title: envelope.error ? envelope.error.message : "",
     });
     return;
@@ -288,12 +441,14 @@ function nowTileFor(id, envelope, render) {
     status: envelope.status,
     value,
     meta,
-    age: freshnessLabel(envelope),
-    title: envelope.fetched_at ? `fetched ${hhmmss(envelope.fetched_at)}` : "",
+    age: freshnessHtml(envelope),
+    title: fetchedTitle(envelope),
   });
 }
 
 function renderNowSummary() {
+  // Paused (hero.js): the tiles and the hero hold the moment the user paused at.
+  if (updatesPaused) return;
   const subway = state.get("subway_arrivals");
   nowTileFor("trains", subway && subway.envelope, (env) => {
     const trains = subwayTrains(env.records);
@@ -319,6 +474,7 @@ function renderNowSummary() {
   });
 
   renderWeatherTile();
+  if (typeof renderHero === "function") renderHero();
 }
 
 // The alerts tile counts lines, not alert records: "2 lines delayed now · 168 planned".
@@ -356,7 +512,7 @@ function aqiSummaryHtml() {
   // a number no station measured.
   const worst = Math.max(...values);
   const [r, g, b] = aqiColor(worst);
-  const stale = env.status === "stale" ? ` · stale ${ageLabel(env.fetched_at)}` : "";
+  const stale = env.status === "stale" ? ` · stale, last good ${nycTime(env.fetched_at)}` : "";
   return `<span class="now-aqi"><span class="now-aqi-dot" style="background:rgb(${r},${g},${b})"></span>AQI ${worst} ${escapeHtml(
     aqiBand(worst)
   )}${stale}</span>`;
@@ -370,7 +526,7 @@ function renderWeatherTile() {
       status: "error",
       value: "–",
       meta: `weather unavailable${aqiSummaryHtml() ? ` · ${aqiSummaryHtml()}` : ""}`,
-      age: "unavailable",
+      age: freshnessHtml(envelope),
     });
     return;
   }
@@ -385,27 +541,34 @@ function renderWeatherTile() {
       status: envelope.status,
       value: "–",
       meta: `no station reported ${aqiSummaryHtml()}`,
-      age: freshnessLabel(envelope),
+      age: freshnessHtml(envelope),
     });
     return;
   }
   const obs = report.observation || {};
   const temp = obs.temperature_c == null ? "–" : `${Math.round(obs.temperature_c)}°C`;
-  const sky = obs.text ? escapeHtml(obs.text) : escapeHtml(report.station_name);
+  // NWS sometimes publishes an observation with every value null. Say that, rather than
+  // printing the station name where the sky condition belongs.
+  const sky = obs.text
+    ? escapeHtml(obs.text)
+    : obs.temperature_c == null
+      ? "no current reading from NWS"
+      : "";
   const station = report.station_name
     .replace(/^New York( City)?,\s*/, "")
     .replace(/\s+(International\s+)?Airport$/, "");
-  const age = freshnessLabel(envelope);
+  const age = freshnessHtml(envelope);
   setNowTile("weather", {
     status: envelope.status,
     value: `${temp}<span class="now-value-sub">${sky}</span>`,
     meta: aqiSummaryHtml() || escapeHtml(station),
-    age: age ? `${station} · ${age}` : station,
+    age: age ? `${age} · ${escapeHtml(station)}` : escapeHtml(station),
   });
 }
 
 function applyWeather(envelope) {
   const badge = el("weather-badge");
+  if (updatesPaused) return;
   badge.dataset.status = envelope.status;
   lastWeatherEnvelope = envelope;
   // Alert urgency is computed over every configured station's WeatherReport, not just
@@ -413,6 +576,7 @@ function applyWeather(envelope) {
   // applyWeatherAlertSeverity's own comment for why.
   applyWeatherAlertSeverity(envelope.records);
   renderWeatherTile();
+  if (typeof renderHero === "function") renderHero();
   if (envelope.status === "error") {
     badge.title = envelope.error ? envelope.error.message : "";
     renderWeatherForecast([]);
@@ -428,8 +592,8 @@ function applyWeather(envelope) {
   }
   const obs = report.observation || {};
   badge.title =
-    `${report.station_name} · observed ${hhmmss(obs.observed_at)}` +
-    (envelope.status === "stale" ? ` · last good ${hhmmss(envelope.fetched_at)}` : "") +
+    `${report.station_name} · observed ${nycTime(obs.observed_at)} ET` +
+    (envelope.status === "stale" ? ` · last good ${nycTime(envelope.fetched_at)} ET` : "") +
     (envelope.error ? `\n${envelope.error.message}` : "") +
     alertTitleSuffix(envelope.records);
   renderWeatherForecast(report.forecast);

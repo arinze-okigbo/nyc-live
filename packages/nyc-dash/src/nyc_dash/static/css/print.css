@@ -1,1 +1,216 @@
-/* css/print.css: placeholder, filled by its lane. */
+/*
+ * Print (loaded with media="print"): a dated, light record of the page. The brand, the
+ * hero clock and sentence, the "Right now" tiles, insights, service alerts and the full
+ * feed ledger with every detail row and source URL. No map, no controls.
+ *
+ * Colours are re-pointed at the token level so every stylesheet's var() lookups print
+ * dark on white; status keeps its glyph shapes, so it never depends on colour.
+ */
+:root {
+  --bg: #fff;
+  --panel: #fff;
+  --surface-inset: #fff;
+  --surface-sunken: #fff;
+  --line: #b8b8b8;
+  --text: #000;
+  --muted: #3d3d3d;
+  --brand: #000;
+  --fresh: #0b6b33;
+  --stale: #8a4500;
+  --error: #b00020;
+  --error-ink: #6d0014;
+  --fresh-tint: transparent;
+  --stale-tint: transparent;
+  --error-tint: transparent;
+  --muted-tint: transparent;
+  --text-tint: transparent;
+  --overlay-scrim: transparent;
+  --overlay-strong: transparent;
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+  --shadow-xl: none;
+  --shadow-panel: none;
+  --shadow-sheet: none;
+}
+
+@page { margin: 14mm 12mm; }
+
+html, body {
+  height: auto !important;
+  overflow: visible !important;
+  background: #fff !important;
+  color: #000 !important;
+}
+* { box-shadow: none !important; text-shadow: none !important; }
+
+/* --- Hidden: the map and every control ---------------------------------------- */
+#map,
+.maplibregl-map,
+.maplibregl-control-container,
+#map-loading,
+#detail-panel,
+#map-legend,
+#sheet-handle,
+.search-box,
+#search-results,
+#bus-route-filter,
+.panel-tabs,
+#tabpanel-layers,
+#status-chip,
+#pause-button,
+#shortcuts-button,
+#shortcuts-overlay,
+#demo-popover,
+#shortcut-status,
+.alerts-toggle,
+.near-button,
+.borough-row,
+.panel-foot:empty {
+  display: none !important;
+}
+
+/* --- Layout: one column, natural height --------------------------------------- */
+#topbar {
+  position: static !important;
+  display: block !important;
+  height: auto !important;
+  padding: 0 0 4mm !important;
+  border-bottom: 1px solid #000 !important;
+  background: #fff !important;
+}
+#topbar h1 { margin: 0 0 2mm !important; }
+.brand-mark { border: 1px solid #000; }
+.hero {
+  display: flex !important;
+  flex-wrap: wrap;
+  position: static !important;
+  margin: 0 !important;
+  padding: 2mm 0 0 !important;
+  background: #fff !important;
+}
+.hero * { color: #000 !important; }
+/* The full sentence on paper: no two-line clamp. */
+.hero-summary {
+  display: block !important;
+  -webkit-line-clamp: unset !important;
+  line-clamp: none !important;
+  overflow: visible !important;
+}
+/* A replayed demo snapshot must say so on paper too. */
+#demo-badge:not([hidden]) {
+  display: inline-block !important;
+  border: 1px solid #000 !important;
+  background: #fff !important;
+  color: #000 !important;
+}
+.banner:not([hidden]) { border: 1px solid #000; background: #fff !important; color: #000 !important; }
+
+main,
+main #panel {
+  position: static !important;
+  display: block !important;
+  width: auto !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  transform: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  background: #fff !important;
+}
+
+/* Every tab's content prints, whichever tab was selected, even though inactive
+   panels carry `hidden` on screen. */
+#tabpanel-now,
+#tabpanel-alerts,
+#tabpanel-feeds {
+  display: block !important;
+}
+.panel-section { break-inside: auto; border-top: 1px solid var(--line) !important; }
+#panel h2 { color: #000 !important; font-size: 11pt !important; }
+.now-tile { border: 1px solid var(--line) !important; background: #fff !important; break-inside: avoid; }
+details > summary { list-style: none; }
+details::details-content { content-visibility: visible; display: block; }
+
+/* Links outside the ledger print their address (ledger links already show it). */
+#panel a[href^="http"]:not(.ledger-url)::after {
+  content: " (" attr(href) ")";
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
+
+/* --- Feed ledger: a full table with every detail row open ------------------------- */
+.ledger { container-type: normal; }
+.ledger-table { font-size: 9pt; }
+.ledger-table thead {
+  position: static !important;
+  width: auto !important;
+  height: auto !important;
+  margin: 0 !important;
+  overflow: visible !important;
+  clip: auto !important;
+  clip-path: none !important;
+  white-space: normal !important;
+  display: table-header-group !important;
+}
+.ledger-table thead th {
+  padding: 1mm 2mm 1mm 0;
+  border-bottom: 1px solid #000;
+  text-align: left;
+  font-size: 8pt;
+  text-transform: uppercase;
+}
+.ledger-table tbody { display: table-row-group !important; }
+.ledger-row { display: table-row !important; background: #fff !important; break-inside: avoid; }
+.ledger-row > th,
+.ledger-row > td {
+  display: table-cell !important;
+  padding: 1.5mm 2mm 0 0 !important;
+  vertical-align: top;
+  border-top: 1px solid var(--line);
+}
+.ledger-detail,
+.ledger-detail[hidden] { display: table-row !important; break-inside: avoid; }
+.ledger-detail > td { display: table-cell !important; padding: 0 0 1.5mm 4mm !important; }
+.ledger-unit { display: none !important; }
+.ledger-chev { display: none !important; }
+.ledger-toggle { color: #000 !important; font-size: 9pt !important; min-height: 0 !important; }
+.ledger-row[data-state="stale"] .ledger-count { color: var(--muted) !important; }
+.ledger-reason { max-width: none !important; white-space: normal !important; }
+.ledger-note { white-space: normal !important; }
+/* Detail rows flow as one compact paragraph of "label value" pairs. */
+.ledger-dl { display: flex !important; flex-wrap: wrap; gap: 0.5mm 4mm !important; font-size: 8pt !important; }
+.ledger-kv { display: inline-flex !important; gap: 1.5mm !important; }
+.ledger-kv dt { color: #3d3d3d !important; }
+.ledger-status { text-align: left !important; }
+.ledger-kv a { color: #000 !important; }
+.spark-line { stroke: #000 !important; }
+.spark-dot { fill: #000 !important; }
+/* The sparkline's own text summary prints next to it. */
+.ledger-hist .ledger-sr {
+  position: static !important;
+  width: auto !important;
+  height: auto !important;
+  display: block !important;
+  margin: 0.5mm 0 0 !important;
+  overflow: visible !important;
+  clip: auto !important;
+  clip-path: none !important;
+  white-space: normal !important;
+  font-size: 7.5pt;
+  color: var(--muted);
+}
+.ledger-hist { display: table-cell !important; }
+.ledger-hist .spark { display: block; }
+
+body::after {
+  content: "Printed from live.arinzeokigbo.com. Every figure carries its own fetched time; nothing here updates.";
+  display: block;
+  margin-top: 6mm;
+  padding-top: 2mm;
+  border-top: 1px solid #000;
+  font-size: 8pt;
+  color: #3d3d3d;
+}

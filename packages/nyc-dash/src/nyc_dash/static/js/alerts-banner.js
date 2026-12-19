@@ -9,7 +9,7 @@
  * It is not part of FEEDS/STREAM_KEYS and is not pushed over /api/stream; this module
  * fetches and polls it on its own slower cadence.
  *
- * Depends on: utils.js (el, escapeHtml, hhmmss), icons.js (icon), map-layers.js
+ * Depends on: utils.js (el, escapeHtml, nyClock, feedStateMarkHtml), icons.js (icon), map-layers.js
  * (ROUTE_COLORS, renderLayers), state.js (highlightedRoute, which this module writes and
  * map-layers.js's subwayShapesLayer() reads; state, for the running lines),
  * status-panel.js (renderNowSummary, called at runtime only). Exposes
@@ -29,7 +29,8 @@ const ALERTS_ENDPOINT = "/api/mta_subway_alerts?limit=400";
 const ALERTS_PREVIEW_COUNT = 3;
 
 // Matches subwayLayer()'s fallback for a route_id it doesn't recognise.
-const DEFAULT_ROUTE_COLOR = [244, 211, 94];
+// Neutral grey, not the amber accent (reserved for live and selection).
+const DEFAULT_ROUTE_COLOR = [176, 184, 196];
 
 // Rider-facing line order (the order on the MTA map's route bullets), so a reader finds
 // their line by position instead of hunting through a count-sorted list. Anything not
@@ -49,12 +50,30 @@ function compareRoutes(a, b) {
   return routeRank(a) - routeRank(b) || a.localeCompare(b);
 }
 
+// The MTA's published bullet colours (MTA brand standards), used for the line bullets in
+// this panel. map-layers.js's ROUTE_COLORS is the map's palette and nudges J/Z off the
+// official brown for chroma; a bullet next to the MTA's own words keeps the MTA's colour.
+// The letter is always printed in the bullet, so colour is never the only cue.
+const MTA_BULLET_COLORS = {
+  "1": [238, 53, 46], "2": [238, 53, 46], "3": [238, 53, 46],
+  "4": [0, 147, 60], "5": [0, 147, 60], "6": [0, 147, 60],
+  "7": [185, 51, 173],
+  A: [0, 57, 166], C: [0, 57, 166], E: [0, 57, 166],
+  B: [255, 99, 25], D: [255, 99, 25], F: [255, 99, 25], M: [255, 99, 25],
+  G: [108, 190, 69],
+  J: [153, 102, 51], Z: [153, 102, 51],
+  L: [167, 169, 172],
+  N: [252, 204, 10], Q: [252, 204, 10], R: [252, 204, 10], W: [252, 204, 10],
+  S: [128, 129, 131],
+};
+
 function routeChipColor(route) {
-  if (ROUTE_COLORS[route]) return ROUTE_COLORS[route];
+  if (MTA_BULLET_COLORS[route]) return MTA_BULLET_COLORS[route];
+  if (typeof ROUTE_COLORS !== "undefined" && ROUTE_COLORS[route]) return ROUTE_COLORS[route];
   // Express variants share their local's colour; the shuttles (GS, FS, H) are the
   // MTA's grey S.
-  if (/^[0-9A-Z]X$/.test(route) && ROUTE_COLORS[route[0]]) return ROUTE_COLORS[route[0]];
-  if (route === "GS" || route === "FS" || route === "H") return ROUTE_COLORS.S;
+  if (/^[0-9A-Z]X$/.test(route) && MTA_BULLET_COLORS[route[0]]) return MTA_BULLET_COLORS[route[0]];
+  if (route === "GS" || route === "FS" || route === "H") return MTA_BULLET_COLORS.S;
   return DEFAULT_ROUTE_COLOR;
 }
 
@@ -74,7 +93,9 @@ function routeStyle(route) {
 // A plain, non-interactive bullet (inside an alert's text or its route list).
 function routeBulletHtml(route, extraClass) {
   const cls = extraClass ? ` ${extraClass}` : "";
-  return `<span class="route-chip${cls}" style="${routeStyle(route)}">${escapeHtml(route)}</span>`;
+  return `<span class="route-chip${cls}" style="${routeStyle(route)}" title="${escapeHtml(
+    `${route} line`
+  )}">${escapeHtml(route)}</span>`;
 }
 
 // A line's button on the status board: its bullet, nothing else (the group it sits in
@@ -281,12 +302,19 @@ function alertsBoardSummary() {
   return lineStatusBoard(lastAlertsEnvelope.records, knownRunningRoutes(), Date.now()).counts;
 }
 
-// hh:mm, with the weekday when it isn't today. Planned work routinely starts days out.
+// hh:mm in New York time (the hero clock's zone, whatever the reader's own), with the
+// date when it isn't today there. Planned work routinely starts days out.
+const ALERT_DAY_FORMAT = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+});
 function alertClock(ms, nowMs) {
   const d = new Date(ms);
-  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  if (new Date(nowMs).toDateString() === d.toDateString()) return time;
-  return `${d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })} ${time}`;
+  const time = NY_CLOCK_MINUTES.format(d);
+  if (NY_DAY_KEY.format(new Date(nowMs)) === NY_DAY_KEY.format(d)) return time;
+  return `${ALERT_DAY_FORMAT.format(d)} ${time}`;
 }
 
 function alertWhenLabel(record, nowMs) {
@@ -324,11 +352,21 @@ function alertItemHtml(alertRecord, nowMs = Date.now()) {
     : routes.length
     ? routes.map((r) => routeBulletHtml(r)).join("")
     : `<span class="route-chip route-chip--none">?</span>`;
+  const updated = nyClock(alertRecord.updated_at, { seconds: false });
+  const attribution = `MTA · ${alertWhenLabel(alertRecord, nowMs)}${updated ? ` · updated ${updated}` : ""}`;
+  const description = (alertRecord.description || "").trim();
+  const more =
+    description && description !== header.trim()
+      ? `<details class="alert-more"><summary>MTA details</summary><p class="alert-description">${alertHeaderHtml(
+          description
+        )}</p></details>`
+      : "";
   return `<li class="alert-item" data-line-status="${c.status || (c.upcoming ? "upcoming" : "ended")}">
     ${bullets ? `<div class="alert-routes">${bullets}</div>` : ""}
     <div class="alert-body">
       <div class="alert-header">${alertHeaderHtml(alertRecord.header)}</div>
-      <div class="alert-meta">${alertStatusTag(c)}<span>${escapeHtml(alertWhenLabel(alertRecord, nowMs))}</span></div>
+      <div class="alert-meta">${alertStatusTag(c)}<span class="alert-attrib">${escapeHtml(attribution)}</span></div>
+      ${more}
     </div>
   </li>`;
 }
@@ -384,7 +422,7 @@ function totalActiveCount(envelope) {
 // "stale" still shows real, last-good data plus when it was good -- same rule every
 // layer row follows -- never a fabricated refresh.
 function staleSuffix(envelope) {
-  return envelope.status === "stale" ? ` · stale, last good ${hhmmss(envelope.fetched_at)}` : "";
+  return envelope.status === "stale" ? ` · stale, last good ${nyClock(envelope.fetched_at) || "time unknown"}` : "";
 }
 
 function renderAlertsError(envelope) {
@@ -573,9 +611,55 @@ function renderAlerts(envelope) {
   lastAlertsEnvelope = envelope;
   renderAlertsBody(envelope);
   if (typeof renderNowSummary === "function") renderNowSummary();
+  document.dispatchEvent(new Event("alerts-updated"));
+}
+
+/** What the Now tab's answers (insights.js) read from the alerts feed, or null before the
+ * first fetch. `disruptions`: unplanned alerts in effect now, worst first, one per text;
+ * `startedWithin(ms)`: those whose active period began in the last `ms`. */
+function alertsAnswerSnapshot() {
+  const envelope = lastAlertsEnvelope;
+  if (!envelope) return null;
+  if (envelope.status === "error") return { envelope, disruptions: [], lines: [], startedWithin: () => [] };
+  const nowMs = Date.now();
+  const board = lineStatusBoard(envelope.records, knownRunningRoutes(), nowMs);
+  const disrupted = (r) => {
+    const c = classifyAlert(r, nowMs);
+    return Boolean(c.status && c.status !== "planned");
+  };
+  const disruptions = sortedForReading(dedupeByText(envelope.records).filter(disrupted), nowMs).map(
+    (record) => ({ record, c: classifyAlert(record, nowMs) })
+  );
+  const lines = board.groups
+    .filter((g) => g.status === "suspended" || g.status === "delays" || g.status === "change")
+    .flatMap((g) => g.routes.map((route) => ({ route, status: g.status, label: g.label })));
+  const startedWithin = (ms) =>
+    sortedForReading(
+      dedupeByText(envelope.records).filter((r) => {
+        const from = r.active_from ? Date.parse(r.active_from) : NaN;
+        return Number.isFinite(from) && from <= nowMs && nowMs - from <= ms && classifyAlert(r, nowMs).inEffect;
+      }),
+      nowMs
+    );
+  return { envelope, disruptions, lines, startedWithin, counts: board.counts };
+}
+
+// The provenance line under the board: who said it, when we fetched it, and its state.
+function renderAlertsSource(envelope) {
+  const node = el("alerts-source");
+  if (!node) return;
+  const fetched = nyClock(envelope.fetched_at);
+  const kind = envelope.error ? envelope.error.kind : null;
+  let when = fetched ? `as of ${fetched}` : "not fetched yet";
+  if (envelope.status === "stale") when = `last good ${fetched || "unknown"}`;
+  if (envelope.status === "error") when = envelope.error ? envelope.error.message : "unavailable";
+  node.innerHTML = `${feedStateMarkHtml(envelope.status, kind)}<span>Source: MTA subway service alerts (GTFS-rt), verbatim · ${escapeHtml(
+    when
+  )}</span>`;
 }
 
 function renderAlertsBody(envelope) {
+  renderAlertsSource(envelope);
   if (envelope.status === "error") {
     renderAlertsError(envelope);
   } else if (!envelope.records.length) {
@@ -586,6 +670,8 @@ function renderAlertsBody(envelope) {
 }
 
 async function fetchAlerts() {
+  // WCAG 2.2.2: while updates are paused (hero.js), the alerts stay as they were.
+  if (typeof updatesPaused !== "undefined" && updatesPaused) return;
   try {
     const response = await fetch(ALERTS_ENDPOINT, { headers: { accept: "application/json" } });
     const payload = await response.json();
@@ -621,7 +707,8 @@ function buildAlertsSection() {
     <p class="alerts-empty" id="alerts-empty" data-status="loading" hidden></p>
     <div class="alerts-lines" id="alerts-lines" role="group" aria-label="Line status"></div>
     <ul class="alerts-list" id="alerts-list" hidden></ul>
-    <div class="alerts-foot" id="alerts-foot"></div>`;
+    <div class="alerts-foot" id="alerts-foot"></div>
+    <p class="alerts-source answer-source" id="alerts-source"></p>`;
   host.appendChild(details);
   // One delegated listener on the persistent <details>: every render replaces the
   // buttons inside it via innerHTML, but this element is created once, right here.

@@ -1,1 +1,281 @@
-/* css/ledger.css: placeholder, filled by its lane. */
+/*
+ * Feed ledger (js/ledger.js) in the Feeds tab.
+ *
+ * The sidebar is 340 px wide on desktop and a 390 px bottom sheet on phones, so the
+ * default is a compact two-line row: name + state on line 1, records · age · TTL ·
+ * history on line 2. The <table> keeps its semantics (ledger.js restates them with
+ * role attributes, since some engines drop them when rows become grids). Where the
+ * ledger has room (container >= 600 px, and in print) it is a conventional table.
+ */
+.ledger { container-type: inline-size; container-name: ledger; }
+
+.ledger-summary {
+  margin: 0 0 var(--space-lg);
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-snug);
+  font-variant-numeric: tabular-nums;
+}
+.ledger-error {
+  margin: 0 0 var(--space-lg);
+  padding: var(--space-xs) var(--space-lg);
+  border-left: 2px solid var(--error);
+  background: var(--error-tint);
+  color: var(--error-ink);
+  font-size: var(--font-size-sm);
+}
+.ledger-error[hidden], .ledger-table[hidden], .ledger-detail[hidden] { display: none !important; }
+
+.ledger-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.ledger-caption {
+  caption-side: top;
+  text-align: left;
+  margin-bottom: var(--space-xs);
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-snug);
+}
+
+/* Screen-reader-only text: column headers in the compact layout, sparkline summaries. */
+.ledger-sr,
+.ledger-table thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- Compact two-line rows ------------------------------------------------- */
+.ledger-table tbody { display: block; }
+.ledger-row {
+  display: grid;
+  grid-template-columns: auto auto auto minmax(0, 1fr);
+  grid-template-areas:
+    "name   name name status"
+    "count  age  ttl  hist";
+  column-gap: var(--space-lg);
+  row-gap: var(--space-3xs);
+  align-items: center;
+  padding: var(--space-xs) 0;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+}
+/* Text in place of a sparkline ("collecting since 10:12") does not fit beside three
+   figures in 308 px; it gets its own third line instead of wrapping in a corner. */
+.ledger-row[data-hist="text"] {
+  grid-template-areas:
+    "name   name name status"
+    "count  age  ttl  ."
+    "hist   hist hist hist";
+}
+.ledger-row[data-hist="text"] .ledger-hist { justify-self: start; }
+.ledger-row > th, .ledger-row > td { display: block; padding: 0; min-width: 0; }
+.ledger-name { grid-area: name; text-align: left; font-weight: normal; }
+.ledger-status { grid-area: status; justify-self: end; text-align: right; }
+.ledger-count { grid-area: count; }
+.ledger-agecell { grid-area: age; }
+.ledger-ttl { grid-area: ttl; }
+/* The track takes what is left of line 2; the sparkline shrinks into it (never under
+   the TTL beside it) up to its natural 88 px. */
+.ledger-hist {
+  grid-area: hist;
+  justify-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.ledger-count, .ledger-agecell, .ledger-ttl, .ledger-hist {
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+.ledger-count { color: var(--text); }
+
+.ledger-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  min-height: 24px;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-base);
+  font-weight: var(--weight-semibold);
+  text-align: left;
+  cursor: pointer;
+}
+.ledger-toggle:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+  border-radius: var(--radius-2xs);
+}
+.ledger-chev {
+  flex: 0 0 auto;
+  width: 0;
+  height: 0;
+  border-left: 4px solid var(--muted);
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+.ledger-toggle[aria-expanded="true"] .ledger-chev { transform: rotate(90deg); }
+.ledger-row:hover .ledger-toggle { text-decoration: underline; text-underline-offset: 2px; }
+
+/* --- State: text plus a glyph shape, never colour alone ----------------------- */
+.ledger-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+.ledger-glyph {
+  position: relative;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+}
+.ledger-state[data-state="live"] { color: var(--brand); }
+.ledger-state[data-state="live"] .ledger-glyph { border-radius: 50%; background: var(--brand); }
+.ledger-state[data-state="stale"] { color: var(--stale); }
+.ledger-state[data-state="stale"] .ledger-glyph { border-radius: 50%; border: 1.5px solid var(--stale); }
+.ledger-state[data-state="down"] { color: var(--error); }
+.ledger-state[data-state="down"] .ledger-glyph::before,
+.ledger-state[data-state="down"] .ledger-glyph::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 3px;
+  width: 10px;
+  height: 2px;
+  background: var(--error);
+  transform: rotate(45deg);
+}
+.ledger-state[data-state="down"] .ledger-glyph::after { transform: rotate(-45deg); }
+.ledger-state[data-state="key"],
+.ledger-state[data-state="pending"] { color: var(--muted); }
+.ledger-state[data-state="key"] .ledger-glyph::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 3px;
+  width: 8px;
+  height: 2px;
+  background: var(--muted);
+}
+.ledger-state[data-state="pending"] .ledger-glyph { border-radius: 50%; border: 1.5px dotted var(--muted); }
+
+.ledger-note {
+  display: block;
+  margin-top: var(--space-3xs);
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+  font-weight: normal;
+  white-space: nowrap;
+}
+.ledger-reason {
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--error-ink);
+}
+.ledger-dim { color: var(--muted); }
+
+/* Stale rows: values muted so they never read as current. */
+.ledger-row[data-state="stale"] .ledger-count,
+.ledger-row[data-state="stale"] .ledger-toggle { color: var(--muted); }
+.ledger-row[data-state="down"] { background: var(--error-tint); }
+.ledger-row[data-state="down"],
+.ledger-row[data-state="stale"] { box-shadow: inset 2px 0 0 currentColor; }
+.ledger-row[data-state="down"] { color: var(--error); }
+.ledger-row[data-state="stale"] { color: var(--stale); }
+.ledger-row[data-state="down"],
+.ledger-row[data-state="stale"] { padding-left: var(--space-xs); }
+
+/* --- Sparkline ---------------------------------------------------------------- */
+.spark { display: block; overflow: visible; width: 100%; max-width: 88px; min-width: 32px; }
+.spark-base { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.spark-line { fill: none; stroke: var(--text); stroke-width: 1.25; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.spark-dot { fill: var(--text); }
+.spark-fail { stroke: var(--error); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.ledger-collecting {
+  font-size: var(--font-size-sm);
+  color: var(--muted);
+  font-style: italic;
+  white-space: normal;
+}
+
+/* --- Detail row --------------------------------------------------------------- */
+.ledger-detail { display: block; }
+.ledger-detail > td { display: block; padding: 0 0 var(--space-lg) var(--space-lg); }
+.ledger-dl { margin: 0; display: grid; gap: var(--space-2xs); font-size: var(--font-size-sm); }
+.ledger-kv { display: grid; grid-template-columns: 11ch minmax(0, 1fr); gap: var(--space-xs); }
+.ledger-kv dt { color: var(--muted); }
+.ledger-kv dd { margin: 0; overflow-wrap: anywhere; color: var(--text); }
+.ledger-kv a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.ledger-kv a:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+.ledger-kv code { font-family: var(--font-mono); font-size: var(--font-size-2xs); }
+.ledger-errkind { font-family: var(--font-mono); color: var(--error); }
+
+/* --- Wide: a conventional table ----------------------------------------------- */
+@container ledger (min-width: 600px) {
+  .ledger-table thead {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+    clip-path: none;
+    white-space: normal;
+  }
+  .ledger-table thead th {
+    padding: var(--space-2xs) var(--space-lg) var(--space-2xs) 0;
+    text-align: left;
+    color: var(--muted);
+    font-size: var(--font-size-2xs);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--tracking-md);
+    text-transform: uppercase;
+  }
+  .ledger-table tbody { display: table-row-group; }
+  .ledger-row { display: table-row; }
+  .ledger-row > th, .ledger-row > td {
+    display: table-cell;
+    padding: var(--space-xs) var(--space-lg) var(--space-xs) 0;
+    vertical-align: top;
+    border-top: 1px solid var(--line);
+  }
+  .ledger-status { text-align: left; }
+  .ledger-detail { display: table-row; }
+  .ledger-detail > td { display: table-cell; }
+  .ledger-unit { display: none; }
+}
+
+.num { text-align: right; }
+.ledger-row .num { text-align: left; }
+
+@media (max-width: 900px) {
+  .ledger-toggle { min-height: var(--tap-target); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ledger-chev { transition: none; }
+}

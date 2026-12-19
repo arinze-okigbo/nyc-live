@@ -257,7 +257,10 @@ def test_wheel_cycle_with_all_layers_and_the_grid_logs_no_errors(app: FastAPI) -
         try:
             page = browser.new_page(viewport={"width": 1280, "height": 800})
             _mock_grid(page, base)
-            errors = _boot(page, base)
+            # Start at the old city-tier zoom via the deep-link hash: the page now opens
+            # fitted to the five boroughs (zoom ~9.9 here), from which 25 wheel steps do
+            # not reach the street tier this cycle is meant to cross.
+            errors = _boot(page, base, "#11.20/40.74840/-73.98550")
             _all_layers_on(page)
             box = page.locator("#map").bounding_box()
             assert box is not None

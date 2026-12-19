@@ -13,12 +13,20 @@
  *   - a layer with no data is absent, never a placeholder shape or a fake value;
  *   - one feed failing changes nothing about any other layer.
  *
+ * Pause (WCAG 2.2.2): while `updatesPaused` (state.js) is true, pushed and polled
+ * envelopes and health are dropped on arrival -- the page holds the moment the user
+ * paused at. Resuming (setUpdatesPaused(false), driven by hero.js) refetches every feed
+ * and the health payload at once, so what appears is current data, never the paused
+ * snapshot or a replay of what arrived meanwhile.
+ *
  * Depends on: utils.js (el, setConnection), state.js (state), map-layers.js
  * (FEEDS, STREAM_KEYS, WEATHER_KEY, SUBWAY_SHAPES_KEY, renderLayers), status-panel.js
  * (setPill, applyHealth, applyWeather), detail-panel.js (refreshOpenDetailPanel).
  */
 
 function applyEnvelope(key, envelope) {
+  // The static route shapes are a backdrop, not an update: always accepted.
+  if (updatesPaused && key !== SUBWAY_SHAPES_KEY) return;
   if (key === WEATHER_KEY) {
     applyWeather(envelope);
     markUpdated();
@@ -100,6 +108,8 @@ async function fetchFeed(key) {
 }
 
 async function refreshAll() {
+  // A polling tick while paused fetches nothing (resume clears the flag first).
+  if (updatesPaused) return;
   await Promise.all(STREAM_KEYS.map(fetchFeed));
   fetchHealth();
 }
@@ -109,11 +119,52 @@ async function fetchHealth() {
     const response = await fetch("/api/health");
     applyHealth(await response.json());
   } catch (err) {
+    if (updatesPaused) return;
     const badge = el("health-badge");
     badge.dataset.status = "error";
     badge.textContent = "health unavailable";
     badge.title = err.message;
   }
+}
+
+// While paused the connection pill says "Paused", never "Live" over held data. The
+// transport's real mode is remembered and put back on resume.
+let connectionWhilePaused = null; // {mode, text} the transport reached while paused
+
+function showConnection(mode, text) {
+  if (updatesPaused) {
+    connectionWhilePaused = { mode, text };
+    return;
+  }
+  setConnection(mode, text);
+}
+
+// The one write site for `updatesPaused`. Broadcasts `nyc:updates-paused` /
+// `nyc:updates-resumed` on document (detail: {at}) so scripts with their own pollers
+// (alerts, ledger, insights) can hold and refetch the same way. Returns the promise of
+// the resume refetch (resolved immediately on pause).
+function setUpdatesPaused(paused) {
+  const next = Boolean(paused);
+  if (next === updatesPaused) return Promise.resolve();
+  const badge = el("connection-badge");
+  if (next) {
+    connectionWhilePaused = { mode: badge.dataset.mode, text: badge.textContent };
+    setConnection("paused", "Paused");
+  }
+  updatesPaused = next;
+  if (!next && connectionWhilePaused) {
+    setConnection(connectionWhilePaused.mode, connectionWhilePaused.text);
+    connectionWhilePaused = null;
+  }
+  const at = new Date();
+  document.dispatchEvent(
+    new CustomEvent(next ? "nyc:updates-paused" : "nyc:updates-resumed", { detail: { at } })
+  );
+  if (next) return Promise.resolve();
+  // Resume: fetch now, everything. The alerts board has its own fetcher
+  // (alerts-banner.js); ask it too when it exists.
+  if (typeof fetchAlerts === "function") fetchAlerts();
+  return refreshAll();
 }
 
 // ---------------------------------------------------------------------------
@@ -202,7 +253,7 @@ let streamFailures = 0;
 function startPolling(reason) {
   el("connection-badge").title = reason;
   if (pollTimer) return;
-  setConnection("polling", `Polling · ${REFRESH_S}s`);
+  showConnection("polling", `Polling · ${REFRESH_S}s`);
   pollTimer = setInterval(refreshAll, REFRESH_S * 1000);
 }
 
@@ -246,7 +297,7 @@ function connectStream() {
   source = stream;
   stream.addEventListener("ready", () => {
     stopPolling();
-    setConnection("live", "Live");
+    showConnection("live", "Live");
     el("connection-badge").title = "";
   });
   stream.addEventListener("health", (ev) => {
@@ -254,10 +305,16 @@ function connectStream() {
     // failures. Resetting on "ready" alone would let a server that accepts and then
     // dies mid-cycle drive a reconnect loop at the minimum delay.
     streamFailures = 0;
+    // Paused: the stream stays open (so resuming needs no reconnect) but its frames
+    // are dropped unparsed.
+    if (updatesPaused) return;
     applyHealth(JSON.parse(ev.data));
   });
   for (const key of STREAM_KEYS) {
-    stream.addEventListener(key, (ev) => applyEnvelope(key, JSON.parse(ev.data)));
+    stream.addEventListener(key, (ev) => {
+      if (updatesPaused) return;
+      applyEnvelope(key, JSON.parse(ev.data));
+    });
   }
   stream.onerror = () => {
     // Ignore a late error from a stream we have already replaced.

@@ -92,7 +92,7 @@
 }
 .now-age {
   font-size: var(--font-size-2xs);
-  color: color-mix(in srgb, var(--muted) 75%, transparent);
+  color: var(--muted-faint);
 }
 .now-tile[data-status="stale"] .now-age { color: var(--stale); }
 .now-tile[data-status="error"] .now-age { color: var(--error); }
@@ -233,7 +233,7 @@
   line-height: var(--leading-snug);
   word-break: break-word;
 }
-#layers li:not(.is-on) .detail { color: color-mix(in srgb, var(--muted) 70%, transparent); }
+#layers li:not(.is-on) .detail { color: var(--muted-faint); }
 .detail[data-status="error"] {
   color: color-mix(in srgb, var(--error) 60%, var(--text)) !important;
   cursor: help;
@@ -280,7 +280,7 @@
 .panel-foot {
   margin: var(--space-sm) 0 0;
   font-size: var(--font-size-2xs);
-  color: color-mix(in srgb, var(--muted) 75%, transparent);
+  color: var(--muted-faint);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -302,8 +302,9 @@
     padding: 0 var(--space-xs);
     font-size: var(--font-size-sm);
   }
-  /* The Right-now tiles become one row that scrolls sideways, so peek shows all four
-     numbers' first two on a phone and all four on a tablet. */
+  /* The Right-now tiles stay a 2x2 grid on a phone (never a sideways scroller that
+     cuts a tile off mid-word): tighter padding, labels allowed to wrap, figures sized
+     down a step so "32,553" fits a 150px tile at 320px. */
   #now-heading {
     position: absolute;
     width: 1px;
@@ -312,19 +313,10 @@
     clip: rect(0 0 0 0);
     white-space: nowrap;
   }
-  .now-grid {
-    grid-template-columns: none;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(148px, 1fr);
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x mandatory;
-    scrollbar-width: none;
-    margin: 0 calc(-1 * var(--space-xl));
-    padding: 0 var(--space-xl);
-    scroll-padding: 0 var(--space-xl);
-  }
-  .now-grid::-webkit-scrollbar { display: none; }
-  .now-tile { scroll-snap-align: start; gap: var(--space-3xs); padding: var(--space-sm) var(--space-lg); }
+  .now-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-xs); }
+  .now-tile { gap: var(--space-3xs); padding: var(--space-xs) var(--space-lg); }
+  .now-label { white-space: normal; font-size: var(--font-size-label); line-height: var(--leading-tight); }
+  .now-value { font-size: var(--font-size-figure-sm); flex-wrap: wrap; row-gap: 0; }
+  .now-meta { white-space: normal; overflow-wrap: anywhere; }
   #tabpanel-now > .panel-section:first-child { padding-top: var(--space-sm); }
 }

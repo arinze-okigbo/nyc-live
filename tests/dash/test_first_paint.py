@@ -224,7 +224,10 @@ def test_wheel_zoom_through_every_tier_with_all_layers_on_logs_no_errors(app: Fa
             errors: list[str] = []
             page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
             page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
-            page.goto(base, wait_until="load")
+            # The page opens fitted to the five boroughs (zoom ~9.9 at 1280x800); start
+            # at the old default city zoom via the hash so the wheel cycle crosses all
+            # three tiers as before.
+            page.goto(f"{base}/#11.20/40.74840/-73.98550", wait_until="load")
             page.wait_for_selector("#map.ready", timeout=15_000)
             page.wait_for_selector(
                 '#pill-citibike[data-status="fresh"]', state="attached", timeout=15_000

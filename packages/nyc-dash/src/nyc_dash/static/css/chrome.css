@@ -7,13 +7,15 @@
  */
 
 /* --- Header ---------------------------------------------------------------
-   Three elements and no more: the wordmark, one live-status chip, the help button.
-   Everything else that used to crowd this row (weather, per-feed health) now lives in
-   the sidebar's "Right now" summary and layer list, next to the data it describes. */
+   Two rows. The first: the wordmark, one live-status chip, Pause updates, Help. The
+   second: the hero strip (hero.css), the clock and one sentence about the city. The
+   bar wraps, so its height is the first row (--topbar-h) plus the hero's. */
 #topbar {
-  height: var(--topbar-h);
+  min-height: var(--topbar-h);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  row-gap: 0;
   gap: var(--space-lg);
   padding: 0 var(--space-xl);
   background: var(--bg);
@@ -23,6 +25,7 @@
 }
 
 #topbar h1 {
+  height: var(--topbar-h);
   display: flex;
   align-items: center;
   gap: var(--space-sm);
@@ -80,8 +83,12 @@
   background: var(--muted);
   flex: 0 0 auto;
 }
-#connection-badge[data-mode="live"]::before { background: var(--fresh); animation: live-pulse 2.4s ease-out infinite; }
+/* The page's one accent: amber means live. A static dot (no pulse: WCAG 2.2.2 and the
+   design brief's "no ambient animation"); the word "Live" beside it carries the state. */
+#connection-badge[data-mode="live"]::before { background: var(--brand); }
 #connection-badge[data-mode="polling"]::before { background: var(--stale); }
+/* Paused (hero.js): a hollow white ring, not amber: nothing on the page is live. */
+#connection-badge[data-mode="paused"]::before { background: transparent; box-shadow: inset 0 0 0 2px var(--text); }
 #connection-badge[data-mode="down"]::before { background: var(--error); }
 
 #health-badge {
@@ -89,16 +96,11 @@
   padding-left: var(--space-sm);
   border-left: 1px solid var(--line);
 }
+#health-badge { color: var(--muted); }
 .badge[data-status="stale"]#health-badge { color: var(--text); }
-.badge[data-status="error"]#health-badge { color: var(--error); }
-
-@keyframes live-pulse {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--fresh) 55%, transparent); }
-  70%, 100% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--fresh) 0%, transparent); }
-}
+.badge[data-status="error"]#health-badge { color: var(--text); }
 
 #topbar #shortcuts-button {
-  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: var(--space-xs);
@@ -111,6 +113,48 @@
   font-size: var(--font-size-sm);
 }
 #topbar #shortcuts-button:hover { color: var(--text); border-color: var(--muted); }
+
+/* --- Status glyphs (status-panel.js stateMarkHtml) ---------------------------
+   The shape carries the state with the word, never colour alone: Live a filled dot,
+   Stale a hollow ring, Down a cross, Awaiting key a dash. */
+.state-mark {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin-right: var(--space-2xs);
+  vertical-align: 0.05em;
+  box-sizing: border-box;
+  position: relative;
+}
+.state-mark[data-state="live"] { border-radius: 50%; background: var(--fresh); }
+.state-mark[data-state="stale"] { border-radius: 50%; border: 1.5px solid var(--stale); }
+.state-mark[data-state="awaiting"] { height: 2px; vertical-align: 0.25em; background: var(--muted); }
+.state-mark[data-state="down"]::before,
+.state-mark[data-state="down"]::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 2.5px;
+  width: 9px;
+  height: 2px;
+  background: var(--error);
+  transform: rotate(45deg);
+}
+.state-mark[data-state="down"]::after { transform: rotate(-45deg); }
+
+/* Awaiting key is not down: muted, never the error colour (layers-panel.css colours
+   data-status="error"; data-kind narrows it). */
+.now-tile[data-kind="not_configured"] .now-age,
+.now-tile[data-kind="not_configured"] .now-meta,
+#layers li[data-kind="not_configured"] .layer-age,
+#layers li[data-kind="not_configured"] .detail { color: var(--muted); }
+.pill[data-kind="not_configured"] { background: var(--muted); }
+
+/* "Right now" tiles: a missing trend is said once, in the answer panel, not as a
+   "no history yet" line repeated on every tile (insights.js writes it; the text stays
+   in the DOM, so the tile's information is unchanged). */
+.now-tile .now-spark[data-state="missing"] { display: none; }
 
 /* --- Weather tile states (the tile is #weather-badge in the sidebar) ---------
    `.has-forecast`: the popover has content (forecast periods or NWS alerts), so the
@@ -511,7 +555,6 @@ main #panel {
   #deckgl-overlay,
   #map-loading { transition: none; }
   #map:not(.ready) { animation: none; background: var(--bg); }
-  #connection-badge[data-mode="live"]::before { animation: none; }
   .badge[data-alert-severity="severe"],
   .badge[data-alert-severity="extreme"] { animation: none; }
 }

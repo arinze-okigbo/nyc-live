@@ -142,15 +142,17 @@ def test_tabs_switch_by_click_arrow_keys_and_shift_digit(app: FastAPI) -> None:
         # Roving tabindex: only the selected tab is in the Tab order.
         assert page.evaluate(
             "() => [...document.querySelectorAll('[role=tab]')].map((t) => t.tabIndex)"
-        ) == [-1, 0, -1]
+        ) == [-1, 0, -1, -1]  # four tabs since the orchestrator added Feeds
         page.focus("#tab-alerts")
         page.keyboard.press("ArrowRight")
         assert selected_tab(page) == "layers"
         assert page.evaluate("() => document.activeElement.id") == "tab-layers"
+        page.keyboard.press("ArrowRight")
+        assert selected_tab(page) == "feeds"
         page.keyboard.press("ArrowRight")  # wraps
         assert selected_tab(page) == "now"
         page.keyboard.press("End")
-        assert selected_tab(page) == "layers"
+        assert selected_tab(page) == "feeds"
         page.keyboard.press("Home")
         assert selected_tab(page) == "now"
         # Shift+2 from the page body selects Alerts; a plain digit does not touch tabs.
@@ -158,6 +160,10 @@ def test_tabs_switch_by_click_arrow_keys_and_shift_digit(app: FastAPI) -> None:
         page.keyboard.press("Shift+Digit2")
         assert selected_tab(page) == "alerts"
         page.keyboard.press("Digit3")
+        assert selected_tab(page) == "alerts"
+        page.keyboard.press("Shift+Digit4")
+        assert selected_tab(page) == "feeds"
+        page.keyboard.press("Shift+Digit2")
         assert selected_tab(page) == "alerts"
         # ...and never while typing in the search box.
         page.focus("#search-input")
@@ -290,12 +296,14 @@ def test_phone_bottom_sheet_snaps_and_opens_for_keyboard_focus(app: FastAPI) -> 
         page.wait_for_timeout(400)  # height transition
         peek = sheet()
         assert peek["snap"] == "peek"
-        # Peek shows the tab bar and the whole Right-now row.
-        grid_bottom, viewport_h = page.evaluate(
-            "() => [document.querySelector('.now-grid').getBoundingClientRect().bottom,"
-            " window.innerHeight]"
+        # Peek shows the tab bar and the first lines of the Now tab: the first row of the
+        # 2x2 Right-now grid (changed by the answer lane: the grid is no longer one
+        # sideways-scrolling row, so the whole grid no longer fits a peek).
+        row_bottom, viewport_h = page.evaluate(
+            "() => [document.querySelector('.now-grid > .now-tile').getBoundingClientRect()"
+            ".bottom, window.innerHeight]"
         )
-        assert grid_bottom <= viewport_h, (grid_bottom, viewport_h, peek)
+        assert row_bottom <= viewport_h, (row_bottom, viewport_h, peek)
         assert page.is_visible("#tab-now")
         handle.click()
         page.wait_for_timeout(400)
@@ -355,12 +363,20 @@ def test_dragging_the_handle_snaps_to_the_nearest_height(app: FastAPI) -> None:
         box = page.locator("#sheet-handle").bounding_box()
         assert box is not None
         x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        # Slow drag (no flick) until the sheet is about half the space under the header.
+        # The distance is computed from the layout (the header height belongs to another
+        # lane and changed), instead of a fixed 200 px.
+        distance = page.evaluate(
+            "() => document.querySelector('main').clientHeight * 0.5"
+            " - document.getElementById('panel').getBoundingClientRect().height"
+        )
         page.mouse.move(x, y)
         page.mouse.down()
-        # Slow drag (no flick) up to roughly the middle of the screen.
-        for step in range(1, 21):
-            page.mouse.move(x, y - step * 10)
-            page.wait_for_timeout(16)
+        steps = 20
+        for step in range(1, steps + 1):
+            page.mouse.move(x, y - step * distance / steps)
+            page.wait_for_timeout(40)
+        page.wait_for_timeout(120)  # let the pointer come to rest: not a flick
         page.mouse.up()
         page.wait_for_timeout(400)
         snap = page.evaluate("() => document.getElementById('panel').dataset.snap")

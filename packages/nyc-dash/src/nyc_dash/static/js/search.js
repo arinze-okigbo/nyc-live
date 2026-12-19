@@ -116,28 +116,51 @@ function searchRecordsFor(key) {
   return entry.envelope.records || [];
 }
 
-// subway_arrivals is one row per (trip, stop) pair, so a busy station shows up once per
-// arriving train. A search result should be one per station: keep only the
-// soonest-arriving train for each stop_id, so "station name" maps to exactly one pin to
-// fly to and exactly one detail panel to open (that train's, same as clicking it would).
+// subway_arrivals is one row per (trip, stop) pair, and GTFS gives each platform
+// direction its own stop_id (R16N / R16S), so a busy station used to show up once per
+// arriving train and platform. A search result is one per *station*: rows are grouped by
+// name and proximity (several real stations share a name -- "86 St" is on five lines in
+// three boroughs -- so same-name rows more than STATION_GROUP_M apart stay separate).
+// Each group keeps its soonest-arriving train, which is the record the result flies to
+// and opens, exactly as clicking that train would, plus every route seen there.
+const STATION_GROUP_M = 350;
+
 function searchSubwayResults(query, origin) {
-  const bestByStop = new Map(); // stop_id -> soonest-eta record
+  const groups = []; // { name, lat, lon, routes:Set, best }
+  const byName = new Map(); // lower-cased name -> groups with that name
   for (const record of searchRecordsFor("subway_arrivals")) {
     if (!record.stop_name || record.lat == null || record.lon == null) continue;
-    if (!record.stop_name.toLowerCase().includes(query)) continue;
-    const existing = bestByStop.get(record.stop_id);
-    if (!existing || record.eta_s < existing.eta_s) bestByStop.set(record.stop_id, record);
+    const name = record.stop_name.toLowerCase();
+    if (!name.includes(query)) continue;
+    const sameName = byName.get(name) || [];
+    let group = sameName.find(
+      (g) => haversineDistanceMeters(g.lat, g.lon, record.lat, record.lon) <= STATION_GROUP_M
+    );
+    if (!group) {
+      group = { name: record.stop_name, lat: record.lat, lon: record.lon, routes: new Set(), best: record };
+      sameName.push(group);
+      byName.set(name, sameName);
+      groups.push(group);
+    }
+    group.routes.add(record.route_id);
+    if (record.eta_s < group.best.eta_s) group.best = record;
   }
+  const bestByStop = new Map(groups.map((g, i) => [i, Object.assign({}, g.best, { _group: g })]));
   return sortByDistance(Array.from(bestByStop.values()), origin)
     .slice(0, SEARCH_MAX_RESULTS_PER_KIND)
-    .map((record) => ({
-      kind: "subway",
-      label: record.stop_name,
-      sublabel: `${record.route_id} train · ${Math.round(record.eta_s / 60)} min`,
-      lat: record.lat,
-      lon: record.lon,
-      record,
-    }));
+    .map((entry) => {
+      const { _group: group, ...record } = entry;
+      const routes = Array.from(group.routes).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+      const mins = Math.round(record.eta_s / 60);
+      return {
+        kind: "subway",
+        label: group.name,
+        sublabel: `${routes.join(" ")} · next: ${record.route_id} train ${mins <= 0 ? "arriving now" : `in ${mins} min`}`,
+        lat: record.lat,
+        lon: record.lon,
+        record,
+      };
+    });
 }
 
 function searchCitibikeResults(query, origin) {
@@ -204,6 +227,176 @@ function searchBusRouteResults(query) {
     }));
 }
 
+// ---------------------------------------------------------------------------
+// Subway lines ("A", "L", "7", "SI"): one result per route the live arrivals carry.
+// ---------------------------------------------------------------------------
+//
+// A line is matched on its route id only -- exactly ("a" is the A line), or as a prefix
+// for multi-character ids ("s" also offers SI, GS, FS) -- never as a substring, or every
+// station with an "a" in its name would drag the A line along. Selecting one highlights
+// that route on the map (the same `highlightedRoute` the alerts list drives) and fits
+// the map to its shape when the route-shapes feed is loaded.
+function searchLineResults(query) {
+  const q = query.toUpperCase();
+  const trainsByRoute = new Map();
+  for (const record of searchRecordsFor("subway_arrivals")) {
+    if (!record.route_id) continue;
+    const id = String(record.route_id).toUpperCase();
+    if (!(id === q || (q.length >= 1 && id.length > 1 && id.startsWith(q)))) continue;
+    if (!trainsByRoute.has(record.route_id)) trainsByRoute.set(record.route_id, new Set());
+    trainsByRoute.get(record.route_id).add(record.trip_id);
+  }
+  return Array.from(trainsByRoute.entries())
+    .sort((a, b) => (a[0].toUpperCase() === q ? -1 : b[0].toUpperCase() === q ? 1 : a[0].localeCompare(b[0])))
+    .slice(0, SEARCH_MAX_RESULTS_PER_KIND)
+    .map(([route, trips]) => ({
+      kind: "line",
+      label: `${route} line`,
+      sublabel: `${trips.size} train${trips.size === 1 ? "" : "s"} due in the next 20 min`,
+      route,
+      feedKey: "subway_arrivals",
+    }));
+}
+
+/** [west, south, east, north] of one route's shapes, or null without the shapes feed. */
+function routeShapeBounds(route) {
+  if (typeof subwayShapesEnvelope === "undefined" || !subwayShapesEnvelope) return null;
+  if (subwayShapesEnvelope.status === "error") return null;
+  let west = Infinity;
+  let south = Infinity;
+  let east = -Infinity;
+  let north = -Infinity;
+  for (const shape of subwayShapesEnvelope.records || []) {
+    if (shape.route_id !== route) continue;
+    for (const [lat, lon] of shape.points || []) {
+      if (lon < west) west = lon;
+      if (lon > east) east = lon;
+      if (lat < south) south = lat;
+      if (lat > north) north = lat;
+    }
+  }
+  return Number.isFinite(west) ? [west, south, east, north] : null;
+}
+
+function selectLineResult(result) {
+  if (typeof selectRoute === "function") {
+    if (highlightedRoute !== result.route) selectRoute(result.route);
+  } else {
+    highlightedRoute = result.route;
+    if (typeof renderLayers === "function") renderLayers();
+  }
+  const bounds = routeShapeBounds(result.route);
+  if (map && bounds) {
+    map.fitBounds(
+      [
+        [bounds[0], bounds[1]],
+        [bounds[2], bounds[3]],
+      ],
+      { padding: 48, maxZoom: 14 }
+    );
+  }
+  announceSearch(`${result.route} line highlighted on the map`);
+}
+
+// ---------------------------------------------------------------------------
+// Boroughs. The dashboard API does not serve the boundaries feed (GET /api lists no
+// `boundaries` key), so neighbourhoods are not searchable and borough outlines are not
+// drawn. A borough result applies the existing borough filter and frames the map on the
+// extent of that borough's own loaded records (cameras, 311, restaurant inspections all
+// carry a borough field) -- an extent computed from data, never a hard-coded outline.
+// ---------------------------------------------------------------------------
+const BOROUGH_SEARCH_FIELDS = [
+  ["dot_cameras", "area"],
+  ["nyc_311", "borough"],
+  ["dohmh_inspections", "boro"],
+];
+
+function boroughRecordBounds(borough) {
+  const wanted = borough.toUpperCase();
+  const lons = [];
+  const lats = [];
+  for (const [key, field] of BOROUGH_SEARCH_FIELDS) {
+    for (const record of searchRecordsFor(key)) {
+      if (record.lat == null || record.lon == null) continue;
+      if (typeof record[field] !== "string" || record[field].toUpperCase() !== wanted) continue;
+      lons.push(record.lon);
+      lats.push(record.lat);
+    }
+  }
+  if (lons.length < 3) return null;
+  // Trim the outer 1% each side, so one mis-geocoded row cannot stretch the frame.
+  lons.sort((a, b) => a - b);
+  lats.sort((a, b) => a - b);
+  const cut = Math.floor(lons.length * 0.01);
+  return [lons[cut], lats[cut], lons[lons.length - 1 - cut], lats[lats.length - 1 - cut]];
+}
+
+function searchBoroughResults(query) {
+  if (typeof BOROUGHS === "undefined") return [];
+  return BOROUGHS.filter((name) => name.toLowerCase().startsWith(query)).map((name) => ({
+    kind: "borough",
+    label: name,
+    sublabel:
+      selectedBorough === name
+        ? "borough filter on · select to clear"
+        : "filter cameras, 311 and restaurant grades to this borough",
+    borough: name,
+  }));
+}
+
+function selectBoroughResult(result) {
+  const clearing = selectedBorough === result.borough;
+  if (typeof setSelectedBorough === "function") setSelectedBorough(clearing ? "all" : result.borough);
+  if (clearing) {
+    announceSearch("Borough filter cleared");
+    return;
+  }
+  const bounds = boroughRecordBounds(result.borough);
+  if (map && bounds) {
+    map.fitBounds(
+      [
+        [bounds[0], bounds[1]],
+        [bounds[2], bounds[3]],
+      ],
+      { padding: 40, maxZoom: 13 }
+    );
+  }
+  announceSearch(`Borough filter: ${result.borough}`);
+}
+
+function announceSearch(message) {
+  const node = el("shortcut-status");
+  if (node) node.textContent = message;
+}
+
+// Which feed each result kind's data comes from, for the freshness line on each result.
+const SEARCH_KIND_FEED = {
+  line: "subway_arrivals",
+  subway: "subway_arrivals",
+  citibike: "citibike",
+  cameras: "dot_cameras",
+  bus_route: "mta_bus",
+};
+
+/** "live · 12s ago" / "stale · last good 10:42 AM" for a result's feed, from the same
+ * envelope the result was read from. */
+function searchFreshness(kind) {
+  const key = SEARCH_KIND_FEED[kind];
+  const entry = key ? state.get(key) : null;
+  const env = entry && entry.envelope;
+  if (!env || !env.fetched_at) return null;
+  const age = typeof ageLabel === "function" ? ageLabel(env.fetched_at) : "";
+  if (env.status === "stale") {
+    const clock = new Date(env.fetched_at).toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: "America/New_York",
+    });
+    return { status: "stale", text: `Stale · last good ${clock}` };
+  }
+  return { status: "live", text: age === "now" ? "Live · just now" : `Live · ${age} ago` };
+}
+
 // Results stay grouped by kind (subway block, then Citi Bike, then cameras, then bus
 // routes) exactly as before -- only the ordering *within* each kind changed, from
 // alphabetical to nearest-first. A single distance-ranked merge across kinds (letting a
@@ -217,7 +410,11 @@ function runSearch(rawQuery) {
   const query = searchNormalize(rawQuery);
   if (!query) return [];
   const origin = currentSearchOrigin();
+  // Lines and boroughs lead: a short query like "a" or "7" is far more often a line
+  // than the first station with that character in its name.
   return [
+    ...searchLineResults(query),
+    ...searchBoroughResults(query),
     ...searchSubwayResults(query, origin),
     ...searchCitibikeResults(query, origin),
     ...searchCameraResults(query, origin),
@@ -226,10 +423,12 @@ function runSearch(rawQuery) {
 }
 
 const SEARCH_KIND_LABELS = {
-  subway: "Subway",
+  line: "Line",
+  borough: "Borough",
+  subway: "Station",
   citibike: "Citi Bike",
-  cameras: "DOT Camera",
-  bus_route: "Bus Route",
+  cameras: "Camera",
+  bus_route: "Bus route",
 };
 
 function searchKindLabel(kind) {
@@ -263,6 +462,13 @@ function syncHighlight() {
   }
 }
 
+// A route bullet in the MTA's own colour, with whichever of dark or white text reads on it.
+function searchBulletStyle(route) {
+  const rgb = ROUTE_COLORS[route] || ROUTE_FALLBACK_COLOR;
+  const ink = typeof contrastInk === "function" ? contrastInk(rgb) : [255, 255, 255];
+  return `background:rgb(${rgb.join(",")});color:rgb(${ink.join(",")})`;
+}
+
 function setSearchExpanded(expanded) {
   const input = el("search-input");
   if (input) input.setAttribute("aria-expanded", expanded ? "true" : "false");
@@ -292,16 +498,25 @@ function renderSearchResults(results, query) {
   } else {
     list.hidden = false;
     list.innerHTML = results
-      .map(
-        (result, index) => `
+      .map((result, index) => {
+        const fresh = searchFreshness(result.kind);
+        const freshHtml = fresh
+          ? `<span class="search-result-fresh" data-status="${fresh.status}">${statusGlyph(fresh.status)}${escapeHtml(fresh.text)}</span>`
+          : "";
+        const bullet =
+          result.kind === "line" && typeof ROUTE_COLORS !== "undefined"
+            ? `<span class="search-line-bullet" style="${searchBulletStyle(result.route)}" aria-hidden="true">${escapeHtml(result.route)}</span>`
+            : "";
+        return `
       <li class="search-result" id="search-result-${index}" role="option" data-index="${index}" tabindex="-1" aria-selected="false">
         <span class="search-result-kind" data-kind="${result.kind}">${searchKindLabel(result.kind)}</span>
         <span class="search-result-text">
-          <span class="search-result-label">${escapeHtml(result.label)}</span>
+          <span class="search-result-label">${bullet}${escapeHtml(result.label)}</span>
           <span class="search-result-sublabel">${escapeHtml(result.sublabel)}</span>
+          ${freshHtml}
         </span>
-      </li>`
-      )
+      </li>`;
+      })
       .join("");
   }
   setSearchExpanded(!list.hidden);
@@ -324,6 +539,8 @@ function enableBusLayer() {
   if (checkbox) checkbox.checked = true;
   const row = el("layer-mta_bus");
   if (row) row.classList.add("is-on");
+  // The checkbox was set without a change event, so tell the shareable URL (app.js).
+  if (typeof writeUrlState === "function") writeUrlState();
 }
 
 // The write sites for the shared `highlightedBusRoute` (state.js): this one, mirroring
@@ -397,8 +614,15 @@ function selectSearchResult(result) {
     clearSearch();
     return;
   }
-  if (map) {
-    map.flyTo({ center: [result.lon, result.lat], zoom: SEARCH_FLYTO_ZOOM });
+  if (result.kind === "line") {
+    selectLineResult(result);
+    clearSearch();
+    return;
+  }
+  if (result.kind === "borough") {
+    selectBoroughResult(result);
+    clearSearch();
+    return;
   }
   // clearSearch() below tears down the clicked <li> immediately, so it can't survive as
   // the detail panel's focus-restoration target (detail-panel.js's panelTriggerElement)
@@ -409,6 +633,11 @@ function selectSearchResult(result) {
   panelFocusFallback = el("search-input");
   const builder = DETAIL_BUILDERS[result.kind];
   if (builder) builder(result.record);
+  // After the drawer opens: it sets the camera padding (app.js's padMapForDrawer), so
+  // this flight lands the result in the visible part of the map, not under the drawer.
+  if (map) {
+    map.flyTo({ center: [result.lon, result.lat], zoom: SEARCH_FLYTO_ZOOM });
+  }
   clearSearch();
 }
 

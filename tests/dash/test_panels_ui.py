@@ -287,7 +287,8 @@ def test_insights_endpoint_missing_is_shown_plainly(app: FastAPI) -> None:
     with open_harness(app) as page:
         page.wait_for_selector('#insights-meta[data-status="error"]', state="attached")
         text = page.text_content("#insights-body") or ""
-    assert "Insights unavailable: HTTP 404" in text
+    # Wording changed by the answer lane: the card is now the "Unusual vs baseline" answer.
+    assert "Baseline check unavailable: HTTP 404" in text
 
 
 def test_insights_insufficient_history_state(app: FastAPI) -> None:
@@ -295,7 +296,8 @@ def test_insights_insufficient_history_state(app: FastAPI) -> None:
         "is_it_unusual",
         {
             "subway.trains_active@city:nyc": missing(
-                "insufficient_history", "only 2 same-slot sample(s)"
+                "insufficient_history",
+                "only 2 same-slot sample(s) in metric_samples; need at least 6 for a baseline",
             )
         },
         ["Cannot tell yet: no metric has a baseline."],
@@ -305,8 +307,11 @@ def test_insights_insufficient_history_state(app: FastAPI) -> None:
         state = page.get_attribute(".insights-state", "data-kind")
         text = page.text_content("#insights-body") or ""
     assert state == "insufficient_history"
-    assert "Not enough history yet: collectors are building it." in text
-    assert "Cannot tell yet" in text
+    # Wording changed by the answer lane: say exactly what is missing (needs N, has M),
+    # parsed from the service's own Missing message, instead of a generic sentence.
+    assert "Can't tell yet: no figure has a baseline." in text
+    assert "needs 6 same-slot samples" in text
+    assert "the most any figure has is 2" in text
 
 
 def test_insights_no_store_state(app: FastAPI) -> None:

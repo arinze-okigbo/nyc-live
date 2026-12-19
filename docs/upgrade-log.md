@@ -439,3 +439,77 @@ Gate (clean worktree at `2dec2ce`): `just check` exit 0, 1366 passed, 74 skipped
 20 OK, 2 SKIP (ny511_cameras, ny511_events). Pushed to `claude/confident-tesla-krwwhc`: live
 within 10 minutes (VM auto-deploy). After deploy, `/api/health` shows the sampler message
 "waiting 120 s after startup before the first tick" for about two minutes, then ticks resume.
+
+## 2026-12-19 — Six feeds "fresh" while hours old: fixed (`c9f10ee`)
+
+Prod health at 14:50 UTC: LIRR (30 s TTL) last good at 14:10, still "fresh"; subway 12 min old,
+"fresh". Root cause: the feed cache is on demand, so a feed nobody requests is never refetched,
+and `CachedFeed.health()` called an expired snapshot fresh whenever no refresh error had been
+recorded. The Dec 18 01:00 ET "freeze" was just the last time a visitor's page asked for those
+feeds. Fix: health is fresh only inside TTL plus a grace of one TTL (clamped 60 s to 5 min), then
+"stale" with no invented error. `FeedRegistry.refresh_expired()` plus `nyc_dash.warmer.FeedWarmer`
+refresh every configured, expired feed every 30 s (each feed's own TTL governs cadence, so static
+GTFS and boundaries stay daily). Rejected: marking unrefreshed feeds "error" (nothing failed;
+that would be its own lie). Rejected: warming from the browser (needs a visitor; the bug).
+Memory: a local run with all 20 feeds held plus the sampler sat flat at 480 MB RSS for 5 min;
+prod already held every feed after page visits, so steady state does not grow. Regression tests:
+`tests/test_cache_health.py`, `tests/dash/test_warmer.py`. Gate: 1373 passed, smoke 20 OK. Pushed
+15:10 UTC: live within 10 minutes.
+
+## 2026-12-19 — UI upgrade, Phase 0: research and audit
+
+**Audit of prod before the upgrade** (screenshots at 1440x900 and 390 px, FCP 1.1 s desktop and
+0.6 s mobile, no overflow, no console errors beyond a basemap sprite warning):
+* No city clock and no one-line answer. The header says "20 feeds fresh · 1 down", and the "down"
+  feed is 511NY, which is awaiting a key, not down.
+* The map opens with half the viewport on New Jersey and the sidebar covering Queens.
+* Every Now tile repeats "no history yet": true, but noise. The "unusual" card is honest but
+  says nothing about what it needs.
+* No feed ledger with history, no pause control (WCAG 2.2.2), no print stylesheet, layers and
+  selection not in the URL.
+* At 390 px the Now tiles are a sideways scroller cut off mid-word, and the legend button
+  overlaps the map attribution.
+* Good already: SSE with polling fallback, honest stale/error pills, keyboard layer, tabs with
+  URL state, reduced-motion rules, deck.gl aggregation for 311 and Citi Bike.
+
+**Research** (a subagent read primary sources; full memo with URLs kept in the session, key
+sources inline): Bloomberg Terminal (fixed-position panels, colour-coded command keys, CVD
+palettes); Flightradar24 (filters that fade rather than hide, tap for detail, coverage gaps
+explained: support.fr24.com); Windy (layers say what, the timeline says when, a legend per
+layer); Transit and Citymapper (live vs scheduled in text and glyph; Citymapper's animated live
+glyph is misread as wifi: citymapper.com/i/1151); the MTA live map (detail with zoom,
+suspended segments faded, alerts verbatim: work.co/news/mta-new-live-subway-map); USGS
+(`generated`, `updated`, reviewed vs automatic on every event, list as the twin of the map:
+earthquake.usgs.gov/data/comcat/data-eventterms.php); NYC Open Data (rowsUpdatedAt separate from
+metadata, declared update frequency); GOV.UK (focus colour reserved, 19 px body, unavailable
+pages say when service returns); USWDS (grade-based contrast tokens, a table twin for every chart,
+one site alert, `role=status` unless urgent); Apple MapKit "muted" emphasis; Linear (three-input
+themes, Cmd-K); Vercel Geist colour roles; WCAG 2.2 (2.2.2 has no 5-second exemption for content
+updating in parallel; 4.1.3 warns against chatty live regions; 2.5.8 24 px targets; 2.4.11
+focus not obscured); web.dev Core Web Vitals (LCP 2.5 s, INP 200 ms, CLS 0.1); deck.gl and
+MapLibre large-data guidance.
+
+**Brief:** `docs/design-brief.md`, which covers adopt/adapt/reject and why. Where research
+overrode the original ask:
+1. "Pause updates" is required, not optional (WCAG 2.2.2).
+2. No pulsing live dots.
+3. 511NY reads "awaiting key", never "down".
+4. "Changed in the last hour" uses in-memory history since process start, labelled with its real
+   window, because prod's store is read-only and baselines need collectors. No timeline or
+   playback until an archive exists.
+5. Focus has its own non-amber colour.
+
+**Rejected:** web fonts (bytes for no gain), a light default theme, a command language as the
+only input, timelines over data we do not hold, gradient KPI cards.
+
+**Build plan:** four parallel lanes with disjoint files.
+* HERO: clock, city sentence, honest freshness chip, Pause, polite announcer.
+* LEDGER: the 22-feed table with in-memory sparklines from the new `GET /api/ledger`, plus print
+  CSS.
+* MAP: borough framing, layers and selection in the URL, provenance footer on every entity, frame
+  timing.
+* ANSWER+MOBILE: the four answers (happening now, last hour, unusual, near me), a 2×2 grid on
+  mobile, tokens, focus, contrast.
+
+The orchestrator owns `index.html`, the backend (`/api/ledger`, `CachedFeed.history()`) and
+integration.

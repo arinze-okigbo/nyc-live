@@ -239,3 +239,19 @@
 @media (max-width: 900px) {
   .map-legend { bottom: calc(var(--sheet-h, 220px) + var(--space-sm)); }
 }
+
+/* Hollow ring: the "not now" state of a status layer (map-layers.js ringProps). */
+.lg-dot.lg-ring { background: rgb(16, 20, 26); border: 2px solid currentColor; box-sizing: border-box; }
+/* A disc carrying its value as text: grade letter, AQI number. */
+.lg-dot.lg-text {
+  width: auto;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}

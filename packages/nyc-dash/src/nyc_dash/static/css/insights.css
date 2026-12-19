@@ -1,108 +1,190 @@
 /*
- * "Anything unusual?" card (#insights-section) and the "Right now" sparklines, both
- * built by insights.js. Tokens only (tokens.css); the spacing grid and type scale match
- * the rest of the sidebar.
+ * The Now tab's answers (#insights-section, built by insights.js): four questions, each a
+ * one-line verdict in strong type, a few muted supporting lines, and a provenance line.
+ * No cards: answers are separated by a hairline and space, like the rest of the column.
+ * Tokens only (tokens.css).
  */
 
-/* --- Card ----------------------------------------------------------------------- */
-.insights-headrow {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-xs);
+/* --- Answer blocks ---------------------------------------------------------------- */
+.answer { padding: var(--space-lg) 0; border-top: 1px solid var(--line); }
+#insights-heading + .answer { border-top: none; padding-top: 0; }
+.answer:last-child { padding-bottom: 0; }
+
+/* The question: a small label above its answer (not essential reading on its own; the
+   verdict under it is the content). */
+.answer-q {
+  margin: 0 0 var(--space-2xs);
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-semibold);
+  color: var(--muted);
+  letter-spacing: var(--tracking-sm);
 }
-.insights-headrow h2 { flex: 1 1 auto; }
-.insights-meta {
-  flex: 0 0 auto;
-  font-size: var(--font-size-sm);
+
+.answer-verdict,
+.insights-state {
+  margin: 0;
+  font-size: var(--font-size-body);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.answer-loading { margin: 0; font-size: var(--font-size-base); color: var(--muted); }
+
+/* A verdict that is "we cannot say" reads as a statement, not an alarm. */
+.insights-state[data-kind="error"],
+.insights-state[data-kind="no_store"],
+.insights-state[data-kind="insufficient_history"],
+.insights-state[data-kind="none"] { color: var(--text); font-weight: var(--weight-semibold); }
+
+.answer-lines {
+  list-style: none;
+  margin: var(--space-xs) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  font-size: var(--font-size-base);
+  line-height: var(--leading-snug);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.answer-lines li { min-width: 0; }
+
+/* Verbatim agency words (MTA headlines, NWS headlines) are the content people read:
+   full ink at the body size, with the status tag and time beside them. */
+.answer-alert { color: var(--text); }
+.answer-alert-text { font-size: var(--font-size-body); }
+.answer-alert-when { color: var(--muted); white-space: nowrap; }
+.answer-alert .alert-tag { margin-right: var(--space-2xs); }
+.answer-alert > .route-chip { margin-right: var(--space-3xs); vertical-align: 1px; }
+.answer-tag {
+  padding: 0 var(--space-2xs);
+  border-radius: var(--radius-xs);
+  background: var(--muted-tint);
+  color: var(--text);
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-semibold);
+}
+.answer-more,
+.answer-note { font-size: var(--font-size-label); }
+
+/* Count changes: label, figures, then the direction in words (never colour alone). */
+.answer-window { color: var(--muted); }
+.answer-delta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 0 var(--space-xs);
+}
+.answer-delta-label { min-width: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.answer-delta-fig { color: var(--text); white-space: nowrap; }
+.answer-delta-words { color: var(--muted); white-space: nowrap; text-align: right; min-width: 9ch; }
+
+/* Provenance: who said it, when, and in what state (text plus glyph). */
+.answer-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3xs) var(--space-xs);
+  margin: var(--space-xs) 0 0;
+  font-size: var(--font-size-label);
+  line-height: var(--leading-snug);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.insights-meta[data-status="error"] { color: var(--error); }
+.answer-source:empty { display: none; }
+.answer-src-lead { color: var(--muted); }
+.answer-src { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2xs); min-width: 0; }
+.answer-src-sep { color: var(--muted); }
+.insights-meta[data-status="error"] { color: var(--muted); }
 
-.insights-body { font-size: var(--font-size-sm); line-height: var(--leading-snug); }
-
-.insights-state {
-  margin: 0;
-  padding: var(--space-xs) var(--space-lg);
-  border-radius: var(--radius-md);
-  background: var(--muted-tint);
-  color: var(--muted);
-}
-.insights-state[data-kind="ok"] {
-  color: var(--text);
-  background: color-mix(in srgb, var(--fresh) 8%, transparent);
-}
-/* An unreachable endpoint is a fact to state, not an alarm: the meta says "unavailable"
-   in the error colour, the sentence stays quiet. */
-.insights-state[data-kind="error"] { color: var(--muted); }
-
+/* --- Unusual: comparison rows ---------------------------------------------------- */
 .insights-list {
   list-style: none;
-  margin: 0;
+  margin: var(--space-xs) 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
 }
-.insights-state + .insights-list { margin-top: var(--space-xs); }
-
 .insight-item {
   --insight-hue: var(--stale);
-  padding: var(--space-xs) var(--space-lg);
-  border-radius: var(--radius-md);
-  background: var(--surface-inset);
-  border: 1px solid var(--line);
+  padding: var(--space-xs) 0 var(--space-xs) var(--space-lg);
   border-left: 2px solid var(--insight-hue);
 }
 .insight-item[data-verdict="below"] { --insight-hue: color-mix(in srgb, var(--muted) 60%, var(--text)); }
-
-.insight-head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-xs);
-  min-width: 0;
-}
+.insight-head { display: flex; align-items: baseline; gap: var(--space-xs); min-width: 0; font-size: var(--font-size-base); }
 .insight-metric { font-weight: var(--weight-semibold); color: var(--text); white-space: nowrap; }
-.insight-scope {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-}
+.insight-scope { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .insight-verdict {
   margin-left: auto;
   flex: 0 0 auto;
-  font-size: var(--font-size-2xs);
+  font-size: var(--font-size-label);
   font-weight: var(--weight-semibold);
-  color: var(--insight-hue);
+  color: var(--text);
   white-space: nowrap;
 }
-.insight-value {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-xs);
-  margin-top: var(--space-2xs);
+.insight-value { display: flex; align-items: baseline; gap: var(--space-xs); margin-top: var(--space-2xs); font-variant-numeric: tabular-nums; }
+.insight-now { font-size: var(--font-size-lg); font-weight: var(--weight-semibold); color: var(--text); }
+.insight-range { color: var(--muted); font-size: var(--font-size-base); }
+.insight-meta { margin-top: var(--space-2xs); font-size: var(--font-size-label); color: var(--muted); }
+.insight-stale { margin-left: var(--space-xs); color: var(--stale); font-weight: var(--weight-semibold); }
+.insights-note { font-size: var(--font-size-label); }
+
+/* --- Near me ------------------------------------------------------------------------ */
+.near-intro { margin: 0; font-size: var(--font-size-base); line-height: var(--leading-snug); color: var(--muted); }
+.near-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-top: var(--space-xs); }
+.near-button {
+  min-height: 32px;
+  padding: 0 var(--space-lg);
+  border: 1px solid var(--muted);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-base);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+.near-button--quiet { border-color: var(--line); }
+.near-button:hover { background: var(--text-tint); }
+.near-button[aria-busy="true"] { cursor: progress; }
+.near-result:empty { display: none; }
+.near-result { margin-top: var(--space-lg); }
+.near-where { margin: var(--space-2xs) 0 0; font-size: var(--font-size-base); color: var(--muted); }
+.near-group { margin-top: var(--space-lg); }
+.near-title {
+  margin: 0 0 var(--space-2xs);
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-semibold);
+  color: var(--muted);
+}
+.near-row { padding: var(--space-xs) 0; border-top: 1px solid var(--line); }
+.near-title + .near-row { border-top: none; padding-top: 0; }
+.near-head { display: flex; align-items: baseline; gap: var(--space-xs); min-width: 0; }
+.near-name { flex: 1 1 auto; min-width: 0; font-size: var(--font-size-body); color: var(--text); overflow-wrap: anywhere; }
+.near-dist { flex: 0 0 auto; color: var(--muted); font-size: var(--font-size-base); font-variant-numeric: tabular-nums; }
+.near-sub,
+.near-empty { margin: var(--space-3xs) 0 0; font-size: var(--font-size-base); color: var(--muted); }
+.near-trains {
+  list-style: none;
+  margin: var(--space-2xs) 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: var(--space-2xs) var(--space-xs);
+  font-size: var(--font-size-base);
   font-variant-numeric: tabular-nums;
 }
-.insight-now { font-size: var(--font-size-lg); font-weight: var(--weight-semibold); color: var(--text); }
-.insight-range { color: var(--muted); }
-.insight-meta { margin-top: var(--space-2xs); font-size: var(--font-size-2xs); color: var(--muted); }
-.insight-stale {
-  margin-left: var(--space-xs);
-  color: var(--stale);
-  font-weight: var(--weight-semibold);
-}
+.near-trains li { display: flex; align-items: center; gap: var(--space-2xs); min-width: 0; }
+.near-dir { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.near-eta { margin-left: auto; color: var(--text); font-weight: var(--weight-semibold); white-space: nowrap; }
 
-.insights-summary {
-  margin: var(--space-xs) 0 0;
-  padding: 0;
-  list-style: none;
-  color: var(--muted);
-  font-size: var(--font-size-2xs);
+@media (max-width: 900px) {
+  .near-button { min-height: var(--tap-target); flex: 1 1 auto; }
 }
-.insights-summary li + li { margin-top: var(--space-2xs); }
-.insights-note { margin: var(--space-xs) 0 0; font-size: var(--font-size-2xs); color: var(--muted); }
 
 /* --- Sparklines ----------------------------------------------------------------- */
 .now-spark {
@@ -119,7 +201,7 @@
   stroke-linecap: round;
 }
 .spark-dot { fill: var(--text); }
-.spark-missing { font-size: var(--font-size-2xs); color: color-mix(in srgb, var(--muted) 75%, transparent); }
+.spark-missing { font-size: var(--font-size-2xs); color: var(--muted); }
 
 /* The 311 trend: one slim row under the tiles, the tile's quiet cousin. */
 .now-trend {

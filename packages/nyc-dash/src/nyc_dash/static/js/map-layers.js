@@ -55,45 +55,35 @@ function lerpColor(from, to, t) {
   ];
 }
 
-// Official MTA route colors, deliberately kept recognizable to riders who already know
-// them -- run through validate_palette.js with --pairs all (any two trains/buses can be
-// neighbors on the map, so all-pairs is the right test, per the skill's own guidance).
-// At 10 distinct hues that is a harder case than the skill's own 8-hue default, which it
-// documents cannot clear all-pairs past 3 slots ("re-ordering or re-stepping cannot make
-// eight colors pairwise-distinct at this floor" -- palette.md); it still fails several
-// all-pairs CVD/normal-vision floors here (e.g. red 1/2/3 vs orange B/D/F/M, ΔE 8.8 normal
-// vision, below the 15 floor). That is a structural cap the skill says to solve by capping
-// series count or faceting, not by re-hexing -- doing the latter here would mean drifting
-// away from the real MTA's own colors, which defeats the point of this palette, so it is
-// left as a known, accepted limit; every marker already carries a hover-tooltip route label
-// and a dark/white stroke halo as the secondary encoding the skill requires for CVD floor-
-// band pairs. L (#a7a9ac) and S (#808183) are real MTA neutrals (shuttle/local designations
-// are officially gray, not a hue) and read as gray under the skill's chroma-floor check for
-// the same reason MUTED_INK does elsewhere on this map -- left alone for the same reason.
-// J/Z's brown was the one near-miss actually worth nudging; see the comment on that line.
+// MTA route colours exactly as the agency publishes them in the static GTFS feed this
+// app already ingests (gtfs_subway.zip, routes.txt `route_color`, checked 2026-12-19),
+// so the map, the alerts list and the MTA's own signage agree. Every route id the live
+// arrivals and the shapes feed carry is listed, including the express (6X, 7X, FX),
+// shuttle (GS, FS, H) and Staten Island Railway (SI) ids: before, those fell through to
+// the fallback amber, which is this page's "live / selected" accent and must never mean
+// a train line. Several pairs are close under colour-vision deficiency (red 1/2/3 vs
+// orange B/D/F/M); re-hexing would drift from the agency's colours, so every marker also
+// carries its route in the tooltip and detail title as the secondary cue.
 const ROUTE_COLORS = {
-  "1": [238, 53, 46], "2": [238, 53, 46], "3": [238, 53, 46],
-  "4": [0, 147, 60], "5": [0, 147, 60], "6": [0, 147, 60],
-  "7": [185, 51, 173],
-  A: [0, 57, 166], C: [0, 57, 166], E: [0, 57, 166],
-  B: [255, 99, 25], D: [255, 99, 25], F: [255, 99, 25], M: [255, 99, 25],
-  G: [108, 190, 69],
-  // #996633 (real MTA J/Z brown) reads OKLCH C=0.094, just under the dataviz skill's
-  // 0.10 chroma floor -- validate_palette.js flags it as "reads gray". #9c611c holds
-  // the same hue/lightness (H 64.8 vs 63.7, L 0.546 vs 0.554) and clears the floor
-  // (C=0.111); still the same brown at a glance, not a repaint.
-  J: [156, 97, 28], Z: [156, 97, 28],
-  L: [167, 169, 172],
-  N: [252, 204, 10], Q: [252, 204, 10], R: [252, 204, 10], W: [252, 204, 10],
-  S: [128, 129, 131],
+  "1": [216, 34, 51], "2": [216, 34, 51], "3": [216, 34, 51], // #D82233
+  "4": [0, 153, 82], "5": [0, 153, 82], "6": [0, 153, 82], "6X": [0, 153, 82], // #009952
+  "7": [154, 56, 161], "7X": [154, 56, 161], // #9A38A1
+  A: [0, 98, 207], C: [0, 98, 207], E: [0, 98, 207], // #0062CF
+  B: [235, 104, 0], D: [235, 104, 0], F: [235, 104, 0], FX: [235, 104, 0], M: [235, 104, 0], // #EB6800
+  G: [121, 149, 52], // #799534
+  J: [142, 92, 51], Z: [142, 92, 51], // #8E5C33
+  L: [124, 133, 140], // #7C858C
+  N: [246, 188, 38], Q: [246, 188, 38], R: [246, 188, 38], W: [246, 188, 38], // #F6BC26
+  S: [124, 133, 140], GS: [124, 133, 140], FS: [124, 133, 140], H: [124, 133, 140], // #7C858C
+  SI: [8, 23, 156], // #08179C
 };
 
-// Anything ROUTE_COLORS doesn't know (an unrecognized subway route, and most bus route
-// codes -- see busLayer). Hoisted to one shared constant rather than an array literal
-// inside the three accessors that need it, because those accessors run once per record
-// per attribute rebuild: as a literal it allocated a throwaway array per unmatched bus,
-// ~3000 of them every time the bus layer's colors were regenerated.
-const ROUTE_FALLBACK_COLOR = [244, 211, 94];
+// Anything ROUTE_COLORS doesn't know (an unrecognised subway route, and most bus route
+// codes -- see busLayer). A neutral light grey, not the amber accent: amber means "live"
+// and "selected" on this page and nothing else. Hoisted to one shared constant rather
+// than an array literal inside the accessors that need it, because those accessors run
+// once per record per attribute rebuild.
+const ROUTE_FALLBACK_COLOR = [176, 184, 196];
 
 // ---------------------------------------------------------------------------
 // Derived-array cache.
@@ -235,9 +225,47 @@ let currentZoom = NYC.zoom;
 const DOT_EDGE = [10, 12, 16, 220];
 const DOT_PX = { city: 2.5, neighbourhood: 4 };
 
+// Status is never colour alone. A layer whose records carry a "not now" state (an outage
+// that is only scheduled, a camera that is offline, an incident the publisher did not
+// rank) passes `ring(d)`: those records draw as a hollow ring in their colour on a dark
+// fill, the rest as filled discs. It is the same shape language as the page's status
+// vocabulary (filled = live / now, hollow = not live), so the difference survives
+// greyscale, colour-vision deficiency and a dark screen in sunlight.
+const RING_FILL = [16, 20, 26, 235];
+const RING_LINE_PX = { dot: 1.6, marker: 2.2 };
+
+function solidRgb(color) {
+  return [color[0], color[1], color[2]];
+}
+
+/** getFillColor / getLineColor / getLineWidth for a layer with an optional `ring(d)`.
+ * Without one it returns the plain props the layer always had. */
+function ringProps(getFillColor, ring, edge, lineWidth, ringWidth) {
+  if (!ring) return { getFillColor, getLineColor: edge, getLineWidth: lineWidth };
+  return {
+    getFillColor: (d) => (ring(d) ? RING_FILL : resolveAccessor(getFillColor, d)),
+    getLineColor: (d) => (ring(d) ? [...solidRgb(resolveAccessor(getFillColor, d)), 255] : edge),
+    getLineWidth: (d) => (ring(d) ? ringWidth : lineWidth),
+  };
+}
+
+/** The same trigger for every accessor ringProps may have produced. */
+function ringTriggers(updateTriggers, ring) {
+  const triggers = { ...(updateTriggers || {}) };
+  if (ring && "getFillColor" in triggers) {
+    triggers.getLineColor = triggers.getFillColor;
+    triggers.getLineWidth = triggers.getFillColor;
+  }
+  return triggers;
+}
+
 /** Small status-coloured dots: the neighbourhood representation of every point layer,
  * and the city one for moving vehicles. Always a ScatterplotLayer under `${id}-dot`. */
 function dotLayer(id, data, props) {
+  const { ring, ...rest } = props;
+  const paint = ring
+    ? ringProps(rest.getFillColor, ring, DOT_EDGE, 1, RING_LINE_PX.dot)
+    : {};
   return new deck.ScatterplotLayer({
     id: `${id}-dot`,
     markerKey: id,
@@ -251,8 +279,9 @@ function dotLayer(id, data, props) {
     getLineColor: DOT_EDGE,
     lineWidthUnits: "pixels",
     getLineWidth: 1,
-    ...props,
-    updateTriggers: props.updateTriggers || {},
+    ...rest,
+    ...paint,
+    updateTriggers: ringTriggers(rest.updateTriggers, ring),
   });
 }
 
@@ -512,12 +541,13 @@ function placeMarkers(id, data, sizePx) {
  * it guards there. Never hand deck.gl `updateTriggers: undefined`: an explicit undefined
  * overrides the default {} and layer matching throws, aborting the whole frame. */
 function markerLayer(config) {
-  const { id, iconKey, getFillColor, transitions, updateTriggers, ...rest } = config;
+  const { id, iconKey, getFillColor, transitions, updateTriggers, ring, glyphText, ...rest } = config;
   if (currentZoom < (STREET_FULL_MARKER_ZOOM[id] || 0)) {
     return [
       dotLayer(id, rest.data, {
         getRadius: STREET_BACKGROUND_DOT_PX,
         getFillColor,
+        ring,
         updateTriggers: updateTriggers || {},
       }),
     ];
@@ -529,9 +559,11 @@ function markerLayer(config) {
     ? dotLayer(id, placed.overflow, {
         getRadius: OVERFLOW_DOT_PX,
         getFillColor,
+        ring,
         updateTriggers: updateTriggers || {},
       })
     : null;
+  const paint = ringProps(getFillColor, ring, MARKER_DISC_EDGE, 1.5, RING_LINE_PX.marker);
   const disc = new deck.ScatterplotLayer({
     ...shared,
     id,
@@ -540,24 +572,52 @@ function markerLayer(config) {
     autoHighlight: true,
     highlightColor: HOVER_HIGHLIGHT,
     getPosition: (d) => [d.lon, d.lat],
-    getFillColor,
     radiusUnits: "pixels",
     getRadius: size * 0.6,
     stroked: true,
-    getLineColor: MARKER_DISC_EDGE,
     lineWidthUnits: "pixels",
-    getLineWidth: 1.5,
+    ...paint,
     ...(transitions ? { transitions } : {}),
-    updateTriggers: updateTriggers || {},
+    updateTriggers: ringTriggers(updateTriggers, ring),
   });
   const under = overflow ? [overflow] : [];
-  if (!iconAtlas) {
-    ensureIconAtlas();
-    return [...under, disc];
-  }
   const glyphTriggers = {};
   if (updateTriggers && "getFillColor" in updateTriggers) {
     glyphTriggers.getColor = updateTriggers.getFillColor;
+  }
+  // Ink on a hollow disc is the status colour itself; on a filled disc it is whichever of
+  // dark or white contrasts with the fill.
+  const glyphInk = (d) => {
+    const fill = resolveAccessor(getFillColor, d);
+    return ring && ring(d) ? solidRgb(fill) : contrastInk(fill);
+  };
+  if (glyphText) {
+    // A record whose value IS its meaning (a restaurant's letter grade, an AQI number)
+    // shows that value in the disc instead of a pictogram: the reading no longer depends
+    // on telling green from amber.
+    glyphTriggers.getText = glyphTriggers.getColor;
+    const text = new deck.TextLayer({
+      id: `${id}-glyph-text`,
+      markerKey: id,
+      data: shared.data,
+      pickable: false,
+      getPosition: (d) => [d.lon, d.lat],
+      getText: glyphText,
+      getColor: glyphInk,
+      getSize: size * 0.5,
+      sizeUnits: "pixels",
+      fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+      fontWeight: 700,
+      characterSet: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-",
+      getTextAnchor: "middle",
+      getAlignmentBaseline: "center",
+      updateTriggers: glyphTriggers,
+    });
+    return [...under, disc, text];
+  }
+  if (!iconAtlas) {
+    ensureIconAtlas();
+    return [...under, disc];
   }
   const glyph = new deck.IconLayer({
     id: `${id}-glyph`,
@@ -568,7 +628,7 @@ function markerLayer(config) {
     iconAtlas: iconAtlas.url,
     iconMapping: iconAtlas.mapping,
     getIcon: () => iconKey,
-    getColor: (d) => contrastInk(resolveAccessor(getFillColor, d)),
+    getColor: glyphInk,
     // A plain number, not an accessor: deck.gl prop-diffs it, so the markers resize on
     // zoom without an updateTrigger and without re-running per record.
     getSize: size * 0.72,
@@ -586,12 +646,15 @@ function tieredPointLayer(spec) {
   const tier = zoomTier(currentZoom);
   if (tier === "city") {
     if (city === "hidden") return null;
+    // `ring` (a boolean) styles the whole cluster layer as ringed bubbles; `status`
+    // (a function) is the per-record hollow-ring status cue used at the finer tiers.
     if (city === "cluster") return clusterLayers(id, data, color, noun, ring);
   }
   if (tier !== "street") {
     return dotLayer(id, data, {
       getRadius: DOT_PX[tier],
       getFillColor,
+      ring: spec.status,
       updateTriggers: updateTriggers || {},
       ...(dotProps || {}),
     });
@@ -601,6 +664,8 @@ function tieredPointLayer(spec) {
     iconKey,
     data,
     getFillColor,
+    ring: spec.status,
+    glyphText: spec.glyphText,
     updateTriggers: updateTriggers || {},
     ...(spec.transitions ? { transitions: spec.transitions } : {}),
   });
@@ -851,6 +916,8 @@ function bikeLayer(envelope) {
   });
 }
 
+const CAMERA_COLOR = [141, 153, 174];
+
 // City: hidden. Camera positions say nothing at city scale (they line the arterials
 // fairly evenly); the camera-derived signal at that scale is the density surface.
 function cameraLayer(envelope) {
@@ -861,8 +928,10 @@ function cameraLayer(envelope) {
     city: "hidden",
     data,
     color: MUTED_INK,
-    getFillColor: (d) => (d.is_online ? [141, 153, 174, 235] : [90, 96, 110, 180]),
-    transitions: { getFillColor: UPDATE_TRANSITION_MS },
+    getFillColor: [...CAMERA_COLOR, 235],
+    // Offline is a hollow ring, not a dimmer grey: two greys were the only cue before.
+    status: (d) => !d.is_online,
+    updateTriggers: { getFillColor: envelope.fetched_at },
   });
 }
 
@@ -875,6 +944,11 @@ const BUS_HIGHLIGHT_ALPHA = 245;
 const BUS_DEFAULT_RADIUS = 1;
 const BUS_DIM_RADIUS = 0.75;
 const BUS_HIGHLIGHT_RADIUS = 2;
+
+// One hue for every bus. Bus route codes (M15, Q30, B46) never matched a subway colour,
+// so the old "coloured by the subway line it parallels" lookup painted the whole fleet in
+// the fallback, which was the amber accent. Teal is used by no other layer.
+const BUS_COLOR = [45, 190, 180];
 
 function busAlpha(routeId) {
   if (!highlightedBusRoute) return BUS_DEFAULT_ALPHA;
@@ -892,10 +966,7 @@ function busLayer(envelope) {
   const data = located(envelope.records);
   if (!data.length) return null;
   const tier = zoomTier(currentZoom);
-  const getFillColor = (d) => [
-    ...(ROUTE_COLORS[busRouteLabel(d.route_id)] || ROUTE_FALLBACK_COLOR),
-    busAlpha(d.route_id),
-  ];
+  const getFillColor = (d) => [...BUS_COLOR, busAlpha(d.route_id)];
   const updateTriggers = {
     getFillColor: [envelope.fetched_at, highlightedBusRoute],
     getRadius: highlightedBusRoute,
@@ -970,6 +1041,9 @@ function inspectionsLayer(envelope) {
     color: GRADE_A,
     // A/B/C is a categorical jump: no transition, or red would ease into green.
     getFillColor: (d) => [...gradeColor(d.grade), 235],
+    // The letter itself in the disc at street zoom; "-" for ungraded (the grade field is
+    // empty upstream, and a blank disc would read as a rendering fault).
+    glyphText: (d) => (d.grade === "A" || d.grade === "B" || d.grade === "C" ? d.grade : "-"),
     updateTriggers: { getFillColor: envelope.fetched_at },
   });
 }
@@ -994,6 +1068,8 @@ function ny511Layer(envelope) {
     data,
     color: GRADE_B,
     getFillColor: (d) => [...incidentColor(d.severity), 235],
+    // Unranked by the publisher: hollow, so "not graded" never reads as "minor".
+    status: (d) => incidentColor(d.severity) === MUTED_INK,
     updateTriggers: { getFillColor: envelope.fetched_at },
   });
 }
@@ -1017,6 +1093,8 @@ function elevatorLayer(envelope) {
     data,
     color: STATUS_CRITICAL,
     getFillColor: (d) => [...outageColor(d), 235],
+    // Scheduled (not yet out) is a hollow ring; out of service now is filled.
+    status: (d) => Boolean(d.is_upcoming),
     updateTriggers: { getFillColor: envelope.fetched_at },
   });
 }
@@ -1064,7 +1142,7 @@ function airQualityLayer(envelope) {
     iconKey: "air_quality",
     data,
     getFillColor,
-    transitions: { getFillColor: UPDATE_TRANSITION_MS },
+    glyphText: (d) => (d.us_aqi == null ? "-" : String(d.us_aqi)),
     updateTriggers: { getFillColor: envelope.fetched_at },
   });
 }
@@ -1230,6 +1308,43 @@ const FEEDS_BY_PRIORITY = [...FEEDS].sort(
 
 let lastRenderedTier = null;
 
+// ---------------------------------------------------------------------------
+// Stable data across SSE ticks.
+//
+// The stream re-sends every feed every REFRESH_S, whether or not the server's cached
+// snapshot changed (stream.py: "polling faster than a TTL just re-serves the cached
+// snapshot"). Each push is freshly parsed JSON, so the records array is new even when
+// the snapshot is the same one -- and deck.gl diffs `data` by identity, so every tick
+// re-ran every accessor and re-uploaded every buffer for Citi Bike (2,500 docks, 10 min
+// of identical GBFS between station updates), cameras, 311, restaurant grades... and
+// re-binned the Citi Bike hexagons on the CPU.
+//
+// A snapshot is identified by its fetched_at: the same fetched_at with the same record
+// count and page is the same snapshot, so the layer keeps the array it already has on the
+// GPU. Feeds whose records are computed per request (subway arrivals carry eta_s relative
+// to now; density aggregates a sliding window) are never reused.
+// ---------------------------------------------------------------------------
+const VOLATILE_FEEDS = new Set(["subway_arrivals", "density"]);
+const stableSnapshots = new Map(); // feed key -> { signature, records }
+
+function snapshotSignature(envelope) {
+  return `${envelope.fetched_at}|${envelope.records.length}|${envelope.total_before_filter}|${envelope.truncated}`;
+}
+
+/** The envelope a builder should draw: the one given, but holding the previous records
+ * array when the snapshot is unchanged. Never alters what the sidebar or panel read. */
+function stableEnvelope(key, envelope) {
+  if (VOLATILE_FEEDS.has(key) || !envelope.fetched_at) return envelope;
+  const signature = snapshotSignature(envelope);
+  const previous = stableSnapshots.get(key);
+  if (previous && previous.signature === signature) {
+    if (previous.records === envelope.records) return envelope;
+    return { ...envelope, records: previous.records };
+  }
+  stableSnapshots.set(key, { signature, records: envelope.records });
+  return envelope;
+}
+
 function renderLayersNow() {
   if (!overlay) return;
   const zoom = map ? map.getZoom() : NYC.zoom;
@@ -1250,7 +1365,7 @@ function renderLayersNow() {
     // status === "error" means there is no usable data: the layer is not drawn.
     if (!entry || !entry.visible || !entry.envelope) continue;
     if (entry.envelope.status === "error") continue;
-    built.set(feed.key, feed.build(entry.envelope, zoom));
+    built.set(feed.key, feed.build(stableEnvelope(feed.key, entry.envelope), zoom));
   }
   for (const feed of FEEDS_BY_Z) {
     const layer = built.get(feed.key);
@@ -1259,6 +1374,8 @@ function renderLayersNow() {
     if (Array.isArray(layer)) layers.push(...layer);
     else if (layer) layers.push(layer);
   }
+  const selection = selectionLayer();
+  if (selection) layers.push(selection);
   overlay.setProps({ layers });
   // Crossing a tier boundary changes which layers are held back until zoomed in; the
   // sidebar's per-layer "zoom in to see" note follows it.
@@ -1285,6 +1402,32 @@ function announce311GridInfo() {
   last311InfoSignature = signature;
   if (envelope && typeof setPill === "function") setPill("nyc_311", envelope);
   window.dispatchEvent(new CustomEvent("nyc311gridinfo", { detail: info }));
+}
+
+// The entity whose detail drawer is open gets the page's one accent: an amber ring
+// around its marker, drawn on top of everything, so the drawer and the map point at the
+// same thing. Amber means "live" and "selected" on this page and nothing else. Reads
+// detail-panel.js's open record (refreshed in place as the feed updates, so a moving bus
+// keeps its ring).
+const SELECTION_RING = [244, 211, 94, 255];
+
+function selectionLayer() {
+  if (typeof openPanelRecord === "undefined" || !openPanelRecord) return null;
+  const record = openPanelRecord;
+  if (record.lat == null || record.lon == null) return null;
+  return new deck.ScatterplotLayer({
+    id: "selection-ring",
+    data: [record],
+    pickable: false,
+    filled: false,
+    stroked: true,
+    radiusUnits: "pixels",
+    getRadius: zoomTier(currentZoom) === "street" ? 17 : 11,
+    lineWidthUnits: "pixels",
+    getLineWidth: 2.5,
+    getLineColor: SELECTION_RING,
+    getPosition: (d) => [d.lon, d.lat],
+  });
 }
 
 let renderScheduled = false;
@@ -1323,7 +1466,7 @@ function aggregateTooltip(object, layer) {
     const n = object.count || 0;
     const top = object.top_type ? `<br/>most common: ${escapeHtml(object.top_type)}` : "";
     const asOf = layer.props.aggregateFetchedAt
-      ? ` · as of ${escapeHtml(hhmmss(layer.props.aggregateFetchedAt))}`
+      ? ` · as of ${escapeHtml(mapClockLabel(layer.props.aggregateFetchedAt))}`
       : "";
     return {
       html: `<b>${n.toLocaleString()}</b> ${escapeHtml(n === 1 ? one : many)}${top}<br/><span class="tt-hint">full feed${asOf} · click to zoom in</span>`,
@@ -1354,6 +1497,19 @@ function zoomIntoAggregate(info) {
   map.flyTo({ center, zoom, duration: 700 });
 }
 
+// Tooltip clock times in New York time, like every other clock on the page.
+const MAP_CLOCK_FORMAT = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
+function mapClockLabel(iso) {
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? `${MAP_CLOCK_FORMAT.format(new Date(ms))} ET` : "unknown time";
+}
+
 function tooltip({ object, layer: drawn }) {
   if (!object || !drawn) return null;
   if (drawn.props && drawn.props.aggregateOf) return aggregateTooltip(object, drawn);
@@ -1366,7 +1522,7 @@ function tooltip({ object, layer: drawn }) {
     const due = Date.parse(object.arrival);
     const mins = Number.isFinite(due) ? Math.max(0, Math.round((due - Date.now()) / 60000)) : null;
     const when = mins == null ? "" : mins === 0 ? "due now" : `due in ${mins} min`;
-    const clock = Number.isFinite(due) ? ` (${escapeHtml(hhmmss(object.arrival))})` : "";
+    const clock = Number.isFinite(due) ? ` (${escapeHtml(mapClockLabel(object.arrival))})` : "";
     return {
       html: `<b>${escapeHtml(object.route_id)} train</b> · next stop ${escapeHtml(
         object.stop_name || object.stop_id
@@ -1468,16 +1624,19 @@ function controlButton(glyph, label, tip) {
 }
 
 // A MapLibre IControl (the same onAdd/onRemove contract NavigationControl already uses
-// in app.js): flies back to the city-wide default view on click. `map.addControl(
-// createRecenterControl(), "top-left")` puts it directly below the existing zoom control.
+// in app.js): returns to the five-borough framing on click -- the same view the page
+// opens on, from app.js's frameNyc(), so the home button and `H` can never disagree with
+// the initial view. `map.addControl(createRecenterControl(), "top-left")` puts it
+// directly below the existing zoom control.
 function createRecenterControl() {
   return {
     onAdd(controlMap) {
       const container = document.createElement("div");
       container.className = "maplibregl-ctrl maplibregl-ctrl-group";
-      const button = controlButton("recenter", "Recenter on New York City (R)", "Recenter on NYC · R");
+      const button = controlButton("recenter", "Show all five boroughs (H)", "Home: five boroughs · H");
       button.addEventListener("click", () => {
-        controlMap.flyTo({ center: [NYC.longitude, NYC.latitude], zoom: NYC.zoom });
+        if (typeof frameNyc === "function") frameNyc({ animate: true });
+        else controlMap.flyTo({ center: [NYC.longitude, NYC.latitude], zoom: NYC.zoom });
       });
       container.appendChild(button);
 
@@ -1502,19 +1661,21 @@ function createRecenterControl() {
   };
 }
 
+// Set by the copy-link control once it is on the map; app.js's copyShareLink() calls it
+// with true/false so a keyboard copy flashes the same glyph a click does.
+let copyLinkFeedback = null;
+
 // How long the copy-link button below shows its check (success) or warning (failure)
 // glyph before reverting -- long enough to notice, short enough not to look stuck.
 const COPY_LINK_FEEDBACK_MS = 1500;
 
-// A MapLibre IControl: copies the current shareable URL (`location.href`, kept in sync
-// with the map's view by writeHashView in app.js) to the clipboard. Its visible label
+// A MapLibre IControl: copies the current shareable URL (map view in the hash, tab,
+// layers and selection in the query -- app.js keeps all of it current) through app.js's
+// copyShareLink(), which also confirms in the polite status region. Its visible label
 // follows the state: "Copy link to this view", then "Link copied" or "Copy failed".
-//
-// navigator.clipboard.writeText requires a secure context; if it's missing or the write
-// is rejected, this shows the warning glyph instead of throwing an unhandled rejection.
 function createCopyLinkControl() {
-  const LABEL = "Copy a link to this map view";
-  const TIP = "Copy link to this view";
+  const LABEL = "Copy a link to this view (L)";
+  const TIP = "Copy link to this view · L";
   const SUCCESS_GLYPH = "check";
   const ERROR_GLYPH = "warn";
   const FEEDBACK_TIP = { "is-copied": "Link copied", "is-error": "Copy failed: clipboard unavailable" };
@@ -1541,15 +1702,16 @@ function createCopyLinkControl() {
         }, COPY_LINK_FEEDBACK_MS);
       };
 
+      // Exposed so the `L` shortcut shows the same glyph feedback as a click.
+      this._showResult = (ok) =>
+        ok ? showFeedback(SUCCESS_GLYPH, "is-copied") : showFeedback(ERROR_GLYPH, "is-error");
+      copyLinkFeedback = this._showResult;
       button.addEventListener("click", () => {
-        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+        if (typeof copyShareLink !== "function") {
           showFeedback(ERROR_GLYPH, "is-error");
           return;
         }
-        navigator.clipboard.writeText(location.href).then(
-          () => showFeedback(SUCCESS_GLYPH, "is-copied"),
-          () => showFeedback(ERROR_GLYPH, "is-error")
-        );
+        copyShareLink();
       });
       container.appendChild(button);
 
@@ -1559,6 +1721,7 @@ function createCopyLinkControl() {
     },
     onRemove() {
       clearTimeout(this._feedbackTimer);
+      if (copyLinkFeedback === this._showResult) copyLinkFeedback = null;
       if (this._container && this._container.parentNode) {
         this._container.parentNode.removeChild(this._container);
       }
