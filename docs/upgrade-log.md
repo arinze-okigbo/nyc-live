@@ -565,3 +565,23 @@ per feed.
 **Gate** (clean worktree at `bf4a980`): `just check` exit 0, 1433 passed, 74 skipped; `just
 smoke` 20 OK, 2 SKIP (ny511_cameras, ny511_events). Pushed to `claude/confident-tesla-krwwhc`
 at 16:19 UTC: live within 10 minutes (VM auto-deploy).
+
+## 2026-12-19 — UI upgrade: prod verification
+
+The new build (`/api/ledger` present) went live at 16:32 UTC.
+- **Settled state, from 16:52:**
+  - Homepage 0.17–0.26 s.
+  - Every feed fresh except the two 511NY feeds, which read "awaiting key".
+  - Density sampler 24/24 cameras.
+- **Browser check of live.arinzeokigbo.com:**
+  - Warm first contentful paint 516 ms on desktop.
+  - No horizontal overflow at 1440 px or 390 px.
+  - No console errors; only deck.gl and headless-GPU warnings.
+- **Deploy window, 16:27–16:52:**
+  - Two pushes a minute apart (`bf4a980`, then the log entry `a1d0fe2`) produced two deploys, at about 16:32 and 16:42.
+  - Between them the second image built on the same e2-micro, and the sampler's first tick and cold-start fetches ran too.
+  - Result: homepage loads of 1–7 s, two page loads timing out, and a 502 during the second restart.
+  - Lesson: batch the upgrade-log entry into the same push as the code; every push to this branch is a rebuild and restart on a 1 GB VM.
+- **Rejected: a warmer throttle** (5-minute floor, 2 refreshes at once), drafted during the slow window.
+  - The warmer ran 15:35–16:19 with 0.4 s homepage loads, so the evidence pointed at the deploys, not the warmer.
+  - Not shipped. Revisit if CPU-credit throttling shows up outside a deploy.
