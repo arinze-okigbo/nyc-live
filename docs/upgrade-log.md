@@ -717,6 +717,14 @@ after start, and the backfill a few minutes after that.
 - 17:53: the new build answered (homepage 0.3 s, feeds recovering).
 - 17:56: the metric sampler's first run began the one-time Socrata backfill.
 - From about 17:58 the VM stopped answering again; it was still down at 18:05.
+- 18:12: it was answering slowly (homepage 5.3 s, 6 feeds stale). The backfill had
+  finished (6,035 rows), but the first tick still had not.
+
+**Overlapping deploys.** A concurrent session pushed two warm-up commits on top of
+`9414577`: `4c8e968` (the warmer's static and long-TTL lanes) and `c52ae94` at 18:02
+(511NY disabled until the key exists, and a wider warm lane). The VM therefore built and
+restarted more than once in this window. I found this only when my mitigation push was
+rejected. I merged their work rather than force-pushing, and gated the merged result.
 
 **Cause, as far as I can see from outside:**
 - The timing points at the metric sampler's first run (backfill, then the first tick).
