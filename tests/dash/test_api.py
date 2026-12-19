@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from nyc_dash.api import FEED_KEYS, ROUTE_BY_KEY
+from nyc_dash.api import FEED_KEYS, ROUTE_BY_KEY, redact_url
 from nyc_dash.app import CACHEABLE_TTL
 from nyc_live.contracts import DEFAULT_TTL, DensitySample, DetectionClass, FeedName, now_utc
 from nyc_live.store import Store
@@ -272,8 +272,6 @@ def test_ledger_lists_every_feed_with_history(client: TestClient) -> None:
 
 
 def test_redact_url_masks_key_like_params() -> None:
-    from nyc_dash.api import redact_url
-
     url = "https://511ny.example/api/events?format=json&key=SECRET123&x=1"
     assert redact_url(url) == "https://511ny.example/api/events?format=json&key=<redacted>&x=1"
     assert redact_url("https://a.example/x?api_key=abc") == "https://a.example/x?api_key=<redacted>"
