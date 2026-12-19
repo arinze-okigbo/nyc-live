@@ -269,3 +269,18 @@ def test_ledger_lists_every_feed_with_history(client: TestClient) -> None:
     alerts = by_feed["mta_subway_alerts"]
     assert alerts["history"] and alerts["history"][-1]["ok"] in (True, False)
     assert {"source_url", "stale_after", "upstream_generated_at", "ttl_s"} <= set(alerts)
+
+
+def test_redact_url_masks_key_like_params() -> None:
+    from nyc_dash.api import redact_url
+
+    url = "https://511ny.example/api/events?format=json&key=SECRET123&x=1"
+    assert redact_url(url) == "https://511ny.example/api/events?format=json&key=<redacted>&x=1"
+    assert redact_url("https://a.example/x?api_key=abc") == "https://a.example/x?api_key=<redacted>"
+    assert redact_url("https://a.example/x?$$app_token=abc&q=1") == (
+        "https://a.example/x?$$app_token=<redacted>&q=1"
+    )
+    assert redact_url(None) is None
+    assert redact_url("https://gbfs.citibikenyc.com/gbfs/gbfs.json") == (
+        "https://gbfs.citibikenyc.com/gbfs/gbfs.json"
+    )

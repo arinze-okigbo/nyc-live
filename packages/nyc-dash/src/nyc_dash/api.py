@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -129,12 +130,30 @@ def health_payload(svc: Services) -> dict[str, Any]:
             "open": store is not None,
             "read_only": store.read_only if store is not None else None,
         },
-        "feeds": [h.model_dump(mode="json") for h in svc.registry.health()],
+        "feeds": [_redacted_health(h.model_dump(mode="json")) for h in svc.registry.health()],
         "density_sampler": density_sampler.status_for(svc),
     }
 
 
 PROCESS_STARTED_AT = now_utc().isoformat()
+
+_SECRET_PARAM = re.compile(
+    r"([?&]\$*(?:key|api_?key|apikey|token|app_?token|access_?token|secret|subscription-key)=)[^&#\s]*",
+    re.IGNORECASE,
+)
+
+
+def redact_url(url: str | None) -> str | None:
+    """Mask key-like query parameters. A feed URL set from env (e.g. an approved 511NY URL)
+    may embed its key; health and ledger are public, so the value never leaves the server."""
+    return _SECRET_PARAM.sub(r"\1<redacted>", url) if url else url
+
+
+def _redacted_health(h: dict[str, Any]) -> dict[str, Any]:
+    err = h.get("last_error")
+    if isinstance(err, dict) and err.get("url"):
+        h["last_error"] = {**err, "url": redact_url(err["url"])}
+    return h
 
 
 def ledger_payload(svc: Services) -> dict[str, Any]:
@@ -146,11 +165,11 @@ def ledger_payload(svc: Services) -> dict[str, Any]:
     feeds: list[dict[str, Any]] = []
     for name in svc.registry.names():
         cached = svc.registry[name]
-        health = cached.health().model_dump(mode="json")
+        health = _redacted_health(cached.health().model_dump(mode="json"))
         snap = cached.snapshot
         health.update(
             {
-                "source_url": snap.source_url if snap is not None else None,
+                "source_url": redact_url(snap.source_url) if snap is not None else None,
                 "stale_after": snap.stale_after.isoformat() if snap is not None else None,
                 "upstream_generated_at": (
                     snap.upstream_generated_at.isoformat()
