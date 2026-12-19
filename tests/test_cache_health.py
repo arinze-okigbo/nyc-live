@@ -7,6 +7,7 @@ and `health()` called an expired snapshot with no recorded error fresh.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta
 
 import pytest
@@ -120,3 +121,32 @@ def test_unconfigured_feed_reports_not_configured_without_a_request() -> None:
     h = feed.health()
     assert h.status == "error" and not h.configured
     assert h.last_error is not None and h.last_error.kind.value == "not_configured"
+
+
+class _Hang(_Adapter):
+    async def fetch(self) -> Snapshot[Camera]:
+        self.calls += 1
+        await asyncio.sleep(30)
+        raise AssertionError("unreachable")
+
+
+async def test_refresh_expired_records_a_timeout_instead_of_never_fetched(clock: _Clock) -> None:
+    # Prod 2026-12-19: a refresh cancelled at the timeout left no trace, so the feed read
+    # "never_fetched" forever. It must surface as an upstream_timeout error.
+    hang = _Hang(FeedName.MTA_SUBWAY_STOPS, 86400)
+    good = _Adapter(FeedName.LIRR, 30)
+    reg = FeedRegistry([CachedFeed(hang), CachedFeed(good)])
+    await reg.refresh_expired(timeout_s=0.05)
+    by_feed = {h.feed: h for h in reg.health()}
+    stops = by_feed[FeedName.MTA_SUBWAY_STOPS]
+    assert stops.status == "error" and stops.consecutive_failures == 1
+    assert stops.last_error is not None and stops.last_error.kind.value == "upstream_timeout"
+    assert by_feed[FeedName.LIRR].status == "fresh"
+
+
+async def test_due_orders_shortest_ttl_first(clock: _Clock) -> None:
+    reg = FeedRegistry(
+        CachedFeed(_Adapter(n, ttl))
+        for n, ttl in ((FeedName.BOUNDARIES, 604800), (FeedName.LIRR, 30), (FeedName.CITIBIKE, 60))
+    )
+    assert [f.name for f in reg.due()] == [FeedName.LIRR, FeedName.CITIBIKE, FeedName.BOUNDARIES]

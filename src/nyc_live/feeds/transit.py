@@ -60,7 +60,7 @@ import logging
 import re
 import time
 import zipfile
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -188,8 +188,10 @@ class RawBytesCache:
             started = time.perf_counter()
             try:
                 resp = await get_with_retry(client, url, feed=feed, retries=retries)
-            except FeedUnavailable:
-                # a failed attempt must not hold the cadence floor against the next try
+            except BaseException:
+                # A failed OR cancelled attempt must not hold the cadence floor against the
+                # next try. Cancellation matters: for the 24 h static GTFS zip a leftover
+                # stamp made every later attempt sleep for a day while holding this lock.
                 limiter.forget(url)
                 raise
             fetched_at = now_utc()
@@ -218,9 +220,67 @@ def raw_cache() -> RawBytesCache:
     return _RAW_CACHE
 
 
+class ParseMemo:
+    """Single-flight, cancellation-proof memo for CPU-heavy parses of cached raw bytes.
+
+    Parsing the static GTFS zip runs in a worker thread and takes tens of seconds on the
+    prod e2-micro. Cancelling the awaiting coroutine (a warm-up timeout, a client that
+    hung up) does not stop that thread, so before this memo each retry started ANOTHER
+    parse of the same bytes and the threads piled up, starving the event loop. Now one
+    parse per (parser, url, raw fetch) runs to completion, every caller (stops feed,
+    elevator station index, a retry after a timeout) awaits that same task through a
+    shield, and the latest successful result is kept so it is never parsed twice.
+    Failures are not cached.
+    """
+
+    def __init__(self) -> None:
+        self._done: dict[tuple[str, str], tuple[datetime, object]] = {}
+        self._inflight: dict[
+            tuple[str, str, datetime], tuple[asyncio.Task[object], asyncio.AbstractEventLoop]
+        ] = {}
+
+    async def run[T](
+        self, parser: Callable[..., T], raw: RawFetch, *, feed: FeedName, url: str
+    ) -> T:
+        name = parser.__qualname__
+        done = self._done.get((name, raw.url))
+        if done is not None and done[0] == raw.fetched_at:
+            return done[1]  # type: ignore[return-value]
+        key = (name, raw.url, raw.fetched_at)
+        loop = asyncio.get_running_loop()
+        entry = self._inflight.get(key)
+        if entry is None or entry[1] is not loop or entry[0].done():
+            task: asyncio.Task[object] = loop.create_task(
+                asyncio.to_thread(parser, raw.body, feed=feed, url=url)
+            )
+            entry = (task, loop)
+            self._inflight[key] = entry
+
+            def _settle(t: asyncio.Task[object], key: tuple[str, str, datetime] = key) -> None:
+                if self._inflight.get(key, (None,))[0] is t:
+                    del self._inflight[key]
+                if not t.cancelled() and t.exception() is None:
+                    self._done[(key[0], key[1])] = (key[2], t.result())
+
+            task.add_done_callback(_settle)
+        return await asyncio.shield(entry[0])  # type: ignore[return-value]
+
+    def reset(self) -> None:
+        self._done.clear()
+        self._inflight.clear()
+
+
+_PARSE_MEMO = ParseMemo()
+
+
+def parse_memo() -> ParseMemo:
+    return _PARSE_MEMO
+
+
 def reset_raw_cache() -> None:
-    """Forget every cached body and rate-limit stamp. Tests only."""
+    """Forget every cached body, parse result and rate-limit stamp. Tests only."""
     _RAW_CACHE.reset()
+    _PARSE_MEMO.reset()
 
 
 def _parse_http_date(raw: str | None) -> datetime | None:
@@ -836,7 +896,7 @@ class SubwayStopsAdapter(_BaseAdapter):
         started = time.perf_counter()
         url = self.source_url
         raw = await self._raw(url)
-        parsed = await asyncio.to_thread(parse_static_gtfs, raw.body, feed=self.name, url=url)
+        parsed = await _PARSE_MEMO.run(parse_static_gtfs, raw, feed=self.name, url=url)
         if parsed.dropped_out_of_bbox or parsed.dropped_malformed:
             log.warning(
                 "mta_subway_stops: dropped %d stops outside NYC bbox and %d malformed rows",
@@ -884,7 +944,7 @@ class SubwayShapesAdapter(_BaseAdapter):
         started = time.perf_counter()
         url = self.source_url
         raw = await self._raw(url)
-        parsed = await asyncio.to_thread(parse_static_shapes, raw.body, feed=self.name, url=url)
+        parsed = await _PARSE_MEMO.run(parse_static_shapes, raw, feed=self.name, url=url)
         if parsed.dropped_out_of_bbox or parsed.dropped_no_route or parsed.dropped_malformed:
             log.warning(
                 "mta_subway_shapes: dropped %d shapes entirely outside NYC bbox, "

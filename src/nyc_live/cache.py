@@ -139,6 +139,20 @@ class CachedFeed[RecordT: BaseModel]:
         self._consecutive_failures = 0
         self._record(ok=True, started=started, count=len(snap.records))
 
+    def record_timeout(self, timeout_s: float) -> None:
+        """A refresh was abandoned after `timeout_s`: say so in health and history.
+
+        Without this a cancelled refresh left no trace and a feed that never finished in
+        time read "never_fetched" forever (mta_subway_stops on prod, 2026-12-19).
+        """
+        self._consecutive_failures += 1
+        self._last_error = FeedUnavailable(
+            self.name,
+            f"refresh did not finish within {timeout_s:.0f} s",
+            kind=ErrorKind.UPSTREAM_TIMEOUT,
+        ).to_model()
+        self._record(ok=False, started=time.perf_counter() - timeout_s, error=self._last_error)
+
     def _status_after_refresh(self) -> FeedStatus:
         if self._last_error is None and self._snapshot is not None:
             return "fresh"
@@ -228,6 +242,28 @@ class CachedFeed[RecordT: BaseModel]:
             log.exception("failed to record feed_fetches row for %s", self.name.value)
 
 
+WARM_TIMEOUT_S = 180.0
+"""Upper bound on one warm refresh. Generous on purpose: the static GTFS parse takes tens
+of seconds on the prod e2-micro, and an abandoned attempt only wastes that work."""
+
+WARM_CONCURRENCY = 4
+"""Warm refreshes in flight at once: enough that one slow feed never blocks the rest,
+few enough not to swamp a 1 vCPU / 1 GB box."""
+
+
+async def warm_one(feed: CachedFeed[Any], *, timeout_s: float = WARM_TIMEOUT_S) -> None:
+    """One bounded warm refresh. Never raises; a timeout is recorded on the feed."""
+    if not feed.is_due():  # refreshed by a page request while this one waited its turn
+        return
+    try:
+        await asyncio.wait_for(feed.get(), timeout=timeout_s)
+    except TimeoutError:
+        log.warning("feed %s refresh timed out after %.0f s", feed.name.value, timeout_s)
+        feed.record_timeout(timeout_s)
+    except Exception:
+        log.exception("feed %s warm refresh crashed", feed.name.value)
+
+
 class FeedRegistry:
     """All cached feeds in one place. Shared by nyc-mcp and nyc-dash."""
 
@@ -253,21 +289,29 @@ class FeedRegistry:
     def health(self) -> list[FeedHealth]:
         return [f.health() for f in self._feeds.values()]
 
-    async def refresh_expired(self, *, timeout_s: float = 60.0) -> list[FeedName]:
+    def feeds(self) -> list[CachedFeed[Any]]:
+        return list(self._feeds.values())
+
+    def due(self) -> list[CachedFeed[Any]]:
+        """Configured feeds with no unexpired snapshot, shortest TTL first."""
+        return sorted((f for f in self._feeds.values() if f.is_due()), key=lambda f: f.ttl)
+
+    async def refresh_expired(
+        self, *, timeout_s: float = WARM_TIMEOUT_S, max_concurrency: int = WARM_CONCURRENCY
+    ) -> list[FeedName]:
         """Refresh every configured feed whose snapshot is missing or past its TTL.
 
-        Used by a long-running process to keep feeds warm so health tracks the
-        upstream, not page traffic. One feed's failure or hang never blocks the rest.
+        One-shot form (tests, scripts). A long-running process should use
+        `nyc_dash.warmer.FeedWarmer`, which schedules each feed on its own so a slow one
+        never delays the next round for the rest. One feed's failure or hang never
+        blocks the rest; a timeout is recorded on the feed, not swallowed.
         """
-        due = [f for f in self._feeds.values() if f.is_due()]
+        due = self.due()
+        sem = asyncio.Semaphore(max(1, max_concurrency))
 
         async def one(f: CachedFeed[Any]) -> None:
-            try:
-                await asyncio.wait_for(f.get(), timeout=timeout_s)
-            except TimeoutError:
-                log.warning("feed %s refresh timed out after %.0f s", f.name.value, timeout_s)
-            except Exception:
-                log.exception("feed %s warm refresh crashed", f.name.value)
+            async with sem:
+                await warm_one(f, timeout_s=timeout_s)
 
         await asyncio.gather(*(one(f) for f in due))
         return [f.name for f in due]
