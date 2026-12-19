@@ -893,3 +893,30 @@ in the session scratchpad):
   collection. Collection is running; daily baselines already grade.
 - **20k-point frame timing on real GPUs:** not measurable in this container. Our JavaScript
   measures about 0.13 s per 37 s.
+
+**Gate and push** (clean worktree at `db245e7`):
+- `just check` exit 0: 1474 passed, 74 skipped.
+- `just smoke`: 20 OK, 2 SKIP (ny511_cameras, ny511_events).
+- Pushed 19:58 UTC. Live within 10 minutes of the VM picking it up.
+
+**Prod verification:**
+- Failure windows from a 20 s health probe:
+  - 20:00:43 to 20:01:34.
+  - 20:02:47 to 20:10:36.
+  - One 502 at 20:14:16, the container swap.
+- About 9 minutes in total, against about 12 for each earlier deploy today. As expected,
+  this deploy had to build the new dependency layer once.
+- The new JavaScript is served: `removeDeckTabStop` in app.js and the new half rule in
+  layout.js.
+- `sweep2.js` against prod:
+  - No unnamed tab stop remains. Every stop shows a ring; the tabpanel draws its ring on
+    its first child.
+  - Enter on the sheet handle now goes from peek 409 to half 261, where it used to stop at
+    381.
+  - Swiping up gives full (114) and swiping down gives peek (409).
+- All 20 feeds are fresh. The metric sampler's first tick ran at 20:17:31 and wrote 618
+  rows.
+- Latency was uneven, up to about 8 s, for roughly 10 minutes after the swap while the VM
+  paged back in from swap. From 20:26: home 0.23–0.41 s, health 0.14–0.22 s.
+- This log-only push changes no file the image copies, so it is the first deploy whose
+  build should be fully cached. The next entry records its outage window.
