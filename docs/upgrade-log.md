@@ -827,3 +827,8 @@ costs about 12 minutes of downtime. It goes out with the next code push.
 
 **Gate and push:** see the next entry. This entry goes out in the same push as the code,
 together with the earlier unpushed verification entry.
+
+**Gate** (clean worktree at `d179904`): `just check` exit 0, 1473 passed, 74 skipped. `just
+smoke`: 20 OK, 2 SKIP (ny511_cameras, ny511_events). Pushed to
+`claude/confident-tesla-krwwhc`. It will be live within 10 minutes (VM auto-deploy), after
+the build window, which has been about 12 minutes of downtime per deploy today.
