@@ -128,7 +128,7 @@ async def test_long_ttl_feeds_cannot_take_every_slot(services: Services) -> None
     warmer = FeedWarmer(svc, interval_s=5, startup_delay_s=0, concurrency=2, timeout_s=600)
     warmer.cycle_start()
     await _until(lambda: _status(svc)[FeedName.LIRR] == "fresh")
-    assert sum(g.calls for g in heavy) == 1  # long lane is concurrency // 2 = 1
+    assert sum(g.calls for g in heavy) == 1  # long lane is concurrency - 1 = 1
     for g in heavy:
         g.release.set()
     await warmer.wait_idle()

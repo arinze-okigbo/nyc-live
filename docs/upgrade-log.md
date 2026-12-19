@@ -678,7 +678,7 @@ after start, and the backfill a few minutes after that.
   - Static GTFS stops and shapes parses are single-flight and cancellation-proof (`ParseMemo`),
     shared by the stops feed and the elevator index. A cancelled download releases its stamp.
   - The warmer schedules each feed on its own on a 5 s tick, with one refresh per feed in flight.
-    Short-TTL (2 min or less) and long-TTL feeds use separate lanes (4 and 2 slots). A failed feed
+    Short-TTL (2 min or less) and long-TTL feeds use separate lanes (4 and 3 slots). A failed feed
     backs off one TTL, clamped to 30 s to 5 min. Startup delay is 5 s. Timeout is 180 s.
   - A warm timeout is recorded as an `upstream_timeout` error, never swallowed.
   - This is not the throttle rejected above: the cadence stays each feed's TTL and the 30 s
@@ -691,3 +691,21 @@ after start, and the backfill a few minutes after that.
   `dot_cameras`, because the sandbox cannot reach webcams.nyctmc.org at all (plain curl gets no
   response); prod serves it fresh. Pushed to `claude/confident-tesla-krwwhc` together with this
   entry, as one deploy: live within 10 minutes of the push (VM auto-deploy).
+
+## 2026-12-19: 511NY disabled until NYSDOT issues the key
+
+- **Owner request:** switch the 511NY features off while the key is pending, and turn them on
+  when the key arrives, with no code change.
+- **Design:** `nyc_live.feeds.KEY_PENDING_FEEDS` = `ny511_cameras`, `ny511_events`. While
+  `NY511_API_KEY` is unset, both are disabled: left out of `/api/health`, `/api/ledger`, MCP
+  `feed_health` and warm-up, so they never read as an error and never make a fetch attempt.
+  The adapters stay registered. A direct request (`/api/ny511_events`, the MCP tool) still
+  returns an honest `not_configured` envelope without touching the upstream. The sidebar hides
+  the "Traffic incidents" toggle and forces the layer off while its envelope says
+  `not_configured`. Bus Time keeps its existing "awaiting key" behaviour.
+- **Re-enable:** add `NY511_API_KEY=<key>` to the VM's environment file used by nyc-dash, then
+  restart the dashboard (or let the next deploy restart it). Both feeds then appear in health,
+  warm on the next tick and the toggle comes back. No code change.
+- **Tests (offline, network blocked):** `tests/services/test_key_pending_feeds.py` covers key
+  absent and key present; the integration health tests now expect 511NY absent without a key.
+

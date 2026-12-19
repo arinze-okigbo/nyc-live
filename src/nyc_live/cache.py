@@ -75,8 +75,10 @@ class CachedFeed[RecordT: BaseModel]:
         *,
         store: Store | None = None,
         max_stale: timedelta = DEFAULT_MAX_STALE,
+        disabled_without_key: bool = False,
     ) -> None:
         self.adapter = adapter
+        self.disabled_without_key = disabled_without_key
         self.name: FeedName = adapter.name
         self.ttl: timedelta = adapter.ttl or DEFAULT_TTL[adapter.name]
         self.max_stale = max_stale
@@ -95,6 +97,17 @@ class CachedFeed[RecordT: BaseModel]:
 
     def _is_fresh(self) -> bool:
         return self._snapshot is not None and now_utc() < self._snapshot.stale_after
+
+    @property
+    def disabled(self) -> bool:
+        """Switched off until its key is set: left out of health, the ledger and warm-up.
+
+        Only for feeds registered with `disabled_without_key` (511NY while NYSDOT issues
+        the key). The adapter stays registered, so setting the key and restarting turns
+        the feed back on with no code change; a direct request still gets an honest
+        `not_configured` envelope and never touches the upstream.
+        """
+        return self.disabled_without_key and not self.adapter.is_configured()
 
     def is_due(self) -> bool:
         """True when a warm refresh should run: configured and no unexpired snapshot."""
@@ -286,8 +299,12 @@ class FeedRegistry:
     def names(self) -> list[FeedName]:
         return list(self._feeds)
 
+    def enabled_names(self) -> list[FeedName]:
+        """Registered feeds that are not disabled pending a key (what health and the ledger list)."""
+        return [n for n, f in self._feeds.items() if not f.disabled]
+
     def health(self) -> list[FeedHealth]:
-        return [f.health() for f in self._feeds.values()]
+        return [f.health() for f in self._feeds.values() if not f.disabled]
 
     def feeds(self) -> list[CachedFeed[Any]]:
         return list(self._feeds.values())

@@ -19,7 +19,7 @@ adapter. A refresh that outlives `timeout_s` is abandoned and recorded on the fe
 * `NYC_DASH_WARM_INTERVAL_S` (default 5, 0 = off): how often to look for due feeds.
 * `NYC_DASH_WARM_STARTUP_DELAY_S` (default 5): wait after start so first pages come first.
 * `NYC_DASH_WARM_CONCURRENCY` (default 4): short-TTL (<= 2 min) refreshes in flight at
-  once; long-TTL feeds get their own lane of half that (at least 1).
+  once; long-TTL feeds get their own lane of one fewer (at least 1).
 * `NYC_DASH_WARM_TIMEOUT_S` (default 180): upper bound on one refresh.
 """
 
@@ -105,7 +105,7 @@ class FeedWarmer:
         short = feed.ttl <= SHORT_TTL
         lane = self._lanes.get(short)
         if lane is None:
-            limit = self.concurrency if short else max(1, self.concurrency // 2)
+            limit = self.concurrency if short else max(1, self.concurrency - 1)
             lane = self._lanes[short] = asyncio.Semaphore(limit)
         return lane
 
