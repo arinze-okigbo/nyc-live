@@ -755,3 +755,14 @@ until the sampler is proven safe.
 **Lesson:** a background job's first run on prod must be measured under prod's memory and
 CPU limits, not just locally. On a 1 GB VM, new background work stays opt-in until that
 measurement exists.
+
+**Mitigation push.**
+- The merged gate found `c52ae94` red on its own:
+  `tests/integration/test_phase1_feeds.py` still looked up the 511NY feeds in health after
+  they were removed from it.
+- Fixed the test: those feeds must be absent from health and `not_configured` on a direct
+  refresh.
+- Gate on the merged head (`72013a4`): `just check` exit 0, 1470 passed, 74 skipped.
+  `just smoke`: 20 OK, 2 SKIP.
+- Pushed with this entry. It will be live within 10 minutes (VM auto-deploy), and the
+  restart comes up with the metric sampler off.
