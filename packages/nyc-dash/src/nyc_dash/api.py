@@ -31,9 +31,10 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from nyc_dash import density_sampler
+from nyc_dash import density_sampler, metric_sampler
 from nyc_live import services as svc_api
 from nyc_live.contracts import (
+    BoundaryKind,
     Camera,
     Envelope,
     ErrorKind,
@@ -132,6 +133,7 @@ def health_payload(svc: Services) -> dict[str, Any]:
         },
         "feeds": [_redacted_health(h.model_dump(mode="json")) for h in svc.registry.health()],
         "density_sampler": density_sampler.status_for(svc),
+        "metric_sampler": metric_sampler.status_for(svc),
     }
 
 
@@ -154,6 +156,57 @@ def _redacted_health(h: dict[str, Any]) -> dict[str, Any]:
     if isinstance(err, dict) and err.get("url"):
         h["last_error"] = {**err, "url": redact_url(err["url"])}
     return h
+
+
+async def neighborhoods_payload(svc: Services) -> dict[str, Any]:
+    """A small search index of the city's 2020 Neighborhood Tabulation Areas.
+
+    Name, borough, an interior point and a bounding box per NTA, from the cached
+    `boundaries` feed (polygons stay on the server: the full geometry is megabytes, this is
+    a few kilobytes). Carries the feed's status, timestamps and source like every other
+    answer; when the feed is down the list is empty and `status` is "error", never a
+    bundled or remembered list.
+    """
+    feed = FeedName.BOUNDARIES
+    if feed not in svc.registry:
+        return {
+            "feed": feed.value, "status": "error", "fetched_at": None, "stale_after": None,
+            "source_url": None, "count": 0, "neighborhoods": [],
+            "error": {"kind": "not_configured", "message": "boundaries feed is not registered"},
+        }  # fmt: skip
+    cached = svc.registry[feed]
+    env = await cached.get()
+    snap = cached.snapshot
+    hoods: list[dict[str, Any]] = []
+    for b in env.records:
+        if getattr(b, "kind", None) != BoundaryKind.NTA:
+            continue
+        lats = [pt[0] for poly in b.polygons for pt in poly[0]]
+        lons = [pt[1] for poly in b.polygons for pt in poly[0]]
+        hoods.append(
+            {
+                "id": b.id,
+                "name": b.name,
+                "borough": b.borough,
+                "lat": round(b.lat, 5),
+                "lon": round(b.lon, 5),
+                "bbox": [
+                    round(min(lons), 5), round(min(lats), 5),
+                    round(max(lons), 5), round(max(lats), 5),
+                ],
+            }
+        )  # fmt: skip
+    hoods.sort(key=lambda h: h["name"])
+    return {
+        "feed": feed.value,
+        "status": env.status,
+        "fetched_at": env.fetched_at.isoformat() if env.fetched_at else None,
+        "stale_after": env.stale_after.isoformat() if env.stale_after else None,
+        "source_url": redact_url(snap.source_url) if snap is not None else None,
+        "error": env.error.model_dump(mode="json") if env.error else None,
+        "count": len(hoods),
+        "neighborhoods": hoods,
+    }
 
 
 def ledger_payload(svc: Services) -> dict[str, Any]:

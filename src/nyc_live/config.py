@@ -108,6 +108,16 @@ class Settings(BaseSettings):
         ),
     )
 
+    metric_spool_dir_override: Path | None = Field(
+        default=None,
+        alias="NYC_LIVE_METRIC_SPOOL_DIR",
+        description=(
+            "Where lock-free metric samples are spooled as Parquet (the in-dashboard metric "
+            "sampler writes here; baseline and history readers union it with "
+            "`metric_samples`). Defaults to $NYC_LIVE_DATA_DIR/metric_spool."
+        ),
+    )
+
     @model_validator(mode="after")
     def _duckdb_follows_data_dir(self) -> Settings:
         """Unless NYC_LIVE_DUCKDB_PATH is set, the warehouse lives in NYC_LIVE_DATA_DIR.
@@ -126,6 +136,10 @@ class Settings(BaseSettings):
     @property
     def density_spool_dir(self) -> Path:
         return self.density_spool_dir_override or self.data_dir / "density_spool"
+
+    @property
+    def metric_spool_dir(self) -> Path:
+        return self.metric_spool_dir_override or self.data_dir / "metric_spool"
 
 
 @lru_cache(maxsize=1)

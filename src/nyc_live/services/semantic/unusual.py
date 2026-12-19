@@ -49,18 +49,19 @@ MAX_SECTIONS = 60
 MAX_CROWD_CAMERAS = 5
 DEFAULT_WEEKS = 8
 
-# Fixed statements: every user-influenced value is a bound parameter (`?`).
+# Fixed statements: every user-influenced value is a bound parameter (`?`). `{rel}` is
+# `Store.metric_relation()`: the table, or the table unioned with the lock-free metric spool.
 # `timezone(?, ts)` converts the TIMESTAMPTZ to local wall time; isodow is Mon=1..Sun=7.
 _BASELINE_HOURLY = """
     SELECT count(*), median(value), quantile_cont(value, 0.1), quantile_cont(value, 0.9)
-    FROM metric_samples
+    FROM {rel}
     WHERE metric = ? AND scope_type = ? AND scope_id = ?
       AND ts >= ? AND ts < ?
       AND isodow(timezone(?, ts)) = ? AND hour(timezone(?, ts)) = ?
 """
 _BASELINE_DAILY = """
     SELECT count(*), median(value), quantile_cont(value, 0.1), quantile_cont(value, 0.9)
-    FROM metric_samples
+    FROM {rel}
     WHERE metric = ? AND scope_type = ? AND scope_id = ?
       AND ts >= ? AND ts < ?
       AND isodow(timezone(?, ts)) = ?
@@ -134,10 +135,12 @@ def baseline(
     dow = local.isoweekday()
     common: list[Any] = [metric, scope_type, scope_id, start, end, _TZ, dow]
     if mdef.cadence == "hour":
-        rows = store.execute(_BASELINE_HOURLY, [*common, _TZ, local.hour])
+        rows = store.execute(
+            _BASELINE_HOURLY.format(rel=store.metric_relation()), [*common, _TZ, local.hour]
+        )
         slot = f"{_DOW[dow - 1]} {local.hour:02d}:00 {_TZ}"
     else:
-        rows = store.execute(_BASELINE_DAILY, common)
+        rows = store.execute(_BASELINE_DAILY.format(rel=store.metric_relation()), common)
         slot = f"{_DOW[dow - 1]} {_TZ}"
     n, med, p10, p90 = rows[0]
     if not n:
@@ -241,16 +244,17 @@ def _notes_for(metric: str) -> list[str]:
 
 _STORED_SQL = """
 SELECT metric, scope_type, scope_id, ts, value, n, borough, nta, source_feed, collector
-FROM metric_samples WHERE metric = ? AND ts = ?
+FROM {rel} WHERE metric = ? AND ts = ?
 """
 
 
 def _stored_samples(store: Store, metric: str | None, at: datetime) -> list[MetricSample]:
     """Stored samples for the bucket containing `at` (one bucket per metric cadence)."""
     out: list[MetricSample] = []
+    sql = _STORED_SQL.format(rel=store.metric_relation())
     for name in [metric] if metric else sorted(METRICS_BY_NAME):
         ts = _bucket_start(METRICS_BY_NAME[name].cadence, at)
-        for row in store.execute(_STORED_SQL, [name, ts]):
+        for row in store.execute(sql, [name, ts]):
             m, st, sid, rts, value, n, borough, nta, feed, collector = row
             out.append(
                 MetricSample(

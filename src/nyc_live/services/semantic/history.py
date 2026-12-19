@@ -45,11 +45,12 @@ _AGG_SQL: dict[str, str] = {
 }
 
 
-def _query(bucket_sql: str, agg_sql: str) -> str:
-    # bucket_sql / agg_sql come only from the dicts above; everything else is a parameter.
+def _query(bucket_sql: str, agg_sql: str, relation: str = _WARE) -> str:
+    # bucket_sql / agg_sql come only from the dicts above, `relation` from
+    # `Store.metric_relation()` (table or table + spool); everything else is a parameter.
     return (
         f"SELECT {bucket_sql} AS b, {agg_sql} AS v, count(*) AS n "
-        "FROM metric_samples "
+        f"FROM {relation} "
         "WHERE metric = ? AND scope_type = ? AND scope_id = ? AND ts >= ? AND ts < ? "
         "GROUP BY b ORDER BY b LIMIT ?"
     )
@@ -124,7 +125,7 @@ def history_query(
         )
 
     rows: list[tuple[Any, ...]] = store.execute(
-        _query(_BUCKET_SQL[bucket], _AGG_SQL[agg]),
+        _query(_BUCKET_SQL[bucket], _AGG_SQL[agg], store.metric_relation()),
         [metric, scope_type, scope_id, t_start, t_end, limit + 1],
     )
     if not rows:

@@ -18,7 +18,7 @@ from typing import Any
 
 import duckdb
 
-from nyc_live import density_spool
+from nyc_live import density_spool, metric_spool
 from nyc_live.contracts import (
     DUCKDB_SCHEMA,
     PARQUET_ARCHIVE_TABLES,
@@ -90,10 +90,12 @@ class Store:
         *,
         read_only: bool = False,
         density_spool_dir: Path | None = None,
+        metric_spool_dir: Path | None = None,
     ) -> None:
         self.path = Path(path) if path != ":memory:" else None
         self.read_only = read_only
         self.density_spool_dir = density_spool_dir
+        self.metric_spool_dir = metric_spool_dir
         if self.path is not None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
@@ -179,6 +181,10 @@ class Store:
     def density_relation(self) -> str:
         """`density_samples`, unioned with the lock-free Parquet spool when it has files."""
         return density_spool.relation_sql(self.density_spool_dir)
+
+    def metric_relation(self) -> str:
+        """`metric_samples`, unioned (one row per key) with the metric spool when it has files."""
+        return metric_spool.relation_sql(self.metric_spool_dir)
 
     def insert_density_samples(self, rows: Iterable[DensitySample]) -> int:
         return self.executemany(

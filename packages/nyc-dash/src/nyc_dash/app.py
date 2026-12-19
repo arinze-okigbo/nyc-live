@@ -62,6 +62,7 @@ from nyc_dash.grid import (
     rows_from_envelope,
     rows_from_json,
 )
+from nyc_dash.metric_sampler import MetricSampler
 from nyc_dash.stream import (
     DEFAULT_INTERVAL_S,
     MAX_INTERVAL_S,
@@ -259,6 +260,7 @@ def create_app(  # noqa: PLR0915
     demo: demo_mod.DemoSnapshot | Path | str | None = None,
     density_sampler: bool | None = None,
     warm_feeds: bool | None = None,
+    metric_sampler: bool | None = None,
 ) -> FastAPI:
     """Build the dashboard app. Pass `services` to bypass the lifespan (tests).
 
@@ -273,6 +275,10 @@ def create_app(  # noqa: PLR0915
     `warm_feeds` starts `nyc_dash.warmer.FeedWarmer`, which refreshes expired feeds so they
     recover without page traffic. Same default as the sampler; `NYC_DASH_WARM_INTERVAL_S=0`
     switches it off.
+
+    `metric_sampler` starts `nyc_dash.metric_sampler.MetricSampler`, which spools catalog
+    metric samples so `is_it_unusual` gains baseline history. Same default;
+    `NYC_DASH_METRIC_INTERVAL_S=0` switches it off.
     """
     state = _State(services, settings)
     snapshot = (
@@ -288,6 +294,7 @@ def create_app(  # noqa: PLR0915
             return
         sampler: DensitySampler | None = None
         warmer: FeedWarmer | None = None
+        metrics: MetricSampler | None = None
         try:
             svc = state.get()
             log.info(
@@ -302,8 +309,13 @@ def create_app(  # noqa: PLR0915
             if warm_feeds if warm_feeds is not None else state.owned:
                 warmer = FeedWarmer(svc)
                 warmer.start()
+            if metric_sampler if metric_sampler is not None else state.owned:
+                metrics = MetricSampler(svc)
+                metrics.start()
             yield
         finally:
+            if metrics is not None:
+                await metrics.stop()
             if warmer is not None:
                 await warmer.stop()
             if sampler is not None:
@@ -341,6 +353,7 @@ def create_app(  # noqa: PLR0915
                 ],
                 "health": "/api/health",
                 "ledger": "/api/ledger",
+                "neighborhoods": "/api/places/neighborhoods",
                 "stream": "/api/stream",
                 "stream_default_feeds": list(api.DEFAULT_STREAM_KEYS),
                 "demo": snapshot.info() if snapshot is not None else None,
@@ -362,6 +375,18 @@ def create_app(  # noqa: PLR0915
                 raise HTTPException(status_code=404, detail="no health in the demo snapshot")
             return _recorded(snapshot.health)  # recorded health: same feeds, no history
         return JSONResponse(api.ledger_payload(state.get()), headers={"cache-control": "no-store"})
+
+    @app.get(
+        "/api/places/neighborhoods",
+        summary="Search index of NYC neighborhoods (NTA 2020): name, borough, point, bbox",
+    )
+    async def neighborhoods() -> Response:
+        if snapshot is not None:
+            raise HTTPException(status_code=404, detail="no boundaries in the demo snapshot")
+        body = await api.neighborhoods_payload(state.get())
+        # Reference geometry with a 7-day TTL: let the browser keep it for an hour.
+        cache = "public, max-age=3600" if body["status"] == "fresh" else "no-store"
+        return JSONResponse(body, headers={"cache-control": cache})
 
     @app.get(
         "/api/stream",

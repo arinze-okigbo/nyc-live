@@ -156,9 +156,11 @@ def _metrics_section(services: Services) -> Section | Missing:
             notes=["Warehouse unavailable: `samples` is null (coverage unknown), not zero."],
         )
     try:
-        res = store.query_readonly(
+        # Fixed statement over `Store.metric_relation()` (table + lock-free spool), so it
+        # goes through `execute`, not the user-SQL guard that rejects read_parquet.
+        stat_rows = store.execute(
             "SELECT metric, count(*) AS n, epoch(min(ts)) AS oldest, epoch(max(ts)) AS newest "
-            "FROM metric_samples GROUP BY metric"
+            f"FROM {store.metric_relation()} GROUP BY metric"
         )
     except Exception as exc:
         return Missing(
@@ -166,7 +168,7 @@ def _metrics_section(services: Services) -> Section | Missing:
             reason="internal",
             message=f"metric_samples query failed: {type(exc).__name__}: {exc}",
         )
-    stats = {r[0]: (int(r[1]), _from_epoch(r[2]), _from_epoch(r[3])) for r in res.rows}
+    stats = {r[0]: (int(r[1]), _from_epoch(r[2]), _from_epoch(r[3])) for r in stat_rows}
     rows: list[dict[str, Any]] = []
     for m in METRICS:
         n, oldest, newest = stats.get(m.name, (0, None, None))

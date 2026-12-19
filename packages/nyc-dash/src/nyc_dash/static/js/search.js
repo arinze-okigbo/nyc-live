@@ -299,9 +299,73 @@ function selectLineResult(result) {
 }
 
 // ---------------------------------------------------------------------------
-// Boroughs. The dashboard API does not serve the boundaries feed (GET /api lists no
-// `boundaries` key), so neighbourhoods are not searchable and borough outlines are not
-// drawn. A borough result applies the existing borough filter and frames the map on the
+// Neighbourhoods: the city's 2020 Neighborhood Tabulation Areas, from
+// GET /api/places/neighborhoods (name, borough, interior point, bbox; the polygons stay
+// on the server). Fetched once, lazily, the first time the search box is focused, so
+// first paint never waits for it. If the feed is down the index stays empty and search
+// simply offers no neighbourhoods; nothing is bundled or guessed.
+// ---------------------------------------------------------------------------
+let searchNeighborhoods = null; // the endpoint's body once loaded (status, fetched_at, list)
+let neighborhoodsRequest = null;
+const NEIGHBORHOOD_RESULT_LIMIT = 5;
+
+function loadSearchNeighborhoods() {
+  if (searchNeighborhoods || neighborhoodsRequest) return;
+  neighborhoodsRequest = fetch("/api/places/neighborhoods", { headers: { accept: "application/json" } })
+    .then((resp) => (resp.ok ? resp.json() : null))
+    .then((body) => {
+      if (body && Array.isArray(body.neighborhoods) && body.neighborhoods.length) {
+        for (const hood of body.neighborhoods) hood.key = searchNormalize(hood.name);
+        searchNeighborhoods = body;
+        // A query typed while the index was loading gets its neighbourhood matches now.
+        const input = el("search-input");
+        if (input && document.activeElement === input && searchNormalize(input.value)) {
+          runAndRenderSearch(input.value);
+        }
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      neighborhoodsRequest = null;
+    });
+}
+
+function searchNeighborhoodResults(query) {
+  if (!searchNeighborhoods || query.length < 2) return [];
+  const hits = [];
+  for (const hood of searchNeighborhoods.neighborhoods) {
+    const at = hood.key.indexOf(query);
+    if (at === -1) continue;
+    // Prefix matches first, then word-start matches ("park" in "Astoria Park"), then the rest.
+    const wordStart = at === 0 || /[\s(\-]/.test(hood.key[at - 1]);
+    hits.push({ hood, rank: at === 0 ? 0 : wordStart ? 1 : 2 });
+  }
+  hits.sort((a, b) => a.rank - b.rank || a.hood.name.localeCompare(b.hood.name));
+  return hits.slice(0, NEIGHBORHOOD_RESULT_LIMIT).map(({ hood }) => ({
+    kind: "neighborhood",
+    label: hood.name,
+    sublabel: `${hood.borough || "NYC"} · NTA ${hood.id}`,
+    hood,
+  }));
+}
+
+function selectNeighborhoodResult(result) {
+  const { hood } = result;
+  if (map && Array.isArray(hood.bbox)) {
+    map.fitBounds(
+      [
+        [hood.bbox[0], hood.bbox[1]],
+        [hood.bbox[2], hood.bbox[3]],
+      ],
+      { padding: 40, maxZoom: 15 }
+    );
+  }
+  announceSearch(`Showing ${hood.name}, ${hood.borough || "New York City"}`);
+}
+
+// ---------------------------------------------------------------------------
+// Boroughs. Borough outlines are not drawn (the polygons stay on the server; see
+// neighbourhoods above for the small index that is served). A borough result applies the existing borough filter and frames the map on the
 // extent of that borough's own loaded records (cameras, 311, restaurant inspections all
 // carry a borough field) -- an extent computed from data, never a hard-coded outline.
 // ---------------------------------------------------------------------------
@@ -381,6 +445,14 @@ const SEARCH_KIND_FEED = {
 /** "live · 12s ago" / "stale · last good 10:42 AM" for a result's feed, from the same
  * envelope the result was read from. */
 function searchFreshness(kind) {
+  if (kind === "neighborhood") {
+    // Reference geometry (7-day TTL): say where it is from and when it was fetched.
+    const body = searchNeighborhoods;
+    if (!body || !body.fetched_at) return null;
+    const age = typeof ageLabel === "function" ? ageLabel(body.fetched_at) : "";
+    const status = body.status === "fresh" ? "live" : "stale";
+    return { status, text: `NYC Planning NTA 2020 · fetched ${age === "now" ? "just now" : `${age} ago`}` };
+  }
   const key = SEARCH_KIND_FEED[kind];
   const entry = key ? state.get(key) : null;
   const env = entry && entry.envelope;
@@ -415,6 +487,7 @@ function runSearch(rawQuery) {
   return [
     ...searchLineResults(query),
     ...searchBoroughResults(query),
+    ...searchNeighborhoodResults(query),
     ...searchSubwayResults(query, origin),
     ...searchCitibikeResults(query, origin),
     ...searchCameraResults(query, origin),
@@ -425,6 +498,7 @@ function runSearch(rawQuery) {
 const SEARCH_KIND_LABELS = {
   line: "Line",
   borough: "Borough",
+  neighborhood: "Neighborhood",
   subway: "Station",
   citibike: "Citi Bike",
   cameras: "Camera",
@@ -624,6 +698,11 @@ function selectSearchResult(result) {
     clearSearch();
     return;
   }
+  if (result.kind === "neighborhood") {
+    selectNeighborhoodResult(result);
+    clearSearch();
+    return;
+  }
   // clearSearch() below tears down the clicked <li> immediately, so it can't survive as
   // the detail panel's focus-restoration target (detail-panel.js's panelTriggerElement)
   // for as long as the panel stays open. Supply the search input itself as a fallback --
@@ -754,6 +833,7 @@ function initSearch() {
   // and shows the results again, so a dismissed list is one click/Tab away, never armed
   // while invisible.
   input.addEventListener("focus", () => {
+    loadSearchNeighborhoods();
     if (searchNormalize(input.value) && results.hidden) runAndRenderSearch(input.value);
   });
   const clearButton = el("bus-route-filter-clear");

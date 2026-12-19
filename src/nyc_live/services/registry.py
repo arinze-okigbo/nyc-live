@@ -54,9 +54,19 @@ def open_store_for_reader(settings: Settings) -> Store | None:
     path = settings.duckdb_path
     try:
         if path.exists():
-            return Store(path, read_only=True, density_spool_dir=settings.density_spool_dir)
+            return Store(
+                path,
+                read_only=True,
+                density_spool_dir=settings.density_spool_dir,
+                metric_spool_dir=settings.metric_spool_dir,
+            )
         log.info("duckdb file %s does not exist yet; creating it with the frozen schema", path)
-        return Store(path, read_only=False, density_spool_dir=settings.density_spool_dir)
+        return Store(
+            path,
+            read_only=False,
+            density_spool_dir=settings.density_spool_dir,
+            metric_spool_dir=settings.metric_spool_dir,
+        )
     except Exception as exc:
         log.warning("could not open duckdb store at %s: %s; store-backed tools degrade", path, exc)
         return None

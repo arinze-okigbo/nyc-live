@@ -56,9 +56,35 @@ frames sampled and failed, or `off` with the reason (switched off with `NYC_DASH
 no model, onnxruntime missing). While it is off, density keeps answering `not_configured`. It
 never writes made-up samples.
 
-Baselines for "is this unusual" still come from `metric_samples`, which only `nyc-collect`
-writes. Without a collector, crowd answers carry the live counts and a confidence label, and
-the baseline is reported as `insufficient_history`.
+### Metric sampler (baseline history)
+
+Baselines for "is this unusual" come from `metric_samples`. In production the dashboard holds
+the DuckDB file read-only and no `nyc-collect` runs, so a real run also starts
+`nyc_dash.metric_sampler`:
+
+* After `NYC_DASH_METRIC_STARTUP_DELAY_S` (default 180 s), then every
+  `NYC_DASH_METRIC_INTERVAL_S` (default 600 s; 0 = off), it computes the catalog metrics with
+  `semantic.compute.current_samples` from the dashboard's own cached feeds. That adds no
+  upstream traffic beyond the cache TTLs.
+* It writes the rows whose value changed as a Parquet part in
+  `$NYC_LIVE_DATA_DIR/metric_spool` (`nyc_live.metric_spool`).
+* The baseline, history and catalog readers read `Store.metric_relation()`, which is the table
+  unioned with the spool, one row per key: a collector's table row wins over the spool, and a
+  newer spool file over an older one.
+* Rows are labelled `collector="nyc-dash/live"`. A metric whose feed is down is not written:
+  that is a gap, not a zero.
+* Once per data directory it seeds daily history with the collector's Socrata backfill
+  (`nyc_collect.backfill`, server-side day aggregates). That is `NYC_DASH_METRIC_BACKFILL_WEEKS`
+  (default 10) of 311 and collision days, labelled `nyc-collect/backfill`. A `backfill.json`
+  marker records success; failures retry hourly.
+* Finished days are compacted; days past `NYC_DASH_METRIC_RETENTION_DAYS` (default 63) are
+  deleted.
+
+Daily 311 and collision metrics can be graded as soon as the backfill lands. Hourly metrics
+(trains, alerts, bikes, weather) need `MIN_BASELINE_SAMPLES` (6) samples in the same weekday
+and hour, which takes six weeks of uptime. Until then they stay an honest
+`insufficient_history`. `/api/health` reports the sampler under `metric_sampler`. The read-only
+`query_warehouse` tool sees only the table, not the spool.
 
 With no store the `density` endpoint answers `status="error"`, `error.kind="internal"`.
 
@@ -68,6 +94,7 @@ With no store the `density` endpoint answers `status="error"`, `error.kind="inte
 |----------|---------|
 | `GET /api` | the route table: key, label, feed, path, geo support, aliases, default limit, description, plus `health`, `stream` and `stream_default_feeds` |
 | `GET /api/<feed>` | that feed's `contracts.Envelope`, serialised unchanged |
+| `GET /api/places/neighborhoods` | search index of the 262 NTA 2020 neighbourhoods: id, name, borough, interior point and bbox (no polygons), with the boundaries feed's status, timestamps and source URL; empty with `status="error"` when the feed is down |
 | `GET /api/health` | `FeedRegistry.health()` plus the DuckDB store state |
 | `GET /api/stream` | Server-Sent Events, one envelope per feed per cycle |
 | `GET /api/semantic/city_now`, `/transit_status`, `/is_it_unusual`, `/history` | the MCP question tools' `SemanticAnswer` over HTTP (see `packages/nyc-dash/README.md` for parameters) |
