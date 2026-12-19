@@ -63,7 +63,7 @@ the DuckDB file read-only and no `nyc-collect` runs, so a real run also starts
 `nyc_dash.metric_sampler`:
 
 * After `NYC_DASH_METRIC_STARTUP_DELAY_S` (default 180 s), then every
-  `NYC_DASH_METRIC_INTERVAL_S` (default 0, meaning off; set 600 to run it), it computes the catalog metrics with
+  `NYC_DASH_METRIC_INTERVAL_S` (default 600 s; 0 = off), it computes the catalog metrics with
   `semantic.compute.current_samples` from the dashboard's own cached feeds. That adds no
   upstream traffic beyond the cache TTLs.
 * It writes the rows whose value changed as a Parquet part in
@@ -74,13 +74,13 @@ the DuckDB file read-only and no `nyc-collect` runs, so a real run also starts
 * Rows are labelled `collector="nyc-dash/live"`. A metric whose feed is down is not written:
   that is a gap, not a zero.
 * Once per data directory it seeds daily history with the collector's Socrata backfill
-  (`nyc_collect.backfill`, server-side day aggregates). That is `NYC_DASH_METRIC_BACKFILL_WEEKS`
-  (default 10) of 311 and collision days, labelled `nyc-collect/backfill`. A `backfill.json`
+  (`nyc_collect.backfill`, server-side day aggregates) when `NYC_DASH_METRIC_BACKFILL_WEEKS`
+  is set (default 0, off; 10 is ten weeks) of 311 and collision days, labelled `nyc-collect/backfill`. A `backfill.json`
   marker records success; failures retry hourly.
 * Finished days are compacted; days past `NYC_DASH_METRIC_RETENTION_DAYS` (default 63) are
   deleted.
 
-The sampler is off by default since the 2026-12-19 prod incident (see `docs/upgrade-log.md`); with it on, daily 311 and collision metrics can be graded as soon as the backfill lands. Hourly metrics
+The backfill is opt-in since the 2026-12-19 prod incident (see `docs/upgrade-log.md`); once it has run, daily 311 and collision metrics can be graded as soon as the backfill lands. Hourly metrics
 (trains, alerts, bikes, weather) need `MIN_BASELINE_SAMPLES` (6) samples in the same weekday
 and hour, which takes six weeks of uptime. Until then they stay an honest
 `insufficient_history`. `/api/health` reports the sampler under `metric_sampler`. The read-only

@@ -66,9 +66,10 @@ async def test_status_registry_and_env_switch(
         await off.stop()
     assert metric_sampler.status_for(services)["state"] == "off"
     monkeypatch.setenv("NYC_DASH_METRIC_INTERVAL_S", "soon")
-    assert MetricSampler(services).interval_s == 0.0  # off by default until proven on 1 GB
+    assert MetricSampler(services).interval_s == 600.0
     monkeypatch.delenv("NYC_DASH_METRIC_INTERVAL_S")
-    assert not MetricSampler(services).enabled
+    assert MetricSampler(services).enabled
+    assert MetricSampler(services).backfill_weeks == 0  # opt-in since the 1 GB stall
     monkeypatch.setenv("NYC_DASH_METRIC_RETENTION_DAYS", "-4")
     assert MetricSampler(services).retention_days == 1
 

@@ -5,7 +5,7 @@ the previous weeks, read from `metric_samples`. Production runs nyc-dash alone, 
 the DuckDB file read-only, with no nyc-collect process, so that table never gained a row
 and every comparison answered `insufficient_history`. This sampler closes the gap:
 
-* every ``NYC_DASH_METRIC_INTERVAL_S`` (default 0 = off; 600 is the intended cadence) it computes the
+* every ``NYC_DASH_METRIC_INTERVAL_S`` (default 600 s; 0 turns it off) it computes the
   catalog metrics with `semantic.compute.current_samples`, from the same cached feeds the
   dashboard already serves (the feed warmer keeps them fresh), so it adds no upstream
   traffic beyond what the cache's TTLs already allow;
@@ -17,7 +17,7 @@ and every comparison answered `insufficient_history`. This sampler closes the ga
 
 Once per data directory it also seeds daily history: the collector's Socrata backfill
 (`nyc_collect.backfill`, server-side SoQL day aggregates, never row dumps) writes
-``NYC_DASH_METRIC_BACKFILL_WEEKS`` (default 10; 0 = off) of complete days of 311 and
+``NYC_DASH_METRIC_BACKFILL_WEEKS`` (default 0 = off; 10 seeds ten weeks) of complete days of 311 and
 collision metrics into the spool, labelled ``nyc-collect/backfill``. Those daily metrics can
 then be graded the day this ships instead of six weeks later. Success leaves a
 ``backfill.json`` marker in the spool; a failure is retried at most hourly and reported in
@@ -52,13 +52,15 @@ from nyc_live.services.semantic.metrics import MetricSample
 log = logging.getLogger(__name__)
 
 COLLECTOR = "nyc-dash/live"
-DEFAULT_INTERVAL_S = 0.0
-"""Off by default. On 2026-12-19 the first prod run (backfill, then the first tick) left the
-1 GB e2-micro unresponsive for minutes; it stays opt-in until it is proven inside a 1 GB
-memory and CPU budget. Set NYC_DASH_METRIC_INTERVAL_S=600 to run it."""
+DEFAULT_INTERVAL_S = 600.0
+"""The tick: on prod at 18:29 UTC 2026-12-19 a tick (674 rows, backfill skipped) ran with
+responses of 0.5-0.9 s; the outages that day tracked image builds on the VM."""
 DEFAULT_STARTUP_DELAY_S = 180.0
 DEFAULT_RETENTION_DAYS = 63
-DEFAULT_BACKFILL_WEEKS = 10
+DEFAULT_BACKFILL_WEEKS = 0
+"""Off by default: the one-time backfill ran with the 17:58 stall on the 1 GB VM. Prod's
+spool already holds it (its marker is written). Set NYC_DASH_METRIC_BACKFILL_WEEKS=10 to
+seed a fresh data directory, ideally outside peak hours."""
 BACKFILL_MARKER = "backfill.json"
 BACKFILL_RETRY = timedelta(hours=1)
 MIN_INTERVAL_S = 60.0

@@ -301,7 +301,12 @@ function renderHero() {
 function renderHeroFresh() {
   const node = el("hero-fresh");
   if (!node || typeof lastHealth === "undefined" || !lastHealth) return;
-  const text = healthSentence(healthSummary(lastHealth));
+  const summary = healthSummary(lastHealth);
+  const text = healthSentence(summary);
+  // On a phone the collapsed header shows this line only when something is wrong (stale,
+  // down or still loading); "all current" is carried by the status dot. Never hidden then.
+  const degraded = summary.stale.length + summary.down.length + summary.pending.length > 0;
+  node.dataset.state = degraded ? "degraded" : "ok";
   if (text === heroLastFreshText) return;
   heroLastFreshText = text;
   node.textContent = text;
@@ -454,6 +459,25 @@ function initHero() {
     fresh.id = "hero-fresh";
     fresh.className = "hero-fresh";
     hero.appendChild(fresh);
+  }
+  // Phone only (CSS hides it above 600px): the header collapses to one line, clock and
+  // the start of the sentence; this expands the whole sentence and the freshness line.
+  // Screen readers always get the full sentence, collapsed or not.
+  if (!el("hero-more")) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.id = "hero-more";
+    more.className = "hero-more";
+    more.setAttribute("aria-expanded", "false");
+    more.setAttribute("aria-controls", "hero-summary");
+    more.textContent = "More";
+    more.addEventListener("click", () => {
+      const open = hero.dataset.expanded !== "true";
+      hero.dataset.expanded = open ? "true" : "false";
+      more.setAttribute("aria-expanded", open ? "true" : "false");
+      more.textContent = open ? "Less" : "More";
+    });
+    hero.insertBefore(more, el("hero-fresh"));
   }
   // The clock's spoken form lives in its own visually hidden text, refreshed with it.
   const clock = el("hero-clock");

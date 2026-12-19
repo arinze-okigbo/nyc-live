@@ -73,7 +73,7 @@ def test_repeated_no_history_line_is_hidden_on_tiles_only() -> None:
 
 
 def test_hero_summary_clamps_to_two_lines() -> None:
-    assert "-webkit-line-clamp: 2;" in HERO_CSS
+    assert "-webkit-line-clamp: 2;" in HERO_CSS  # desktop; phones clamp to one (below)
 
 
 # --- browser ----------------------------------------------------------------------------
@@ -247,14 +247,18 @@ def test_phone_hero_fits_390_without_overflow(app: FastAPI) -> None:
         assert overflow <= 0, overflow
         assert page.is_visible("#hero-clock")
         assert page.is_visible("#hero-summary")
-        assert page.is_visible("#hero-fresh")
+        # Every registered fixture feed is current: the freshness line waits for More
+        # (the status dot carries "all current"); it shows when expanded.
+        assert not page.is_visible("#hero-fresh")
         assert not page.is_visible("#health-badge")
         lines = page.evaluate(
             """() => { const n = document.getElementById('hero-summary');
                  const lh = parseFloat(getComputedStyle(n).lineHeight);
                  return n.getBoundingClientRect().height / lh; }"""
         )
-        assert lines <= 2.05, lines
+        assert lines <= 1.05, lines  # collapsed: one line
+        page.click("#hero-more")
+        assert page.is_visible("#hero-fresh")
         # The pause control keeps a 44px hit area (36px box + 4px ::after each side).
         box = page.locator("#pause-button").bounding_box()
         assert box and box["height"] >= 36, box
@@ -267,3 +271,52 @@ def test_reduced_motion_shows_no_ticking_seconds(app: FastAPI) -> None:
         assert page.locator(".hero-clock-sec").count() == 0
     with open_page(app) as (page, _errors, _requests):
         assert page.locator(".hero-clock-sec").count() == 1
+
+
+def test_phone_hero_collapses_to_one_line_with_a_toggle() -> None:
+    assert 'more.setAttribute("aria-controls", "hero-summary")' in HERO_JS
+    assert 'more.setAttribute("aria-expanded", "false")' in HERO_JS
+    assert "-webkit-line-clamp: 1;" in HERO_CSS
+    # Degraded freshness is never hidden behind the toggle.
+    assert '.hero-fresh[data-state="degraded"]' in HERO_CSS
+
+
+@pytest.mark.slow
+def test_phone_header_is_compact_and_expands(app: FastAPI) -> None:
+    with open_page(app, viewport=(390, 844), mobile=True) as (page, errors, _requests):
+        collapsed = page.evaluate("document.getElementById('topbar').offsetHeight")
+        assert collapsed <= 110, collapsed
+        assert page.is_visible("#hero-more")
+        # Every registered fixture feed is current, so the line is "ok" and waits for More.
+        assert page.get_attribute("#hero-fresh", "data-state") == "ok"
+        assert not page.is_visible("#hero-fresh")
+        page.click("#hero-more")
+        assert page.is_visible("#hero-fresh")
+        assert page.get_attribute("#hero-more", "aria-expanded") == "true"
+        assert page.evaluate("document.getElementById('topbar').offsetHeight") > collapsed
+        page.focus("#hero-more")
+        page.keyboard.press("Enter")
+        assert page.get_attribute("#hero-more", "aria-expanded") == "false"
+        overflow = page.evaluate("document.documentElement.scrollWidth - innerWidth")
+        assert overflow <= 0, overflow
+        assert errors == [], errors
+    with open_page(app) as (page, _errors, _requests):
+        assert not page.is_visible("#hero-more")
+
+
+@pytest.mark.slow
+def test_phone_header_keeps_degraded_freshness_visible(
+    services: Any, fakes: Any, frozen_now: Any
+) -> None:
+    from nyc_dash.app import create_app  # noqa: PLC0415
+    from nyc_live.contracts import FeedName  # noqa: PLC0415
+
+    fakes.kill(FeedName.CITIBIKE)
+    with open_page(create_app(services), viewport=(390, 844), mobile=True) as (page, errors, _r):
+        page.wait_for_function(
+            "() => document.getElementById('hero-fresh').dataset.state === 'degraded'",
+            timeout=15_000,
+        )
+        assert page.is_visible("#hero-fresh")  # collapsed, yet shown: something is down
+        assert "down" in (page.text_content("#hero-fresh") or "")
+        assert errors == [], errors

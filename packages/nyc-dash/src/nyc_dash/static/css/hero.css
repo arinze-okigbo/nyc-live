@@ -84,6 +84,8 @@
 }
 .hero[data-paused="true"] .hero-summary { opacity: 0.75; }
 
+/* The phone-only expand control and freshness line (the chip's words are hidden <600px). */
+.hero-more { display: none; }
 /* The phone-only freshness line (the status chip's words are hidden under 600px). */
 .hero-fresh { display: none; margin: 0; font-size: var(--font-size-sm); color: var(--muted); }
 
@@ -150,28 +152,62 @@
 
 /* --- Phone: clock line, then the sentence, then the freshness line. ----------------- */
 @media (max-width: 600px) {
+  /* Collapsed (default): one line, clock then the start of the sentence, then More.
+     Expanded: the whole sentence and the freshness line. 141px -> about 90px of header,
+     so the map gets the space on a phone. */
   .hero {
     flex-wrap: wrap;
     align-items: center;
+    column-gap: var(--space-sm);
     row-gap: var(--space-2xs);
     margin: 0 calc(-1 * var(--space-lg));
-    padding: var(--space-xs) var(--space-lg);
+    padding: var(--space-2xs) var(--space-lg) var(--space-xs);
   }
   .hero-clock { font-size: var(--font-size-base); gap: var(--space-xs); }
-  .hero-clock-date { display: inline; font-size: var(--font-size-sm); }
+  .hero-clock-date { display: none; }
   .hero-clock-sec { display: none; }
+  .hero-clock-zone { display: none; }
   .hero-clock::after { display: none; }
-  /* Clock line (plus the paused tag), the sentence, then the freshness line. A shared
-     clock-and-freshness line was tried: at 390px it wrapped into a right-aligned orphan. */
   .hero-paused { order: 2; }
   .hero-summary {
-    flex: 1 0 100%;
+    flex: 1 1 0;
     order: 3;
     font-size: var(--font-size-base);
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
   }
-  /* Segments may break inside on a phone, so two lines hold more of the sentence. */
+  .hero-more {
+    display: inline-flex;
+    order: 4;
+    margin-left: auto;
+    align-items: center;
+    min-height: 28px;
+    padding: 0 var(--space-sm);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pill);
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    cursor: pointer;
+    position: relative;
+  }
+  .hero-more::after { content: ""; position: absolute; inset: -8px -4px; }
+  .hero[data-expanded="true"] .hero-summary {
+    flex: 1 0 100%;
+    order: 5;
+    -webkit-line-clamp: unset;
+    line-clamp: unset;
+  }
+  .hero[data-expanded="true"] .hero-clock-date { display: inline; font-size: var(--font-size-sm); }
+  /* Segments may break inside on a phone, so the expanded sentence wraps cleanly. */
   .hero-seg { white-space: normal; }
-  .hero-fresh { display: block; order: 4; flex: 1 0 100%; }
+  .hero:not([data-expanded="true"]) .hero-seg { white-space: nowrap; }
+  /* Freshness: always shown when something is stale, down or loading; when every feed is
+     current the status dot says so and the line waits for More. */
+  .hero-fresh { order: 6; flex: 1 0 100%; }
+  .hero-fresh[data-state="degraded"],
+  .hero[data-expanded="true"] .hero-fresh { display: block; }
   /* Pause collapses to its glyph with a 44px hit area; the words stay for assistive tech. */
   #topbar #pause-button { width: 36px; height: 36px; padding: 0; justify-content: center; }
   #topbar #pause-button .pause-button-label {

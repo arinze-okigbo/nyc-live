@@ -789,3 +789,41 @@ measurement exists.
 
 This entry was committed locally and not pushed on its own, because every push currently
 costs about 12 minutes of downtime. It goes out with the next code push.
+
+## 2026-12-19 — Compact phone header; hourly history collection resumed
+
+**Phone header: 141 px to 98 px.**
+- Collapsed (the default on phones), the header is one line: the clock, the start of the
+  city sentence, and a "More" button. "More" expands the full sentence, the date and the
+  freshness line.
+- Screen readers always get the full sentence.
+- The freshness line stays visible while collapsed whenever a feed is stale, down or
+  loading. When every feed is current, the status dot carries that and the line waits for
+  "More".
+- This gives the map 43 px more height on a 390 px phone. Desktop is unchanged.
+- Measured on iPhone 13 and iPhone SE emulation: no overflow, keyboard toggle works, no
+  console errors.
+- Iteration: the first version put "Less" between the clock and the sentence; it is now
+  pinned right. The search placeholder was cut off at 390 px ("…lines, rou") and is now
+  "Search places, stations, lines" (the full description stays in the aria-label).
+- Rejected:
+  - Shrinking the wordmark row: the 36 px controls with 44 px hit areas set its height.
+  - Dropping the freshness line on phones: degraded states must never be hidden.
+
+**Hourly history: collection resumed.**
+- The metric sampler's 10-minute tick is on again by default. The one-time backfill is
+  opt-in (`NYC_DASH_METRIC_BACKFILL_WEEKS`, default 0); prod's spool already holds it.
+- Evidence for prod: at 18:29 a tick ran with responses of 0.5–0.9 s.
+- Evidence locally: with the density sampler on, 5 ticks at a 60 s cadence held RSS at
+  404–440 MB, against 456–472 MB with the sampler off. Health responses stayed around 2 ms,
+  and each tick wrote only changed rows (39 of 674).
+- Hourly baselines still need 6 same-hour-of-week samples, which is six weeks of uptime by
+  construction; the panel keeps saying how many figures are waiting.
+
+**Accepted exceptions (unchanged):**
+- **511NY:** needs the NYSDOT key.
+- **Frame timing on a real GPU:** not measurable in this container. JavaScript is
+  measured: about 0.13 s of our own code per 37 s.
+
+**Gate and push:** see the next entry. This entry goes out in the same push as the code,
+together with the earlier unpushed verification entry.
