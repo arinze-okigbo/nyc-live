@@ -1,0 +1,528 @@
+[{"day":"2026-03-03T00:00:00.000","borough":"BRONX","complaint_type":"Abandoned Vehicle","n":"31"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BRONX","complaint_type":"Blocked Driveway","n":"78"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BRONX","complaint_type":"Dirty Condition","n":"31"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BRONX","complaint_type":"HEAT/HOT WATER","n":"482"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BRONX","complaint_type":"Illegal Parking","n":"236"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BRONX","complaint_type":"Noise","n":"18"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Commercial","n":"15"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Residential","n":"233"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Street/Sidewalk","n":"12"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Vehicle","n":"7"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BRONX","complaint_type":"PAINT/PLASTER","n":"86"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BRONX","complaint_type":"PLUMBING","n":"95"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BRONX","complaint_type":"Street Condition","n":"80"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BRONX","complaint_type":"Traffic Signal Condition","n":"66"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BRONX","complaint_type":"UNSANITARY CONDITION","n":"146"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BROOKLYN","complaint_type":"Abandoned Vehicle","n":"51"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BROOKLYN","complaint_type":"Blocked Driveway","n":"207"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BROOKLYN","complaint_type":"Dirty Condition","n":"85"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BROOKLYN","complaint_type":"HEAT/HOT WATER","n":"378"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BROOKLYN","complaint_type":"Illegal Parking","n":"640"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise","n":"39"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Commercial","n":"29"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Residential","n":"310"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Street/Sidewalk","n":"158"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Vehicle","n":"43"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BROOKLYN","complaint_type":"PAINT/PLASTER","n":"73"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BROOKLYN","complaint_type":"PLUMBING","n":"82"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BROOKLYN","complaint_type":"Street Condition","n":"116"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BROOKLYN","complaint_type":"Traffic Signal Condition","n":"94"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BROOKLYN","complaint_type":"UNSANITARY CONDITION","n":"111"}
+,{"day":"2026-03-03T00:00:00.000","borough":"MANHATTAN","complaint_type":"Abandoned Vehicle","n":"17"}
+,{"day":"2026-03-03T00:00:00.000","borough":"MANHATTAN","complaint_type":"Blocked Driveway","n":"10"}
+,{"day":"2026-03-03T00:00:00.000","borough":"MANHATTAN","complaint_type":"Dirty Condition","n":"25"}
+,{"day":"2026-03-03T00:00:00.000","borough":"MANHATTAN","complaint_type":"HEAT/HOT WATER","n":"345"}
+,{"day":"2026-03-03T00:00:00.000","borough":"MANHATTAN","complaint_type":"Illegal Parking","n":"147"}
+,{"day":"2026-03-03T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise","n":"80"}
+,{"day":"2026-03-03T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Commercial","n":"22"}
+,{"day":"2026-03-03T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Residential","n":"135"}
+,{"day":"2026-03-03T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Street/Sidewalk","n":"39"}
+,{"day":"2026-03-03T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Vehicle","n":"20"}
+,{"day":"2026-03-03T00:00:00.000","borough":"MANHATTAN","complaint_type":"PAINT/PLASTER","n":"59"}
+,{"day":"2026-03-03T00:00:00.000","borough":"MANHATTAN","complaint_type":"PLUMBING","n":"80"}
+,{"day":"2026-03-03T00:00:00.000","borough":"MANHATTAN","complaint_type":"Street Condition","n":"89"}
+,{"day":"2026-03-03T00:00:00.000","borough":"MANHATTAN","complaint_type":"Traffic Signal Condition","n":"61"}
+,{"day":"2026-03-03T00:00:00.000","borough":"MANHATTAN","complaint_type":"UNSANITARY CONDITION","n":"64"}
+,{"day":"2026-03-03T00:00:00.000","borough":"QUEENS","complaint_type":"Abandoned Vehicle","n":"80"}
+,{"day":"2026-03-03T00:00:00.000","borough":"QUEENS","complaint_type":"Blocked Driveway","n":"214"}
+,{"day":"2026-03-03T00:00:00.000","borough":"QUEENS","complaint_type":"Dirty Condition","n":"48"}
+,{"day":"2026-03-03T00:00:00.000","borough":"QUEENS","complaint_type":"HEAT/HOT WATER","n":"178"}
+,{"day":"2026-03-03T00:00:00.000","borough":"QUEENS","complaint_type":"Illegal Parking","n":"493"}
+,{"day":"2026-03-03T00:00:00.000","borough":"QUEENS","complaint_type":"Noise","n":"27"}
+,{"day":"2026-03-03T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Commercial","n":"15"}
+,{"day":"2026-03-03T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Residential","n":"113"}
+,{"day":"2026-03-03T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Street/Sidewalk","n":"38"}
+,{"day":"2026-03-03T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Vehicle","n":"40"}
+,{"day":"2026-03-03T00:00:00.000","borough":"QUEENS","complaint_type":"PAINT/PLASTER","n":"23"}
+,{"day":"2026-03-03T00:00:00.000","borough":"QUEENS","complaint_type":"PLUMBING","n":"34"}
+,{"day":"2026-03-03T00:00:00.000","borough":"QUEENS","complaint_type":"Street Condition","n":"235"}
+,{"day":"2026-03-03T00:00:00.000","borough":"QUEENS","complaint_type":"Traffic Signal Condition","n":"149"}
+,{"day":"2026-03-03T00:00:00.000","borough":"QUEENS","complaint_type":"UNSANITARY CONDITION","n":"62"}
+,{"day":"2026-03-03T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Abandoned Vehicle","n":"10"}
+,{"day":"2026-03-03T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Blocked Driveway","n":"20"}
+,{"day":"2026-03-03T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Dirty Condition","n":"8"}
+,{"day":"2026-03-03T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"HEAT/HOT WATER","n":"20"}
+,{"day":"2026-03-03T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Illegal Parking","n":"59"}
+,{"day":"2026-03-03T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise","n":"16"}
+,{"day":"2026-03-03T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Residential","n":"14"}
+,{"day":"2026-03-03T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Vehicle","n":"3"}
+,{"day":"2026-03-03T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"PAINT/PLASTER","n":"5"}
+,{"day":"2026-03-03T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"PLUMBING","n":"11"}
+,{"day":"2026-03-03T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Street Condition","n":"57"}
+,{"day":"2026-03-03T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Traffic Signal Condition","n":"30"}
+,{"day":"2026-03-03T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"UNSANITARY CONDITION","n":"9"}
+,{"day":"2026-03-03T00:00:00.000","borough":"Unspecified","complaint_type":"Street Condition","n":"4"}
+,{"day":"2026-03-03T00:00:00.000","borough":"Unspecified","complaint_type":"Traffic Signal Condition","n":"6"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BRONX","complaint_type":"Abandoned Vehicle","n":"30"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BRONX","complaint_type":"Blocked Driveway","n":"71"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BRONX","complaint_type":"Dirty Condition","n":"44"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BRONX","complaint_type":"HEAT/HOT WATER","n":"391"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BRONX","complaint_type":"Illegal Parking","n":"293"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BRONX","complaint_type":"Noise","n":"15"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Commercial","n":"24"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Residential","n":"232"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Street/Sidewalk","n":"30"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Vehicle","n":"13"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BRONX","complaint_type":"PAINT/PLASTER","n":"101"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BRONX","complaint_type":"PLUMBING","n":"105"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BRONX","complaint_type":"Street Condition","n":"132"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BRONX","complaint_type":"Traffic Signal Condition","n":"76"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BRONX","complaint_type":"UNSANITARY CONDITION","n":"154"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BROOKLYN","complaint_type":"Abandoned Vehicle","n":"94"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BROOKLYN","complaint_type":"Blocked Driveway","n":"217"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BROOKLYN","complaint_type":"Dirty Condition","n":"105"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BROOKLYN","complaint_type":"HEAT/HOT WATER","n":"284"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BROOKLYN","complaint_type":"Illegal Parking","n":"688"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise","n":"99"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Commercial","n":"29"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Residential","n":"223"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Street/Sidewalk","n":"69"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Vehicle","n":"38"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BROOKLYN","complaint_type":"PAINT/PLASTER","n":"67"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BROOKLYN","complaint_type":"PLUMBING","n":"66"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BROOKLYN","complaint_type":"Street Condition","n":"182"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BROOKLYN","complaint_type":"Traffic Signal Condition","n":"142"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BROOKLYN","complaint_type":"UNSANITARY CONDITION","n":"109"}
+,{"day":"2026-03-04T00:00:00.000","borough":"MANHATTAN","complaint_type":"Abandoned Vehicle","n":"10"}
+,{"day":"2026-03-04T00:00:00.000","borough":"MANHATTAN","complaint_type":"Blocked Driveway","n":"6"}
+,{"day":"2026-03-04T00:00:00.000","borough":"MANHATTAN","complaint_type":"Dirty Condition","n":"50"}
+,{"day":"2026-03-04T00:00:00.000","borough":"MANHATTAN","complaint_type":"HEAT/HOT WATER","n":"273"}
+,{"day":"2026-03-04T00:00:00.000","borough":"MANHATTAN","complaint_type":"Illegal Parking","n":"188"}
+,{"day":"2026-03-04T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise","n":"57"}
+,{"day":"2026-03-04T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Commercial","n":"48"}
+,{"day":"2026-03-04T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Residential","n":"154"}
+,{"day":"2026-03-04T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Street/Sidewalk","n":"71"}
+,{"day":"2026-03-04T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Vehicle","n":"16"}
+,{"day":"2026-03-04T00:00:00.000","borough":"MANHATTAN","complaint_type":"PAINT/PLASTER","n":"50"}
+,{"day":"2026-03-04T00:00:00.000","borough":"MANHATTAN","complaint_type":"PLUMBING","n":"60"}
+,{"day":"2026-03-04T00:00:00.000","borough":"MANHATTAN","complaint_type":"Street Condition","n":"123"}
+,{"day":"2026-03-04T00:00:00.000","borough":"MANHATTAN","complaint_type":"Traffic Signal Condition","n":"44"}
+,{"day":"2026-03-04T00:00:00.000","borough":"MANHATTAN","complaint_type":"UNSANITARY CONDITION","n":"75"}
+,{"day":"2026-03-04T00:00:00.000","borough":"QUEENS","complaint_type":"Abandoned Vehicle","n":"108"}
+,{"day":"2026-03-04T00:00:00.000","borough":"QUEENS","complaint_type":"Blocked Driveway","n":"222"}
+,{"day":"2026-03-04T00:00:00.000","borough":"QUEENS","complaint_type":"Dirty Condition","n":"66"}
+,{"day":"2026-03-04T00:00:00.000","borough":"QUEENS","complaint_type":"HEAT/HOT WATER","n":"98"}
+,{"day":"2026-03-04T00:00:00.000","borough":"QUEENS","complaint_type":"Illegal Parking","n":"566"}
+,{"day":"2026-03-04T00:00:00.000","borough":"QUEENS","complaint_type":"Noise","n":"31"}
+,{"day":"2026-03-04T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Commercial","n":"13"}
+,{"day":"2026-03-04T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Residential","n":"116"}
+,{"day":"2026-03-04T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Street/Sidewalk","n":"53"}
+,{"day":"2026-03-04T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Vehicle","n":"35"}
+,{"day":"2026-03-04T00:00:00.000","borough":"QUEENS","complaint_type":"PAINT/PLASTER","n":"27"}
+,{"day":"2026-03-04T00:00:00.000","borough":"QUEENS","complaint_type":"PLUMBING","n":"33"}
+,{"day":"2026-03-04T00:00:00.000","borough":"QUEENS","complaint_type":"Street Condition","n":"426"}
+,{"day":"2026-03-04T00:00:00.000","borough":"QUEENS","complaint_type":"Traffic Signal Condition","n":"221"}
+,{"day":"2026-03-04T00:00:00.000","borough":"QUEENS","complaint_type":"UNSANITARY CONDITION","n":"59"}
+,{"day":"2026-03-04T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Abandoned Vehicle","n":"27"}
+,{"day":"2026-03-04T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Blocked Driveway","n":"27"}
+,{"day":"2026-03-04T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Dirty Condition","n":"14"}
+,{"day":"2026-03-04T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"HEAT/HOT WATER","n":"19"}
+,{"day":"2026-03-04T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Illegal Parking","n":"67"}
+,{"day":"2026-03-04T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise","n":"6"}
+,{"day":"2026-03-04T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Residential","n":"18"}
+,{"day":"2026-03-04T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Street/Sidewalk","n":"1"}
+,{"day":"2026-03-04T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Vehicle","n":"1"}
+,{"day":"2026-03-04T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"PAINT/PLASTER","n":"5"}
+,{"day":"2026-03-04T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"PLUMBING","n":"11"}
+,{"day":"2026-03-04T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Street Condition","n":"73"}
+,{"day":"2026-03-04T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Traffic Signal Condition","n":"18"}
+,{"day":"2026-03-04T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"UNSANITARY CONDITION","n":"6"}
+,{"day":"2026-03-04T00:00:00.000","borough":"Unspecified","complaint_type":"Street Condition","n":"4"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BRONX","complaint_type":"Abandoned Vehicle","n":"32"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BRONX","complaint_type":"Blocked Driveway","n":"73"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BRONX","complaint_type":"Dirty Condition","n":"49"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BRONX","complaint_type":"HEAT/HOT WATER","n":"413"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BRONX","complaint_type":"Illegal Parking","n":"238"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BRONX","complaint_type":"Noise","n":"10"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Commercial","n":"5"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Residential","n":"204"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Street/Sidewalk","n":"14"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Vehicle","n":"18"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BRONX","complaint_type":"PAINT/PLASTER","n":"69"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BRONX","complaint_type":"PLUMBING","n":"66"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BRONX","complaint_type":"Street Condition","n":"73"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BRONX","complaint_type":"Traffic Signal Condition","n":"104"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BRONX","complaint_type":"UNSANITARY CONDITION","n":"124"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BROOKLYN","complaint_type":"Abandoned Vehicle","n":"68"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BROOKLYN","complaint_type":"Blocked Driveway","n":"221"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BROOKLYN","complaint_type":"Dirty Condition","n":"104"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BROOKLYN","complaint_type":"HEAT/HOT WATER","n":"293"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BROOKLYN","complaint_type":"Illegal Parking","n":"674"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise","n":"47"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Commercial","n":"25"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Residential","n":"264"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Street/Sidewalk","n":"18"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Vehicle","n":"29"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BROOKLYN","complaint_type":"PAINT/PLASTER","n":"68"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BROOKLYN","complaint_type":"PLUMBING","n":"91"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BROOKLYN","complaint_type":"Street Condition","n":"172"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BROOKLYN","complaint_type":"Traffic Signal Condition","n":"176"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BROOKLYN","complaint_type":"UNSANITARY CONDITION","n":"143"}
+,{"day":"2026-03-05T00:00:00.000","borough":"MANHATTAN","complaint_type":"Abandoned Vehicle","n":"12"}
+,{"day":"2026-03-05T00:00:00.000","borough":"MANHATTAN","complaint_type":"Blocked Driveway","n":"14"}
+,{"day":"2026-03-05T00:00:00.000","borough":"MANHATTAN","complaint_type":"Dirty Condition","n":"37"}
+,{"day":"2026-03-05T00:00:00.000","borough":"MANHATTAN","complaint_type":"HEAT/HOT WATER","n":"240"}
+,{"day":"2026-03-05T00:00:00.000","borough":"MANHATTAN","complaint_type":"Illegal Parking","n":"146"}
+,{"day":"2026-03-05T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise","n":"70"}
+,{"day":"2026-03-05T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Commercial","n":"29"}
+,{"day":"2026-03-05T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Residential","n":"168"}
+,{"day":"2026-03-05T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Street/Sidewalk","n":"39"}
+,{"day":"2026-03-05T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Vehicle","n":"24"}
+,{"day":"2026-03-05T00:00:00.000","borough":"MANHATTAN","complaint_type":"PAINT/PLASTER","n":"56"}
+,{"day":"2026-03-05T00:00:00.000","borough":"MANHATTAN","complaint_type":"PLUMBING","n":"43"}
+,{"day":"2026-03-05T00:00:00.000","borough":"MANHATTAN","complaint_type":"Street Condition","n":"115"}
+,{"day":"2026-03-05T00:00:00.000","borough":"MANHATTAN","complaint_type":"Traffic Signal Condition","n":"72"}
+,{"day":"2026-03-05T00:00:00.000","borough":"MANHATTAN","complaint_type":"UNSANITARY CONDITION","n":"64"}
+,{"day":"2026-03-05T00:00:00.000","borough":"QUEENS","complaint_type":"Abandoned Vehicle","n":"100"}
+,{"day":"2026-03-05T00:00:00.000","borough":"QUEENS","complaint_type":"Blocked Driveway","n":"199"}
+,{"day":"2026-03-05T00:00:00.000","borough":"QUEENS","complaint_type":"Dirty Condition","n":"52"}
+,{"day":"2026-03-05T00:00:00.000","borough":"QUEENS","complaint_type":"HEAT/HOT WATER","n":"157"}
+,{"day":"2026-03-05T00:00:00.000","borough":"QUEENS","complaint_type":"Illegal Parking","n":"499"}
+,{"day":"2026-03-05T00:00:00.000","borough":"QUEENS","complaint_type":"Noise","n":"18"}
+,{"day":"2026-03-05T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Commercial","n":"18"}
+,{"day":"2026-03-05T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Residential","n":"100"}
+,{"day":"2026-03-05T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Street/Sidewalk","n":"28"}
+,{"day":"2026-03-05T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Vehicle","n":"63"}
+,{"day":"2026-03-05T00:00:00.000","borough":"QUEENS","complaint_type":"PAINT/PLASTER","n":"35"}
+,{"day":"2026-03-05T00:00:00.000","borough":"QUEENS","complaint_type":"PLUMBING","n":"31"}
+,{"day":"2026-03-05T00:00:00.000","borough":"QUEENS","complaint_type":"Street Condition","n":"319"}
+,{"day":"2026-03-05T00:00:00.000","borough":"QUEENS","complaint_type":"Traffic Signal Condition","n":"211"}
+,{"day":"2026-03-05T00:00:00.000","borough":"QUEENS","complaint_type":"UNSANITARY CONDITION","n":"55"}
+,{"day":"2026-03-05T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Abandoned Vehicle","n":"14"}
+,{"day":"2026-03-05T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Blocked Driveway","n":"12"}
+,{"day":"2026-03-05T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Dirty Condition","n":"7"}
+,{"day":"2026-03-05T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"HEAT/HOT WATER","n":"8"}
+,{"day":"2026-03-05T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Illegal Parking","n":"65"}
+,{"day":"2026-03-05T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise","n":"2"}
+,{"day":"2026-03-05T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Commercial","n":"1"}
+,{"day":"2026-03-05T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Residential","n":"16"}
+,{"day":"2026-03-05T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Street/Sidewalk","n":"7"}
+,{"day":"2026-03-05T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Vehicle","n":"2"}
+,{"day":"2026-03-05T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"PAINT/PLASTER","n":"1"}
+,{"day":"2026-03-05T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"PLUMBING","n":"4"}
+,{"day":"2026-03-05T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Street Condition","n":"91"}
+,{"day":"2026-03-05T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Traffic Signal Condition","n":"23"}
+,{"day":"2026-03-05T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"UNSANITARY CONDITION","n":"5"}
+,{"day":"2026-03-05T00:00:00.000","borough":"Unspecified","complaint_type":"Street Condition","n":"5"}
+,{"day":"2026-03-05T00:00:00.000","borough":"Unspecified","complaint_type":"Traffic Signal Condition","n":"2"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BRONX","complaint_type":"Abandoned Vehicle","n":"33"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BRONX","complaint_type":"Blocked Driveway","n":"104"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BRONX","complaint_type":"Dirty Condition","n":"68"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BRONX","complaint_type":"HEAT/HOT WATER","n":"384"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BRONX","complaint_type":"Illegal Parking","n":"298"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BRONX","complaint_type":"Noise","n":"13"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Commercial","n":"14"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Residential","n":"232"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Street/Sidewalk","n":"13"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Vehicle","n":"12"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BRONX","complaint_type":"PAINT/PLASTER","n":"82"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BRONX","complaint_type":"PLUMBING","n":"72"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BRONX","complaint_type":"Street Condition","n":"132"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BRONX","complaint_type":"Traffic Signal Condition","n":"122"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BRONX","complaint_type":"UNSANITARY CONDITION","n":"117"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BROOKLYN","complaint_type":"Abandoned Vehicle","n":"84"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BROOKLYN","complaint_type":"Blocked Driveway","n":"208"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BROOKLYN","complaint_type":"Dirty Condition","n":"164"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BROOKLYN","complaint_type":"HEAT/HOT WATER","n":"292"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BROOKLYN","complaint_type":"Illegal Parking","n":"698"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise","n":"68"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Commercial","n":"48"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Residential","n":"286"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Street/Sidewalk","n":"34"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Vehicle","n":"23"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BROOKLYN","complaint_type":"PAINT/PLASTER","n":"92"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BROOKLYN","complaint_type":"PLUMBING","n":"83"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BROOKLYN","complaint_type":"Street Condition","n":"226"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BROOKLYN","complaint_type":"Traffic Signal Condition","n":"117"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BROOKLYN","complaint_type":"UNSANITARY CONDITION","n":"114"}
+,{"day":"2026-03-06T00:00:00.000","borough":"MANHATTAN","complaint_type":"Abandoned Vehicle","n":"15"}
+,{"day":"2026-03-06T00:00:00.000","borough":"MANHATTAN","complaint_type":"Blocked Driveway","n":"20"}
+,{"day":"2026-03-06T00:00:00.000","borough":"MANHATTAN","complaint_type":"Dirty Condition","n":"47"}
+,{"day":"2026-03-06T00:00:00.000","borough":"MANHATTAN","complaint_type":"HEAT/HOT WATER","n":"254"}
+,{"day":"2026-03-06T00:00:00.000","borough":"MANHATTAN","complaint_type":"Illegal Parking","n":"207"}
+,{"day":"2026-03-06T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise","n":"49"}
+,{"day":"2026-03-06T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Commercial","n":"54"}
+,{"day":"2026-03-06T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Residential","n":"215"}
+,{"day":"2026-03-06T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Street/Sidewalk","n":"107"}
+,{"day":"2026-03-06T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Vehicle","n":"32"}
+,{"day":"2026-03-06T00:00:00.000","borough":"MANHATTAN","complaint_type":"PAINT/PLASTER","n":"61"}
+,{"day":"2026-03-06T00:00:00.000","borough":"MANHATTAN","complaint_type":"PLUMBING","n":"61"}
+,{"day":"2026-03-06T00:00:00.000","borough":"MANHATTAN","complaint_type":"Street Condition","n":"156"}
+,{"day":"2026-03-06T00:00:00.000","borough":"MANHATTAN","complaint_type":"Traffic Signal Condition","n":"117"}
+,{"day":"2026-03-06T00:00:00.000","borough":"MANHATTAN","complaint_type":"UNSANITARY CONDITION","n":"81"}
+,{"day":"2026-03-06T00:00:00.000","borough":"QUEENS","complaint_type":"Abandoned Vehicle","n":"109"}
+,{"day":"2026-03-06T00:00:00.000","borough":"QUEENS","complaint_type":"Blocked Driveway","n":"218"}
+,{"day":"2026-03-06T00:00:00.000","borough":"QUEENS","complaint_type":"Dirty Condition","n":"94"}
+,{"day":"2026-03-06T00:00:00.000","borough":"QUEENS","complaint_type":"HEAT/HOT WATER","n":"131"}
+,{"day":"2026-03-06T00:00:00.000","borough":"QUEENS","complaint_type":"Illegal Parking","n":"476"}
+,{"day":"2026-03-06T00:00:00.000","borough":"QUEENS","complaint_type":"Noise","n":"31"}
+,{"day":"2026-03-06T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Commercial","n":"23"}
+,{"day":"2026-03-06T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Residential","n":"137"}
+,{"day":"2026-03-06T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Street/Sidewalk","n":"40"}
+,{"day":"2026-03-06T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Vehicle","n":"38"}
+,{"day":"2026-03-06T00:00:00.000","borough":"QUEENS","complaint_type":"PAINT/PLASTER","n":"25"}
+,{"day":"2026-03-06T00:00:00.000","borough":"QUEENS","complaint_type":"PLUMBING","n":"32"}
+,{"day":"2026-03-06T00:00:00.000","borough":"QUEENS","complaint_type":"Street Condition","n":"459"}
+,{"day":"2026-03-06T00:00:00.000","borough":"QUEENS","complaint_type":"Traffic Signal Condition","n":"363"}
+,{"day":"2026-03-06T00:00:00.000","borough":"QUEENS","complaint_type":"UNSANITARY CONDITION","n":"44"}
+,{"day":"2026-03-06T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Abandoned Vehicle","n":"20"}
+,{"day":"2026-03-06T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Blocked Driveway","n":"19"}
+,{"day":"2026-03-06T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Dirty Condition","n":"17"}
+,{"day":"2026-03-06T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"HEAT/HOT WATER","n":"16"}
+,{"day":"2026-03-06T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Illegal Parking","n":"54"}
+,{"day":"2026-03-06T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise","n":"5"}
+,{"day":"2026-03-06T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Residential","n":"16"}
+,{"day":"2026-03-06T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Street/Sidewalk","n":"10"}
+,{"day":"2026-03-06T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Vehicle","n":"1"}
+,{"day":"2026-03-06T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"PAINT/PLASTER","n":"3"}
+,{"day":"2026-03-06T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"PLUMBING","n":"7"}
+,{"day":"2026-03-06T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Street Condition","n":"143"}
+,{"day":"2026-03-06T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Traffic Signal Condition","n":"28"}
+,{"day":"2026-03-06T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"UNSANITARY CONDITION","n":"9"}
+,{"day":"2026-03-06T00:00:00.000","borough":"Unspecified","complaint_type":"Street Condition","n":"8"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BRONX","complaint_type":"Abandoned Vehicle","n":"31"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BRONX","complaint_type":"Blocked Driveway","n":"89"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BRONX","complaint_type":"Dirty Condition","n":"57"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BRONX","complaint_type":"HEAT/HOT WATER","n":"339"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BRONX","complaint_type":"Illegal Parking","n":"316"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BRONX","complaint_type":"Noise","n":"25"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Commercial","n":"40"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Residential","n":"377"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Street/Sidewalk","n":"90"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Vehicle","n":"36"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BRONX","complaint_type":"PAINT/PLASTER","n":"30"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BRONX","complaint_type":"PLUMBING","n":"44"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BRONX","complaint_type":"Street Condition","n":"95"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BRONX","complaint_type":"Traffic Signal Condition","n":"32"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BRONX","complaint_type":"UNSANITARY CONDITION","n":"82"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BROOKLYN","complaint_type":"Abandoned Vehicle","n":"87"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BROOKLYN","complaint_type":"Blocked Driveway","n":"202"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BROOKLYN","complaint_type":"Dirty Condition","n":"110"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BROOKLYN","complaint_type":"HEAT/HOT WATER","n":"226"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BROOKLYN","complaint_type":"Illegal Parking","n":"544"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise","n":"51"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Commercial","n":"87"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Residential","n":"388"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Street/Sidewalk","n":"115"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Vehicle","n":"21"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BROOKLYN","complaint_type":"PAINT/PLASTER","n":"19"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BROOKLYN","complaint_type":"PLUMBING","n":"43"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BROOKLYN","complaint_type":"Street Condition","n":"155"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BROOKLYN","complaint_type":"Traffic Signal Condition","n":"37"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BROOKLYN","complaint_type":"UNSANITARY CONDITION","n":"50"}
+,{"day":"2026-03-07T00:00:00.000","borough":"MANHATTAN","complaint_type":"Abandoned Vehicle","n":"12"}
+,{"day":"2026-03-07T00:00:00.000","borough":"MANHATTAN","complaint_type":"Blocked Driveway","n":"9"}
+,{"day":"2026-03-07T00:00:00.000","borough":"MANHATTAN","complaint_type":"Dirty Condition","n":"52"}
+,{"day":"2026-03-07T00:00:00.000","borough":"MANHATTAN","complaint_type":"HEAT/HOT WATER","n":"226"}
+,{"day":"2026-03-07T00:00:00.000","borough":"MANHATTAN","complaint_type":"Illegal Parking","n":"225"}
+,{"day":"2026-03-07T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise","n":"84"}
+,{"day":"2026-03-07T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Commercial","n":"92"}
+,{"day":"2026-03-07T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Residential","n":"249"}
+,{"day":"2026-03-07T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Street/Sidewalk","n":"188"}
+,{"day":"2026-03-07T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Vehicle","n":"32"}
+,{"day":"2026-03-07T00:00:00.000","borough":"MANHATTAN","complaint_type":"PAINT/PLASTER","n":"33"}
+,{"day":"2026-03-07T00:00:00.000","borough":"MANHATTAN","complaint_type":"PLUMBING","n":"34"}
+,{"day":"2026-03-07T00:00:00.000","borough":"MANHATTAN","complaint_type":"Street Condition","n":"119"}
+,{"day":"2026-03-07T00:00:00.000","borough":"MANHATTAN","complaint_type":"Traffic Signal Condition","n":"23"}
+,{"day":"2026-03-07T00:00:00.000","borough":"MANHATTAN","complaint_type":"UNSANITARY CONDITION","n":"48"}
+,{"day":"2026-03-07T00:00:00.000","borough":"QUEENS","complaint_type":"Abandoned Vehicle","n":"71"}
+,{"day":"2026-03-07T00:00:00.000","borough":"QUEENS","complaint_type":"Blocked Driveway","n":"218"}
+,{"day":"2026-03-07T00:00:00.000","borough":"QUEENS","complaint_type":"Dirty Condition","n":"72"}
+,{"day":"2026-03-07T00:00:00.000","borough":"QUEENS","complaint_type":"HEAT/HOT WATER","n":"94"}
+,{"day":"2026-03-07T00:00:00.000","borough":"QUEENS","complaint_type":"Illegal Parking","n":"479"}
+,{"day":"2026-03-07T00:00:00.000","borough":"QUEENS","complaint_type":"Noise","n":"31"}
+,{"day":"2026-03-07T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Commercial","n":"38"}
+,{"day":"2026-03-07T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Residential","n":"217"}
+,{"day":"2026-03-07T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Street/Sidewalk","n":"65"}
+,{"day":"2026-03-07T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Vehicle","n":"79"}
+,{"day":"2026-03-07T00:00:00.000","borough":"QUEENS","complaint_type":"PAINT/PLASTER","n":"12"}
+,{"day":"2026-03-07T00:00:00.000","borough":"QUEENS","complaint_type":"PLUMBING","n":"18"}
+,{"day":"2026-03-07T00:00:00.000","borough":"QUEENS","complaint_type":"Street Condition","n":"382"}
+,{"day":"2026-03-07T00:00:00.000","borough":"QUEENS","complaint_type":"Traffic Signal Condition","n":"134"}
+,{"day":"2026-03-07T00:00:00.000","borough":"QUEENS","complaint_type":"UNSANITARY CONDITION","n":"45"}
+,{"day":"2026-03-07T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Abandoned Vehicle","n":"24"}
+,{"day":"2026-03-07T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Blocked Driveway","n":"20"}
+,{"day":"2026-03-07T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Dirty Condition","n":"16"}
+,{"day":"2026-03-07T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"HEAT/HOT WATER","n":"7"}
+,{"day":"2026-03-07T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Illegal Parking","n":"41"}
+,{"day":"2026-03-07T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise","n":"2"}
+,{"day":"2026-03-07T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Commercial","n":"3"}
+,{"day":"2026-03-07T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Residential","n":"35"}
+,{"day":"2026-03-07T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Street/Sidewalk","n":"8"}
+,{"day":"2026-03-07T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Vehicle","n":"3"}
+,{"day":"2026-03-07T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"PLUMBING","n":"1"}
+,{"day":"2026-03-07T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Street Condition","n":"80"}
+,{"day":"2026-03-07T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Traffic Signal Condition","n":"15"}
+,{"day":"2026-03-07T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"UNSANITARY CONDITION","n":"1"}
+,{"day":"2026-03-07T00:00:00.000","borough":"Unspecified","complaint_type":"Street Condition","n":"2"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BRONX","complaint_type":"Abandoned Vehicle","n":"38"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BRONX","complaint_type":"Blocked Driveway","n":"99"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BRONX","complaint_type":"Dirty Condition","n":"69"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BRONX","complaint_type":"HEAT/HOT WATER","n":"244"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BRONX","complaint_type":"Illegal Parking","n":"255"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BRONX","complaint_type":"Noise","n":"33"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Commercial","n":"42"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Residential","n":"822"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Street/Sidewalk","n":"214"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Vehicle","n":"58"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BRONX","complaint_type":"PAINT/PLASTER","n":"18"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BRONX","complaint_type":"PLUMBING","n":"43"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BRONX","complaint_type":"Street Condition","n":"73"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BRONX","complaint_type":"Traffic Signal Condition","n":"18"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BRONX","complaint_type":"UNSANITARY CONDITION","n":"61"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BROOKLYN","complaint_type":"Abandoned Vehicle","n":"88"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BROOKLYN","complaint_type":"Blocked Driveway","n":"170"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BROOKLYN","complaint_type":"Dirty Condition","n":"161"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BROOKLYN","complaint_type":"HEAT/HOT WATER","n":"141"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BROOKLYN","complaint_type":"Illegal Parking","n":"723"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise","n":"58"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Commercial","n":"96"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Residential","n":"417"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Street/Sidewalk","n":"162"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Vehicle","n":"41"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BROOKLYN","complaint_type":"PAINT/PLASTER","n":"20"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BROOKLYN","complaint_type":"PLUMBING","n":"44"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BROOKLYN","complaint_type":"Street Condition","n":"225"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BROOKLYN","complaint_type":"Traffic Signal Condition","n":"45"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BROOKLYN","complaint_type":"UNSANITARY CONDITION","n":"62"}
+,{"day":"2026-03-08T00:00:00.000","borough":"MANHATTAN","complaint_type":"Abandoned Vehicle","n":"10"}
+,{"day":"2026-03-08T00:00:00.000","borough":"MANHATTAN","complaint_type":"Blocked Driveway","n":"15"}
+,{"day":"2026-03-08T00:00:00.000","borough":"MANHATTAN","complaint_type":"Dirty Condition","n":"69"}
+,{"day":"2026-03-08T00:00:00.000","borough":"MANHATTAN","complaint_type":"HEAT/HOT WATER","n":"149"}
+,{"day":"2026-03-08T00:00:00.000","borough":"MANHATTAN","complaint_type":"Illegal Parking","n":"193"}
+,{"day":"2026-03-08T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise","n":"55"}
+,{"day":"2026-03-08T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Commercial","n":"101"}
+,{"day":"2026-03-08T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Residential","n":"244"}
+,{"day":"2026-03-08T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Street/Sidewalk","n":"215"}
+,{"day":"2026-03-08T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Vehicle","n":"72"}
+,{"day":"2026-03-08T00:00:00.000","borough":"MANHATTAN","complaint_type":"PAINT/PLASTER","n":"16"}
+,{"day":"2026-03-08T00:00:00.000","borough":"MANHATTAN","complaint_type":"PLUMBING","n":"29"}
+,{"day":"2026-03-08T00:00:00.000","borough":"MANHATTAN","complaint_type":"Street Condition","n":"115"}
+,{"day":"2026-03-08T00:00:00.000","borough":"MANHATTAN","complaint_type":"Traffic Signal Condition","n":"14"}
+,{"day":"2026-03-08T00:00:00.000","borough":"MANHATTAN","complaint_type":"UNSANITARY CONDITION","n":"45"}
+,{"day":"2026-03-08T00:00:00.000","borough":"QUEENS","complaint_type":"Abandoned Vehicle","n":"81"}
+,{"day":"2026-03-08T00:00:00.000","borough":"QUEENS","complaint_type":"Blocked Driveway","n":"221"}
+,{"day":"2026-03-08T00:00:00.000","borough":"QUEENS","complaint_type":"Dirty Condition","n":"85"}
+,{"day":"2026-03-08T00:00:00.000","borough":"QUEENS","complaint_type":"HEAT/HOT WATER","n":"59"}
+,{"day":"2026-03-08T00:00:00.000","borough":"QUEENS","complaint_type":"Illegal Parking","n":"538"}
+,{"day":"2026-03-08T00:00:00.000","borough":"QUEENS","complaint_type":"Noise","n":"23"}
+,{"day":"2026-03-08T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Commercial","n":"66"}
+,{"day":"2026-03-08T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Residential","n":"368"}
+,{"day":"2026-03-08T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Street/Sidewalk","n":"245"}
+,{"day":"2026-03-08T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Vehicle","n":"98"}
+,{"day":"2026-03-08T00:00:00.000","borough":"QUEENS","complaint_type":"PAINT/PLASTER","n":"21"}
+,{"day":"2026-03-08T00:00:00.000","borough":"QUEENS","complaint_type":"PLUMBING","n":"24"}
+,{"day":"2026-03-08T00:00:00.000","borough":"QUEENS","complaint_type":"Street Condition","n":"365"}
+,{"day":"2026-03-08T00:00:00.000","borough":"QUEENS","complaint_type":"Traffic Signal Condition","n":"87"}
+,{"day":"2026-03-08T00:00:00.000","borough":"QUEENS","complaint_type":"UNSANITARY CONDITION","n":"40"}
+,{"day":"2026-03-08T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Abandoned Vehicle","n":"20"}
+,{"day":"2026-03-08T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Blocked Driveway","n":"13"}
+,{"day":"2026-03-08T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Dirty Condition","n":"15"}
+,{"day":"2026-03-08T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"HEAT/HOT WATER","n":"9"}
+,{"day":"2026-03-08T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Illegal Parking","n":"53"}
+,{"day":"2026-03-08T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise","n":"8"}
+,{"day":"2026-03-08T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Commercial","n":"6"}
+,{"day":"2026-03-08T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Residential","n":"30"}
+,{"day":"2026-03-08T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Street/Sidewalk","n":"10"}
+,{"day":"2026-03-08T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Vehicle","n":"4"}
+,{"day":"2026-03-08T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"PLUMBING","n":"2"}
+,{"day":"2026-03-08T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Street Condition","n":"63"}
+,{"day":"2026-03-08T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Traffic Signal Condition","n":"9"}
+,{"day":"2026-03-08T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"UNSANITARY CONDITION","n":"2"}
+,{"day":"2026-03-08T00:00:00.000","borough":"Unspecified","complaint_type":"Street Condition","n":"1"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BRONX","complaint_type":"Abandoned Vehicle","n":"35"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BRONX","complaint_type":"Blocked Driveway","n":"92"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BRONX","complaint_type":"Dirty Condition","n":"91"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BRONX","complaint_type":"HEAT/HOT WATER","n":"232"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BRONX","complaint_type":"Illegal Parking","n":"280"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BRONX","complaint_type":"Noise","n":"25"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Commercial","n":"34"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Residential","n":"1359"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Street/Sidewalk","n":"235"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BRONX","complaint_type":"Noise - Vehicle","n":"38"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BRONX","complaint_type":"PAINT/PLASTER","n":"107"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BRONX","complaint_type":"PLUMBING","n":"84"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BRONX","complaint_type":"Street Condition","n":"138"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BRONX","complaint_type":"Traffic Signal Condition","n":"19"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BRONX","complaint_type":"UNSANITARY CONDITION","n":"165"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BROOKLYN","complaint_type":"Abandoned Vehicle","n":"124"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BROOKLYN","complaint_type":"Blocked Driveway","n":"236"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BROOKLYN","complaint_type":"Dirty Condition","n":"192"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BROOKLYN","complaint_type":"HEAT/HOT WATER","n":"175"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BROOKLYN","complaint_type":"Illegal Parking","n":"765"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise","n":"76"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Commercial","n":"71"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Residential","n":"299"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Street/Sidewalk","n":"127"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BROOKLYN","complaint_type":"Noise - Vehicle","n":"48"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BROOKLYN","complaint_type":"PAINT/PLASTER","n":"60"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BROOKLYN","complaint_type":"PLUMBING","n":"82"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BROOKLYN","complaint_type":"Street Condition","n":"224"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BROOKLYN","complaint_type":"Traffic Signal Condition","n":"84"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BROOKLYN","complaint_type":"UNSANITARY CONDITION","n":"108"}
+,{"day":"2026-03-09T00:00:00.000","borough":"MANHATTAN","complaint_type":"Abandoned Vehicle","n":"12"}
+,{"day":"2026-03-09T00:00:00.000","borough":"MANHATTAN","complaint_type":"Blocked Driveway","n":"17"}
+,{"day":"2026-03-09T00:00:00.000","borough":"MANHATTAN","complaint_type":"Dirty Condition","n":"62"}
+,{"day":"2026-03-09T00:00:00.000","borough":"MANHATTAN","complaint_type":"HEAT/HOT WATER","n":"191"}
+,{"day":"2026-03-09T00:00:00.000","borough":"MANHATTAN","complaint_type":"Illegal Parking","n":"242"}
+,{"day":"2026-03-09T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise","n":"86"}
+,{"day":"2026-03-09T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Commercial","n":"48"}
+,{"day":"2026-03-09T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Residential","n":"138"}
+,{"day":"2026-03-09T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Street/Sidewalk","n":"187"}
+,{"day":"2026-03-09T00:00:00.000","borough":"MANHATTAN","complaint_type":"Noise - Vehicle","n":"38"}
+,{"day":"2026-03-09T00:00:00.000","borough":"MANHATTAN","complaint_type":"PAINT/PLASTER","n":"46"}
+,{"day":"2026-03-09T00:00:00.000","borough":"MANHATTAN","complaint_type":"PLUMBING","n":"68"}
+,{"day":"2026-03-09T00:00:00.000","borough":"MANHATTAN","complaint_type":"Street Condition","n":"138"}
+,{"day":"2026-03-09T00:00:00.000","borough":"MANHATTAN","complaint_type":"Traffic Signal Condition","n":"50"}
+,{"day":"2026-03-09T00:00:00.000","borough":"MANHATTAN","complaint_type":"UNSANITARY CONDITION","n":"80"}
+,{"day":"2026-03-09T00:00:00.000","borough":"QUEENS","complaint_type":"Abandoned Vehicle","n":"124"}
+,{"day":"2026-03-09T00:00:00.000","borough":"QUEENS","complaint_type":"Blocked Driveway","n":"236"}
+,{"day":"2026-03-09T00:00:00.000","borough":"QUEENS","complaint_type":"Dirty Condition","n":"102"}
+,{"day":"2026-03-09T00:00:00.000","borough":"QUEENS","complaint_type":"HEAT/HOT WATER","n":"83"}
+,{"day":"2026-03-09T00:00:00.000","borough":"QUEENS","complaint_type":"Illegal Parking","n":"502"}
+,{"day":"2026-03-09T00:00:00.000","borough":"QUEENS","complaint_type":"Noise","n":"25"}
+,{"day":"2026-03-09T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Commercial","n":"32"}
+,{"day":"2026-03-09T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Residential","n":"209"}
+,{"day":"2026-03-09T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Street/Sidewalk","n":"96"}
+,{"day":"2026-03-09T00:00:00.000","borough":"QUEENS","complaint_type":"Noise - Vehicle","n":"86"}
+,{"day":"2026-03-09T00:00:00.000","borough":"QUEENS","complaint_type":"PAINT/PLASTER","n":"27"}
+,{"day":"2026-03-09T00:00:00.000","borough":"QUEENS","complaint_type":"PLUMBING","n":"45"}
+,{"day":"2026-03-09T00:00:00.000","borough":"QUEENS","complaint_type":"Street Condition","n":"471"}
+,{"day":"2026-03-09T00:00:00.000","borough":"QUEENS","complaint_type":"Traffic Signal Condition","n":"124"}
+,{"day":"2026-03-09T00:00:00.000","borough":"QUEENS","complaint_type":"UNSANITARY CONDITION","n":"56"}
+,{"day":"2026-03-09T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Abandoned Vehicle","n":"23"}
+,{"day":"2026-03-09T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Blocked Driveway","n":"14"}
+,{"day":"2026-03-09T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Dirty Condition","n":"17"}
+,{"day":"2026-03-09T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"HEAT/HOT WATER","n":"16"}
+,{"day":"2026-03-09T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Illegal Parking","n":"56"}
+,{"day":"2026-03-09T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise","n":"6"}
+,{"day":"2026-03-09T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Commercial","n":"3"}
+,{"day":"2026-03-09T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Residential","n":"28"}
+,{"day":"2026-03-09T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Street/Sidewalk","n":"10"}
+,{"day":"2026-03-09T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Noise - Vehicle","n":"5"}
+,{"day":"2026-03-09T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"PAINT/PLASTER","n":"5"}
+,{"day":"2026-03-09T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"PLUMBING","n":"10"}
+,{"day":"2026-03-09T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Street Condition","n":"155"}
+,{"day":"2026-03-09T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"Traffic Signal Condition","n":"12"}
+,{"day":"2026-03-09T00:00:00.000","borough":"STATEN ISLAND","complaint_type":"UNSANITARY CONDITION","n":"16"}
+,{"day":"2026-03-09T00:00:00.000","borough":"Unspecified","complaint_type":"Street Condition","n":"10"}]

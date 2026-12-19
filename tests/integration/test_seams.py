@@ -16,7 +16,6 @@ from datetime import timedelta
 from pathlib import Path
 
 import httpx
-from fastapi.testclient import TestClient
 from fastmcp import Client
 
 from nyc_dash.api import health_payload
@@ -33,7 +32,14 @@ from nyc_live.services import Services, build_services, density_now, open_servic
 from nyc_live.store import Store
 from nyc_mcp.server import create_server
 from nyc_vision.report import cameras_covered
-from tests.integration.conftest import CAM_A, REPO_ROOT, check_envelope, parse_iso, seed_density
+from tests.integration.conftest import (
+    CAM_A,
+    REPO_ROOT,
+    asgi_client,
+    check_envelope,
+    parse_iso,
+    seed_density,
+)
 
 # --------------------------------------------------------------------------- feed_health
 
@@ -46,7 +52,12 @@ async def test_feed_health_means_the_same_thing_to_nyc_mcp_and_nyc_dash(
         mcp_payload = (await client.call_tool("feed_health", {})).structured_content
     dash_payload = health_payload(services)
     assert isinstance(mcp_payload, dict)
-    assert set(mcp_payload) == set(dash_payload)
+    # feed_health is additive over the legacy shape: dash's keys keep their meaning, and the
+    # SemanticAnswer keys sit beside them (Phase 3).
+    # `density_sampler` is the dashboard process's own in-process sampler; nyc-mcp runs none,
+    # so it is the one dash-only key. It reads the same spool either way.
+    assert set(dash_payload) - {"density_sampler", "metric_sampler"} <= set(mcp_payload)
+    assert {"semantic_version", "sections", "provenance"} <= set(mcp_payload)
     assert mcp_payload["store"] == dash_payload["store"]
     mcp_feeds = {f["feed"]: f for f in mcp_payload["feeds"]}
     dash_feeds = {f["feed"]: f for f in dash_payload["feeds"]}
@@ -252,7 +263,7 @@ async def test_every_feed_can_be_redirected_by_settings(
     redirected = integration_settings.model_copy(
         update={name: f"{marker}/{name}" for name in url_fields}
     )
-    key_gated = {FeedName.MTA_BUS, FeedName.NY511_CAMERAS}
+    key_gated = {FeedName.MTA_BUS, FeedName.NY511_CAMERAS, FeedName.NY511_EVENTS}
     async with open_services(redirected, open_store=False, strict=True) as svc:
         stops_url = svc.registry[FeedName.MTA_SUBWAY_STOPS].adapter.source_url  # type: ignore[attr-defined]
         envelopes = await svc.registry.refresh_all()
@@ -434,9 +445,11 @@ async def test_mta_subway_alerts_endpoint_reports_the_true_total_when_the_limit_
             settings = integration_settings.model_copy(update={"mta_gtfs_base": base})
             services = build_services(settings, open_store=False, strict=True)
             try:
-                with TestClient(create_app(services)) as client:
-                    small = client.get("/api/mta_subway_alerts", params={"limit": 5}).json()
-                    full = client.get("/api/mta_subway_alerts", params={"limit": 200}).json()
+                async with asgi_client(create_app(services)) as client:
+                    small = (await client.get("/api/mta_subway_alerts", params={"limit": 5})).json()
+                    full = (
+                        await client.get("/api/mta_subway_alerts", params={"limit": 200})
+                    ).json()
             finally:
                 await services.aclose()
     finally:

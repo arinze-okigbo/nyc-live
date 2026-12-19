@@ -1,0 +1,42 @@
+[{"day":"2026-03-03T00:00:00.000","borough":"BRONX","n":"2150"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BROOKLYN","n":"3347"}
+,{"day":"2026-03-03T00:00:00.000","borough":"MANHATTAN","n":"1962"}
+,{"day":"2026-03-03T00:00:00.000","borough":"QUEENS","n":"2483"}
+,{"day":"2026-03-03T00:00:00.000","borough":"STATEN ISLAND","n":"435"}
+,{"day":"2026-03-03T00:00:00.000","borough":"Unspecified","n":"14"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BRONX","n":"2402"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BROOKLYN","n":"3451"}
+,{"day":"2026-03-04T00:00:00.000","borough":"MANHATTAN","n":"2078"}
+,{"day":"2026-03-04T00:00:00.000","borough":"QUEENS","n":"2953"}
+,{"day":"2026-03-04T00:00:00.000","borough":"STATEN ISLAND","n":"458"}
+,{"day":"2026-03-04T00:00:00.000","borough":"Unspecified","n":"14"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BRONX","n":"2077"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BROOKLYN","n":"3449"}
+,{"day":"2026-03-05T00:00:00.000","borough":"MANHATTAN","n":"1884"}
+,{"day":"2026-03-05T00:00:00.000","borough":"QUEENS","n":"2870"}
+,{"day":"2026-03-05T00:00:00.000","borough":"STATEN ISLAND","n":"459"}
+,{"day":"2026-03-05T00:00:00.000","borough":"Unspecified","n":"12"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BRONX","n":"2391"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BROOKLYN","n":"3678"}
+,{"day":"2026-03-06T00:00:00.000","borough":"MANHATTAN","n":"2359"}
+,{"day":"2026-03-06T00:00:00.000","borough":"QUEENS","n":"3339"}
+,{"day":"2026-03-06T00:00:00.000","borough":"STATEN ISLAND","n":"562"}
+,{"day":"2026-03-06T00:00:00.000","borough":"Unspecified","n":"12"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BRONX","n":"2071"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BROOKLYN","n":"2824"}
+,{"day":"2026-03-07T00:00:00.000","borough":"MANHATTAN","n":"2033"}
+,{"day":"2026-03-07T00:00:00.000","borough":"QUEENS","n":"2655"}
+,{"day":"2026-03-07T00:00:00.000","borough":"STATEN ISLAND","n":"405"}
+,{"day":"2026-03-07T00:00:00.000","borough":"Unspecified","n":"6"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BRONX","n":"2455"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BROOKLYN","n":"3248"}
+,{"day":"2026-03-08T00:00:00.000","borough":"MANHATTAN","n":"2021"}
+,{"day":"2026-03-08T00:00:00.000","borough":"QUEENS","n":"2985"}
+,{"day":"2026-03-08T00:00:00.000","borough":"STATEN ISLAND","n":"392"}
+,{"day":"2026-03-08T00:00:00.000","borough":"Unspecified","n":"6"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BRONX","n":"3748"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BROOKLYN","n":"4045"}
+,{"day":"2026-03-09T00:00:00.000","borough":"MANHATTAN","n":"2429"}
+,{"day":"2026-03-09T00:00:00.000","borough":"QUEENS","n":"3274"}
+,{"day":"2026-03-09T00:00:00.000","borough":"STATEN ISLAND","n":"638"}
+,{"day":"2026-03-09T00:00:00.000","borough":"Unspecified","n":"16"}]

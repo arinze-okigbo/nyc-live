@@ -5,6 +5,9 @@
   the 136 live on 2026-09-09) and `gtfs_subway_ene_stops.zip` (real `stops.txt` /
   `trips.txt` / `stop_times.txt` rows for exactly the stations those outages name, plus
   the two stations that must NOT be matched).
+* The empty-`trainno` regression replays `nyct_ene_empty_trainno.json` (the 2 real rows of
+  145 live on 2026-12-17 with `trainno: ""`) against `gtfs_subway_ene_new_dorp_stops.zip`
+  (real rows for GTFS station S22 only).
 * `test_unknown_equipment_type_is_dropped` mutates a real row in memory to a value the
   contract's enum has no member for. It is a synthetic parsing test, never written to
   disk as a fixture.
@@ -55,12 +58,15 @@ FIXTURES = Path(__file__).parent.parent / "fixtures" / "transit"
 ENE_FIXTURE = "nyct_ene.json"
 NOSUCHKEY_FIXTURE = "nyct_ene_nosuchkey.xml"
 STOPS_FIXTURE = "gtfs_subway_ene_stops.zip"
+EMPTY_TRAINNO_FIXTURE = "nyct_ene_empty_trainno.json"
+NEW_DORP_STOPS_FIXTURE = "gtfs_subway_ene_new_dorp_stops.zip"
 
 # Real coordinates from the recorded GTFS bundle; the adapter must return these exactly.
 TIMES_SQ_NQRW = (40.754672, -73.986754)  # R16
 PORT_AUTHORITY = (40.757308, -73.989735)  # A27
 EIGHTH_AV_L = (40.739777, -74.002578)  # L01
 COURT_SQ_7 = (40.747023, -73.945264)  # 719
+NEW_DORP_S22 = (40.573480, -74.117210)  # S22, from gtfs_subway_ene_new_dorp_stops.zip
 
 
 def _fixture_bytes(name: str) -> bytes:
@@ -229,6 +235,49 @@ async def test_stations_are_placed_only_when_the_match_is_confident(
     assert len(placed) == 8
     # every unplaceable outage still survives in the list
     assert len(snap.records) == 11
+
+
+async def test_empty_trainno_is_kept_with_no_routes_and_placed_by_name(
+    mock: respx.MockRouter, client: httpx.AsyncClient, settings: Settings
+) -> None:
+    """Regression for the 2026-12-17 live drift: real rows whose `trainno` is "".
+
+    Both rows of `nyct_ene_empty_trainno.json` are the only empty-trainno rows (2 of 145)
+    in that day's live payload: the two New Dorp Staten Island Railway elevators. The
+    adapter keeps them, reports routes == [] rather than inventing a route, and still
+    places them because "New Dorp" names exactly one GTFS station (S22).
+    """
+    _mock_upstreams(
+        mock,
+        settings,
+        ene=httpx.Response(200, content=_fixture_bytes(EMPTY_TRAINNO_FIXTURE)),
+        stops=httpx.Response(200, content=_fixture_bytes(NEW_DORP_STOPS_FIXTURE)),
+    )
+    snap = await ElevatorOutagesAdapter(client=client, settings=settings).fetch()
+
+    by_id = _by_equipment(snap.records)
+    assert set(by_id) == {"EL787", "EL788"}  # neither row dropped
+    for outage in snap.records:
+        assert outage.station == "New Dorp"
+        assert outage.routes == []  # trainno "" -> no route, never a guessed "SI"
+        assert outage.equipment_type is ElevatorEquipmentType.ELEVATOR
+        assert outage.is_ada is True
+        assert outage.reason == "Inspection"
+        assert outage.is_upcoming is True
+        assert outage.is_maintenance is False
+        # "12/17/2026 10:00:00 PM" New York local (EST, UTC-5) -> 03:00 UTC next day
+        assert outage.outage_started == datetime(2026, 12, 18, 3, 0, tzinfo=UTC)
+        assert outage.estimated_return == datetime(2026, 12, 18, 11, 0, tzinfo=UTC)
+        assert (outage.lat, outage.lon) == NEW_DORP_S22
+    assert by_id["EL787"].serving is not None and "Tottenville-bound" in by_id["EL787"].serving
+    assert by_id["EL788"].serving is not None and "St. George-bound" in by_id["EL788"].serving
+
+
+def test_empty_routes_fall_back_to_name_but_keep_the_spread_guard() -> None:
+    """With no routes to filter on, an ambiguous name must still stay unplaced."""
+    index = _station_index_from_fixture()
+    assert match_station(index, "8 Av", [])[1] == "unique"
+    assert match_station(index, "Gun Hill Rd", [])[1] == "spread_too_wide"
 
 
 def test_match_station_reasons_on_recorded_stops() -> None:

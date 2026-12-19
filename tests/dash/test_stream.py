@@ -86,6 +86,7 @@ async def test_stream_pushes_one_envelope_per_feed(app: FastAPI) -> None:
             "query",
             "total_before_filter",
             "truncated",
+            "upstream_generated_at",  # contracts 0.2.0
         }
         assert envelope["status"] in {"fresh", "stale", "error"}
     assert by_name["citibike"]["status"] == "fresh"

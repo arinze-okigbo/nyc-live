@@ -75,10 +75,38 @@ ADAPTER_SPECS: tuple[AdapterSpec, ...] = (
         FeedName.MTA_ELEVATOR_OUTAGES,
         "feed-transit",
     ),
+    # --- contracts 0.2.0 (upgrade Phase 2) ---
+    AdapterSpec(
+        "nyc_live.feeds.boundaries", "BoundariesAdapter", FeedName.BOUNDARIES, "feed-civic"
+    ),
+    AdapterSpec(
+        "nyc_live.feeds.collisions", "CollisionsAdapter", FeedName.COLLISIONS, "feed-civic"
+    ),
+    AdapterSpec(
+        "nyc_live.feeds.events", "PermittedEventsAdapter", FeedName.PERMITTED_EVENTS, "feed-civic"
+    ),
+    AdapterSpec(
+        "nyc_live.feeds.events", "StreetClosuresAdapter", FeedName.STREET_CLOSURES, "feed-civic"
+    ),
+    AdapterSpec("nyc_live.feeds.rail", "LirrAdapter", FeedName.LIRR, "feed-transit"),
+    AdapterSpec("nyc_live.feeds.rail", "MetroNorthAdapter", FeedName.METRO_NORTH, "feed-transit"),
+    AdapterSpec(
+        "nyc_live.feeds.rail",
+        "CommuterRailAlertsAdapter",
+        FeedName.COMMUTER_RAIL_ALERTS,
+        "feed-transit",
+    ),
+    AdapterSpec("nyc_live.feeds.ferry", "NycFerryAdapter", FeedName.NYC_FERRY, "feed-transit"),
 )
 
 FRAME_SOURCE_SPEC = ("nyc_live.feeds.cameras", "CameraFrameSource")
 """Owned by feed-cameras. Implements contracts.FrameSource."""
+
+
+KEY_PENDING_FEEDS: frozenset[FeedName] = frozenset({FeedName.NY511_CAMERAS, FeedName.NY511_EVENTS})
+"""Feeds disabled (left out of health, the ledger, warm-up and the dashboard toggles) while
+their key is unset, instead of reading as a permanent error. 511NY: waiting on NYSDOT to
+issue `NY511_API_KEY`. Set the key on the host and restart to enable them; no code change."""
 
 
 def load_adapters(

@@ -17,7 +17,6 @@ exercised over a socket rather than through the ASGI shim.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import subprocess
 import sys
@@ -46,12 +45,13 @@ from nyc_live.contracts import (
     WeatherObservation,
     WeatherReport,
 )
-from nyc_live.feeds import ADAPTER_SPECS
+from nyc_live.feeds import ADAPTER_SPECS, KEY_PENDING_FEEDS
 from nyc_live.services import Services, build_services
 from tests.integration.conftest import (
     CAM_A,
     REPO_ROOT,
     TIMES_SQ,
+    asgi_client,
     check_envelope,
     child_env,
     free_port,
@@ -103,15 +103,17 @@ def test_aliases_resolve_to_the_same_route(client: TestClient) -> None:
 
 def test_health_endpoint_reports_every_feed(client: TestClient) -> None:
     body = client.get("/api/health").json()
-    assert set(body) == {"checked_at", "store", "feeds"}
+    assert set(body) == {"checked_at", "store", "feeds", "density_sampler", "metric_sampler"}
     assert body["store"]["open"] is True
     assert body["store"]["read_only"] is True, "the dashboard must open DuckDB read-only"
     feeds = {f["feed"]: f for f in body["feeds"]}
     # The exact registered set, not a magic count -- stronger (catches a swap, not just
     # a drop) and it does not need editing every time a feed is added.
-    assert set(feeds) == {spec.feed.value for spec in ADAPTER_SPECS}, sorted(feeds)
+    # 511NY is disabled (absent from health) while NY511_API_KEY is unset.
+    expected = {s.feed.value for s in ADAPTER_SPECS if s.feed not in KEY_PENDING_FEEDS}
+    assert set(feeds) == expected, sorted(feeds)
     assert feeds[FeedName.MTA_BUS.value]["configured"] is False
-    assert feeds[FeedName.NY511_CAMERAS.value]["configured"] is False
+    assert FeedName.NY511_CAMERAS.value not in feeds
     for entry in body["feeds"]:
         assert entry["status"] in {"fresh", "stale", "error", "never_fetched"}
 
@@ -131,7 +133,7 @@ def test_key_gated_endpoints_degrade_to_not_configured(client: TestClient) -> No
         assert payload["error"]["kind"] == ErrorKind.NOT_CONFIGURED.value, payload["error"]
     health = {f["feed"]: f for f in client.get("/api/health").json()["feeds"]}
     assert health[FeedName.MTA_BUS.value]["configured"] is False
-    assert health[FeedName.NY511_CAMERAS.value]["configured"] is False
+    assert FeedName.NY511_CAMERAS.value not in health  # disabled until the key is set
 
 
 def test_density_endpoint_serves_the_seeded_store_rows(client: TestClient) -> None:
@@ -222,7 +224,7 @@ def test_stream_keeps_going_when_a_feed_is_down(client: TestClient) -> None:
 # --------------------------------------------------------------------------- isolation
 
 
-def test_killing_one_feed_via_settings_leaves_the_others_serving(
+async def test_killing_one_feed_via_settings_leaves_the_others_serving(
     offline_upstreams: int, integration_settings: Settings, seeded_db: Path, services: Services
 ) -> None:
     """The brief's Phase 4 isolation check, against the real registry."""
@@ -230,8 +232,8 @@ def test_killing_one_feed_via_settings_leaves_the_others_serving(
     killed_settings = integration_settings.model_copy(update={"citibike_gbfs_root": dead})
     killed = build_services(killed_settings, store=services.store, strict=True)
     try:
-        with TestClient(create_app(killed)) as client:
-            citibike = client.get("/api/citibike").json()
+        async with asgi_client(create_app(killed)) as client:
+            citibike = (await client.get("/api/citibike")).json()
             assert citibike["status"] == "error"
             assert citibike["error"]["url"] == dead, (
                 "the killed feed must report the URL it was actually pointed at"
@@ -239,19 +241,19 @@ def test_killing_one_feed_via_settings_leaves_the_others_serving(
             for key in FEED_KEYS:
                 if key == "citibike":
                     continue
-                payload = client.get(f"/api/{key}").json()
+                payload = (await client.get(f"/api/{key}")).json()
                 check_envelope(payload, feed=ROUTE_BY_KEY[key].feed)
                 error = payload["error"]
                 assert error is None or KILLED_MARKER not in json.dumps(error), (
                     f"the citibike outage leaked into /api/{key}"
                 )
-            assert client.get("/api/density").json()["status"] == "fresh"
-            health = {f["feed"]: f for f in client.get("/api/health").json()["feeds"]}
+            assert (await client.get("/api/density")).json()["status"] == "fresh"
+            health = {f["feed"]: f for f in (await client.get("/api/health")).json()["feeds"]}
             assert health[FeedName.CITIBIKE.value]["status"] == "error"
             assert health[FeedName.CITIBIKE.value]["configured"] is True
     finally:
         killed.store = None  # owned by the `services` fixture
-        asyncio.run(killed.aclose())
+        await killed.aclose()  # on the loop that served the requests
 
 
 # --------------------------------------------------------------------------- real server
@@ -437,8 +439,10 @@ async def test_nyc_311_endpoint_survives_socrata_publish_lag_live(
     """
     services = build_services(integration_settings, open_store=False, strict=True)
     try:
-        with TestClient(create_app(services)) as client:
-            payload = client.get("/api/nyc_311").json()
+        # one loop for the app, the outbound 311 connection and `aclose()`: see
+        # `conftest.asgi_client` for why `TestClient` here raised "Event loop is closed".
+        async with asgi_client(create_app(services)) as client:
+            payload = (await client.get("/api/nyc_311")).json()
     finally:
         await services.aclose()
     status = check_envelope(payload, feed=FeedName.NYC_311)

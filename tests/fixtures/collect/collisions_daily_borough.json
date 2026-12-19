@@ -1,0 +1,42 @@
+[{"day":"2026-03-03T00:00:00.000","borough":"BRONX","n":"43","injured":"37"}
+,{"day":"2026-03-03T00:00:00.000","borough":"BROOKLYN","n":"68","injured":"28"}
+,{"day":"2026-03-03T00:00:00.000","borough":"MANHATTAN","n":"39","injured":"18"}
+,{"day":"2026-03-03T00:00:00.000","borough":"QUEENS","n":"64","injured":"35"}
+,{"day":"2026-03-03T00:00:00.000","borough":"STATEN ISLAND","n":"8","injured":"2"}
+,{"day":"2026-03-03T00:00:00.000","n":"7","injured":"3"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BRONX","n":"40","injured":"25"}
+,{"day":"2026-03-04T00:00:00.000","borough":"BROOKLYN","n":"68","injured":"37"}
+,{"day":"2026-03-04T00:00:00.000","borough":"MANHATTAN","n":"53","injured":"21"}
+,{"day":"2026-03-04T00:00:00.000","borough":"QUEENS","n":"57","injured":"29"}
+,{"day":"2026-03-04T00:00:00.000","borough":"STATEN ISLAND","n":"8","injured":"1"}
+,{"day":"2026-03-04T00:00:00.000","n":"11","injured":"7"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BRONX","n":"37","injured":"17"}
+,{"day":"2026-03-05T00:00:00.000","borough":"BROOKLYN","n":"95","injured":"55"}
+,{"day":"2026-03-05T00:00:00.000","borough":"MANHATTAN","n":"49","injured":"25"}
+,{"day":"2026-03-05T00:00:00.000","borough":"QUEENS","n":"71","injured":"43"}
+,{"day":"2026-03-05T00:00:00.000","borough":"STATEN ISLAND","n":"9","injured":"3"}
+,{"day":"2026-03-05T00:00:00.000","n":"7","injured":"2"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BRONX","n":"37","injured":"18"}
+,{"day":"2026-03-06T00:00:00.000","borough":"BROOKLYN","n":"65","injured":"42"}
+,{"day":"2026-03-06T00:00:00.000","borough":"MANHATTAN","n":"42","injured":"29"}
+,{"day":"2026-03-06T00:00:00.000","borough":"QUEENS","n":"66","injured":"33"}
+,{"day":"2026-03-06T00:00:00.000","borough":"STATEN ISLAND","n":"11","injured":"7"}
+,{"day":"2026-03-06T00:00:00.000","n":"4","injured":"1"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BRONX","n":"26","injured":"22"}
+,{"day":"2026-03-07T00:00:00.000","borough":"BROOKLYN","n":"71","injured":"37"}
+,{"day":"2026-03-07T00:00:00.000","borough":"MANHATTAN","n":"36","injured":"18"}
+,{"day":"2026-03-07T00:00:00.000","borough":"QUEENS","n":"43","injured":"19"}
+,{"day":"2026-03-07T00:00:00.000","borough":"STATEN ISLAND","n":"7","injured":"2"}
+,{"day":"2026-03-07T00:00:00.000","n":"9","injured":"2"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BRONX","n":"23","injured":"14"}
+,{"day":"2026-03-08T00:00:00.000","borough":"BROOKLYN","n":"56","injured":"34"}
+,{"day":"2026-03-08T00:00:00.000","borough":"MANHATTAN","n":"24","injured":"15"}
+,{"day":"2026-03-08T00:00:00.000","borough":"QUEENS","n":"52","injured":"27"}
+,{"day":"2026-03-08T00:00:00.000","borough":"STATEN ISLAND","n":"7","injured":"5"}
+,{"day":"2026-03-08T00:00:00.000","n":"4","injured":"0"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BRONX","n":"34","injured":"27"}
+,{"day":"2026-03-09T00:00:00.000","borough":"BROOKLYN","n":"75","injured":"49"}
+,{"day":"2026-03-09T00:00:00.000","borough":"MANHATTAN","n":"41","injured":"33"}
+,{"day":"2026-03-09T00:00:00.000","borough":"QUEENS","n":"74","injured":"54"}
+,{"day":"2026-03-09T00:00:00.000","borough":"STATEN ISLAND","n":"9","injured":"9"}
+,{"day":"2026-03-09T00:00:00.000","n":"8","injured":"2"}]

@@ -1,27 +1,14 @@
 /*
- * Service Alerts sidebar section (alerts-banner.js). Inserted at runtime as the first
- * child of #panel, above the existing "Layers" heading (see layers-panel.css, which
- * owns #panel itself). Reads color tokens from tokens.css, same as every other
- * stylesheet on this page.
- *
- * Follows the 11/12/13px type scale and the four-state (rest/hover/focus-visible/active)
- * control rule documented at the top of layers-panel.css -- this section is a sibling of
- * the layer list, in the same 300px column, and must not drift from it.
+ * Line status board: lines grouped by status (worst first), each group a status dot,
+ * label and a row of round route bullets; the alert list below it (disruptions now, all
+ * by line, or one line's), and a foot row with the toggle. Alerts are route-level and
+ * are never map pins.
  */
-
-.alerts-details {
-  margin: 0 0 16px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
-}
-
-/* Same overline as #panel h2 / #legend-details summary (layers-panel.css): all three are
-   the same rank in this column, so they share one size, case and tracking. This one was
-   a step larger than the <h2>s it sits between before this pass. */
 .alerts-details summary {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-lg);
   cursor: pointer;
   font-size: 11px;
   font-weight: 600;
@@ -30,153 +17,101 @@
   color: var(--muted);
   list-style: none;
 }
-
 .alerts-details summary::-webkit-details-marker { display: none; }
-
 .alerts-details summary:hover { color: var(--text); }
 .alerts-details summary:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-
-/* Icon comes from icon("alert") in icons.js; recolored via currentColor like every
-   other icon on the page (see .icon in tokens.css). */
-.alerts-details summary .icon { color: inherit; }
-
-/* Disclosure caret, matching #legend-details summary::after in layers-panel.css -- the
-   native marker is suppressed above, so without this nothing indicated the section
-   collapses. Sits after the count badge, at the far right of the row. */
 .alerts-details summary::after {
   content: "\25BE";
   flex: 0 0 auto;
-  font-size: 10px;
-  transition: transform 0.15s ease;
+  font-size: var(--font-size-2xs);
+  transition: transform var(--duration-fast) ease;
 }
+.alerts-details:not([open]) summary { margin-bottom: 0; }
 .alerts-details[open] summary::after { transform: rotate(180deg); }
 
-@media (prefers-reduced-motion: reduce) {
-  .alerts-details summary::after { transition: none; }
-}
-
-/* Deliberately the same box as .pill (layers-panel.css): both are a feed's status
-   readout, so they share size, radius, padding and the fresh/stale/error coloring.
-   `margin-left: auto` pushes it away from the heading; the caret above follows it. */
+/* The count: plain text, not another pill. Only a degraded state earns colour. */
 .alerts-count {
   margin-left: auto;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  padding: 2px 8px;
-  font-size: 11px;
+  min-width: 0;
+  font-size: var(--font-size-sm);
   font-weight: 400;
   text-transform: none;
   letter-spacing: normal;
   color: var(--muted);
-  /* Deliberately allowed to wrap inside its own pill rather than `nowrap`: the stale
-     variant is long ("195 active (stale, last good 3:37:11 PM)") and this section has no
-     tooltip to hide the rest in, so a taller pill is the honest failure mode and an
-     ellipsis or an overflowing row is not. */
-  min-width: 0;
+  font-variant-numeric: tabular-nums;
 }
+.alerts-count[data-status="stale"] { color: var(--stale); }
+.alerts-count[data-status="error"] { color: var(--error); font-weight: 600; }
 
-.alerts-count[data-status="fresh"] { color: var(--fresh); border-color: var(--fresh); }
-.alerts-count[data-status="stale"] { color: var(--stale); border-color: var(--stale); }
-.alerts-count[data-status="error"] {
-  color: var(--error);
-  border-color: var(--error);
-  background: color-mix(in srgb, var(--error) 14%, transparent);
-  font-weight: 600;
-}
-
-/* "No active alerts." and "Service alerts unavailable: ..." both used to be bare
-   paragraphs, while the identical concepts in the detail panel got a bordered,
-   icon-led box (.detail-empty-state). Same idea, two treatments, one screen apart.
-   This is now that same muted box, so an empty/failed state looks the same wherever
-   it appears. */
 .alerts-empty {
-  margin: 8px 0 0;
-  padding: 8px 10px;
+  margin: 0;
+  padding: var(--space-sm) var(--space-lg);
   background: color-mix(in srgb, var(--muted) 8%, transparent);
-  border: 1px dashed var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-snug);
 }
-
-/* An unreachable alerts feed is not a quiet "nothing here" -- it is the one message in
-   this section a rider must not skim past, so it gets the solid error border and tint
-   rather than the muted dashed box, matching .detail[data-status="error"] in
-   layers-panel.css. */
 .alerts-empty[data-status="error"] {
-  color: color-mix(in srgb, var(--error) 55%, var(--text));
+  color: color-mix(in srgb, var(--error) 60%, var(--text));
   background: color-mix(in srgb, var(--error) 12%, transparent);
-  border: 1px solid var(--error);
+  border-left: 2px solid var(--error);
 }
 
-/* `overscroll-behavior: contain` stops a scroll that reaches the end of this list from
-   chaining into #panel and carrying the whole sidebar with it -- with 194 active alerts
-   (observed live) that happened on nearly every flick. The thin styled scrollbar is the
-   only cue that the list is scrollable at all; the default overlay bar on macOS fades
-   out and left the clipped 10th alert looking like the last one. */
-.alerts-list {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-  max-height: 260px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
+/* --- Status board ------------------------------------------------------------ */
+.alerts-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
 }
+.alerts-lines:empty { display: none; }
 
-.alert-item {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 7px 9px;
-  margin-bottom: 6px;
-  font-size: 12px;
-  line-height: 1.4;
-  transition: border-color 0.15s ease;
+/* One status per group. The hue lives on a small dot and the label, never on the
+   bullets: those keep the MTA's own line colours. */
+.line-group { --line-status: var(--muted); }
+.line-group[data-line-status="suspended"] { --line-status: var(--error); }
+.line-group[data-line-status="delays"] { --line-status: var(--stale); }
+.line-group[data-line-status="change"] { --line-status: color-mix(in srgb, var(--stale) 55%, var(--text)); }
+.line-group[data-line-status="planned"] { --line-status: var(--muted); }
+.line-group[data-line-status="good"] { --line-status: var(--fresh); }
+
+.line-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-xs);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-tight);
 }
-
-/* The item contains focusable route chips, so it needs the same row-level feedback the
-   layer rows get (#layers li:hover / :focus-within, layers-panel.css) -- otherwise a
-   keyboard user tabbing through 194 alerts' worth of chips has no idea which alert they
-   are inside of. */
-.alert-item:hover,
-.alert-item:focus-within { border-color: var(--muted); }
-
-.alert-item:last-child { margin-bottom: 0; }
-
-@media (prefers-reduced-motion: reduce) {
-  .alert-item { transition: none; }
+.line-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--line-status);
+  flex: 0 0 auto;
 }
-
-/* Honest overflow notice (alerts-banner.js's truncationNoticeHtml): appended after the
-   real alerts only when the upstream total exceeds ALERTS_ENDPOINT's fetch limit.
-   Muted and non-interactive (no chips, no click target) so it reads as a system note,
-   not another alert -- which means it must also drop the bordered card every real alert
-   wears, because keeping that was the single loudest thing making it look like one. */
-.alert-item--more {
-  border: 0;
-  padding: 8px 0 2px;
+.line-group-label { font-weight: var(--weight-semibold); color: var(--text); }
+.line-group[data-line-status="suspended"] .line-group-label,
+.line-group[data-line-status="delays"] .line-group-label { color: var(--line-status); }
+.line-group-count {
+  margin-left: auto;
   color: var(--muted);
-  font-size: 11px;
-  font-style: italic;
-  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
-
-.alert-routes {
+.line-group-routes {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  margin-bottom: 5px;
+  gap: var(--space-2xs);
 }
+/* Good service is the quiet majority: smaller bullets, one compact row. */
+.line-group[data-line-status="good"] .route-button {
+  min-width: 22px;
+  height: 22px;
+  font-size: var(--font-size-2xs);
+}
+.line-group[data-line-status="good"] .line-group-head { margin-bottom: var(--space-2xs); }
 
-/* Background is set inline per-route from map-layers.js's ROUTE_COLORS (alerts-banner.js
-   computes a readable text color to go with it), so this rule only supplies shape.
-   `min-width` + centering makes every bullet the same box whether its label is one
-   character ("2") or two ("SI", "FS"), which is what lets a wrapped row of them scan as
-   a set of route bullets instead of ragged text fragments. This is also the element a
-   rider actually scans the list by -- "which line is affected" -- so it is sized as
-   such rather than as the smallest text in the row, which is what it was. */
+/* Route bullet: the MTA's round bullet, inline-coloured by alerts-banner.js. */
 .route-chip {
   display: inline-flex;
   align-items: center;
@@ -184,61 +119,200 @@
   box-sizing: border-box;
   min-width: 20px;
   height: 20px;
-  padding: 0 5px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
+  padding: 0 var(--space-2xs);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-none);
+  letter-spacing: 0;
+  flex: 0 0 auto;
+}
+.route-chip--inline {
+  min-width: 16px;
+  height: 16px;
+  font-size: 10px;
+  vertical-align: 1px;
+  margin: 0 1px;
+}
+.route-chip--none { background: var(--line); color: var(--muted); }
+
+/* A line button: a 28px bullet. Its alert count is in its title, not on the bullet. */
+.route-button {
+  position: relative;
+  min-width: 28px;
+  height: 28px;
+  border: none;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+  transition: transform var(--duration-fast) var(--ease-out), opacity var(--duration-fast) ease;
+}
+.route-button:hover { transform: scale(1.08); }
+/* One line selected: it stays full strength with a ring, the rest step back. */
+.alerts-lines:has(.route-chip--active) .route-button:not(.route-chip--active) { opacity: 0.35; }
+.alerts-lines:has(.route-chip--active) .line-group-head { opacity: 0.6; }
+.route-chip--active { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }
+.route-chip[data-route]:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+/* --- Alert list ------------------------------------------------------------ */
+.alerts-list {
+  list-style: none;
+  margin: var(--space-lg) 0 0;
+  padding: var(--space-lg) 0 0;
+  border-top: 1px solid var(--line);
+  max-height: 360px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.alerts-list.is-expanded { max-height: 420px; }
+
+.alert-item {
+  display: flex;
+  gap: var(--space-sm);
+  padding: var(--space-sm) 0;
+  border-top: 1px solid var(--line);
+  font-size: var(--font-size-sm);
+  line-height: var(--leading-snug);
+}
+.alert-item:first-child { border-top: none; padding-top: 0; }
+.alert-routes {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+}
+.alert-body { min-width: 0; }
+/* The MTA's own words, verbatim: reading text, so body size and full ink. */
+.alert-header { color: var(--text); font-size: var(--font-size-body); line-height: var(--leading-snug); white-space: pre-line; overflow-wrap: anywhere; }
+.alert-attrib { color: var(--muted); }
+.alert-more { margin-top: var(--space-2xs); font-size: var(--font-size-base); }
+/* Nested inside .alerts-details, so it resets that summary's overline treatment. */
+.alerts-details .alert-more summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  min-height: 24px;
+  margin: 0;
+  color: var(--text);
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-semibold);
+  text-transform: none;
+  letter-spacing: normal;
+  cursor: pointer;
+}
+.alerts-details .alert-more summary::after { content: "\25B8"; transform: none; }
+.alerts-details .alert-more[open] summary::after { content: "\25BE"; transform: none; }
+.alert-description { margin: var(--space-2xs) 0 0; color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
+
+/* Provenance under the board: source, time and state as text plus glyph. */
+.alerts-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2xs) var(--space-xs);
+  margin: var(--space-lg) 0 0;
+  font-size: var(--font-size-label);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.alerts-source:empty { display: none; }
+.alert-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs) var(--space-xs);
+  margin-top: var(--space-2xs);
+  color: var(--muted);
+  font-size: var(--font-size-label);
+  font-variant-numeric: tabular-nums;
+}
+/* The alert's own status, as text: never colour alone. */
+.alert-tag {
+  padding: 0 var(--space-2xs);
+  border-radius: var(--radius-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-sm);
+  color: var(--muted);
+  background: var(--muted-tint);
+}
+.alert-tag[data-line-status="suspended"] {
+  color: color-mix(in srgb, var(--error) 70%, var(--text));
+  background: color-mix(in srgb, var(--error) 14%, transparent);
+}
+.alert-tag[data-line-status="delays"] {
+  color: var(--stale);
+  background: color-mix(in srgb, var(--stale) 14%, transparent);
+}
+.alert-tag[data-line-status="change"] {
+  color: color-mix(in srgb, var(--stale) 55%, var(--text));
+  background: color-mix(in srgb, var(--stale) 8%, transparent);
 }
 
-/* Only chips for a real route_id (data-route present -- see alerts-banner.js's
-   routeChipHtml, which leaves the "?" fallback plain) are a click target for the
-   map highlight, so only those get pointer affordance and a focus ring. */
-.route-chip[data-route] { cursor: pointer; transition: filter 0.15s ease; }
-.route-chip[data-route]:hover { filter: brightness(1.15); }
-.route-chip[data-route]:active { filter: brightness(0.9); }
-.route-chip[data-route]:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.alert-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-lg) 0 var(--space-2xs);
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-semibold);
+}
+.alert-group-head:first-child { padding-top: 0; }
+.alert-group-head + .alert-item { border-top: none; }
+
+.alert-item--more {
+  display: block;
+  color: var(--muted);
+  font-size: var(--font-size-label);
+  font-style: italic;
+  text-align: center;
+}
+
+.alerts-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+  font-size: var(--font-size-sm);
+  color: var(--muted);
+}
+.alerts-foot:empty { display: none; }
+.alerts-foot-label { display: inline-flex; align-items: center; gap: var(--space-xs); }
+.alerts-toggle {
+  margin-left: auto;
+  padding: var(--space-2xs) var(--space-sm);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+.alerts-toggle:hover { background: var(--text-tint); }
+.alerts-toggle:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .route-chip[data-route] { transition: none; }
+  .alerts-details summary::after,
+  .route-button { transition: none; }
+  .route-button:hover { transform: none; }
 }
 
-/* The currently highlighted route (state.js's highlightedRoute) -- its shapes are at
-   full opacity on the map, so the chip that drove that gets a matching ring here. The
-   ring is drawn outside the chip's box, which is why .alert-routes' gap is 5px rather
-   than the 4px it was: at 4px an active chip's ring touched its neighbour. */
-.route-chip--active { box-shadow: 0 0 0 2px var(--text); }
-
-.alert-header { color: var(--text); overflow-wrap: anywhere; }
-
-.alert-meta { margin-top: 3px; color: var(--muted); font-size: 11px; }
-
-/* Phone width: #panel becomes a short bottom sheet (see chrome.css), so the alerts
-   list -- often the longest section, 50+ items on a bad service day -- gets a
-   shorter cap and a bit less padding per item, leaving more of that sheet visible
-   for the layer toggles and legend below it without extra scrolling. The section
-   is already collapsible for free (native <details>, see alerts-banner.js); this
-   just makes the open state itself less space-hungry, and grows the <summary>'s own
-   tap target since it's the collapse/expand control. */
-@media (max-width: 480px) {
-  /* Was `padding: 6px 0; min-height: 20px`, which rendered ~29px -- the comment above
-     has always claimed a grown tap target, but the number never matched the 44px
-     baseline the rest of this breakpoint uses (.layer-head in layers-panel.css, the
-     map controls in chrome.css). It does now. */
-  .alerts-details summary { padding: 6px 0; min-height: 44px; }
-  .alerts-list { max-height: 160px; }
-  .alert-item { padding: 6px 8px; margin-bottom: 5px; }
-
-  /* Route chips are the only real click target in this section and were ~14x17px on
-     touch -- far under the baseline, in the same panel where the borough chips were
-     explicitly grown for it. 28px is as large as a route bullet can go before it stops
-     reading as an inline bullet and starts reading as a button; the surrounding
-     .alert-routes gap grows with it so neighbouring targets stay distinguishable. */
-  .alert-routes { gap: 8px; margin-bottom: 6px; }
-  .route-chip {
-    min-width: 28px;
-    height: 28px;
-    font-size: 13px;
-    border-radius: 5px;
-  }
+@media (max-width: 900px) {
+  .alerts-details summary { min-height: 44px; margin-bottom: var(--space-sm); }
+  .alerts-details .alert-more summary { min-height: 44px; }
+  /* On a phone the sheet scrolls; a second nested scroller inside it would fight it. */
+  .alerts-list,
+  .alerts-list.is-expanded { max-height: none; overflow-y: visible; }
+  .route-button { min-width: 28px; height: 28px; }
+  .alerts-toggle { min-height: 44px; }
 }
+
+/* The "Lines disrupted" tile (status-panel.js) names its statuses; let that wrap rather
+   than ellipsise mid-word. */
+#now-alerts .now-meta { white-space: normal; }

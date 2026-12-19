@@ -19,14 +19,15 @@ Python 3.12 · `uv` for deps · `ruff` + `pyright` for checks · `pytest` · `Fa
 | Owner | Owns |
 |-------|------|
 | orchestrator only | `contracts.py`, `pyproject.toml`, `justfile`, `CLAUDE.md`, `.claude/**`, `src/nyc_live/{__init__,config,geo,http,cache,store,smoke}.py`, `src/nyc_live/feeds/__init__.py`, `tests/conftest.py`, `tests/test_contracts.py` |
-| feed-transit | `src/nyc_live/feeds/transit.py`, `src/nyc_live/feeds/bus.py`, `tests/feeds/test_transit*.py`, `tests/feeds/test_bus*.py`, `tests/fixtures/transit/` |
+| feed-transit | `src/nyc_live/feeds/transit.py`, `src/nyc_live/feeds/bus.py`, `src/nyc_live/feeds/accessibility.py`, `src/nyc_live/feeds/rail.py`, `src/nyc_live/feeds/ferry.py`, `tests/feeds/test_transit*.py`, `tests/feeds/test_bus*.py`, `tests/feeds/test_accessibility*.py`, `tests/feeds/test_rail*.py`, `tests/feeds/test_ferry*.py`, `tests/fixtures/transit/` |
 | feed-cameras | `src/nyc_live/feeds/cameras.py`, `src/nyc_live/feeds/ny511.py`, `tests/feeds/test_cameras*.py`, `tests/feeds/test_ny511*.py`, `tests/fixtures/cameras/` |
 | feed-micromobility | `src/nyc_live/feeds/micromobility.py`, `tests/feeds/test_micromobility*.py`, `tests/fixtures/micromobility/` |
-| feed-civic | `src/nyc_live/feeds/civic.py`, `src/nyc_live/feeds/socrata.py`, `src/nyc_live/feeds/weather.py`, `tests/feeds/test_civic*.py`, `tests/fixtures/civic/` |
+| feed-civic | `src/nyc_live/feeds/civic.py`, `src/nyc_live/feeds/socrata.py`, `src/nyc_live/feeds/weather.py`, `src/nyc_live/feeds/air.py`, `src/nyc_live/feeds/collisions.py`, `src/nyc_live/feeds/events.py`, `src/nyc_live/feeds/boundaries.py`, `tests/feeds/test_civic*.py`, `tests/feeds/test_air*.py`, `tests/feeds/test_boundaries*.py`, `tests/fixtures/civic/` |
 | mcp-architect | `src/nyc_live/services/**`, `packages/nyc-mcp/**`, `tests/services/**`, `tests/mcp/**` |
 | cv-engineer | `packages/nyc-vision/**`, `tests/vision/**` |
 | dash-engineer | `packages/nyc-dash/**`, `tests/dash/**` |
-| integration-tester | `tests/integration/**` |
+| collector | `packages/nyc-collect/**`, `tests/collect/**`, `tests/fixtures/collect/**` |
+| integration-tester | `tests/integration/**`, `tests/coverage/**` |
 | docs-writer | `README.md`, `docs/**` |
 
 Need a new dependency? Report it; the orchestrator adds it to `pyproject.toml`.
@@ -60,3 +61,13 @@ Need a new dependency? Report it; the orchestrator adds it to `pyproject.toml`.
 ## Torch / ultralytics (Phase 3)
 
 Install CPU wheels on Linux via the `pytorch-cpu` index (`[[tool.uv.index]] name = "pytorch-cpu"`, `url = "https://download.pytorch.org/whl/cpu"`, with `torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }` in `[tool.uv.sources]`). On macOS, default wheels include MPS; select the device with `NYC_VISION_DEVICE=mps`.
+
+## Production (branch `claude/confident-tesla-krwwhc` is prod)
+
+Production runs at https://live.arinzeokigbo.com on a GCP e2-micro VM (1 GB RAM plus swap). The VM tracks this branch and redeploys within 10 minutes of the branch head changing, with a health check and rollback. **A push to this branch is a production deploy.**
+
+* Never push a red build. Run the full gate (`just check` on a clean worktree, plus `just smoke`) before every push.
+* Keep these working: the dashboard entrypoint `nyc-dash --host 0.0.0.0 --port 8080`, `GET /api/health`, and in-place DuckDB migration (prod data persists across deploys; schema changes must migrate existing files, never require a wipe).
+* Keep the dashboard image lean: no `nyc-vision`, no torch.
+* New env vars must degrade honestly when unset (`not_configured`, never fake data). Keys are added on the VM only, never in the repo.
+* After each push, add an entry to `docs/upgrade-log.md` saying the change will be live within 10 minutes.

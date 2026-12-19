@@ -425,6 +425,31 @@ async def test_inspections_page_while_full(settings: Settings) -> None:
     assert [r.camis for r in snap.records] == ["a", "b", "c"]
 
 
+async def test_inspections_hitting_the_page_cap_warns_it_is_truncation(
+    settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Inspections is a 90-day window: a full last page at the cap leaves rows behind."""
+    adapter, client = _adapter(settings, page_size=2, max_pages=2)
+    assert adapter.paging_cap_is_truncation is True
+    url = soda_resource_url(settings, DATASET_INSPECTIONS)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        offset = int(httpx.QueryParams(request.url.query)["$offset"])
+        return httpx.Response(200, json=[_row(f"r{offset + i}") for i in range(2)])
+
+    with caplog.at_level(logging.WARNING, logger="nyc_live.feeds.socrata"):
+        async with client, respx.mock() as mock:
+            route = mock.get(url).mock(side_effect=respond)
+            snap = await adapter.fetch()
+    assert route.call_count == 2
+    assert len(snap.records) == 4
+    warnings = [rec for rec in caplog.records if "stopped paging" in rec.message]
+    assert len(warnings) == 1
+    assert warnings[0].levelno == logging.WARNING
+    assert "increase SODA_MAX_PAGES" in warnings[0].message
+    assert snap.upstream_generated_at is None
+
+
 async def test_inspections_all_unlocated_is_loud(settings: Settings) -> None:
     adapter, client = _adapter(settings)
     url = soda_resource_url(settings, DATASET_INSPECTIONS)

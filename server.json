@@ -1,0 +1,47 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+  "name": "io.github.arinze-okigbo/nyc-live",
+  "description": "Live NYC civic data for agents: transit, Citi Bike, 311, weather, cameras, history.",
+  "version": "0.1.0",
+  "repository": {
+    "url": "https://github.com/arinze-okigbo/nyc-live",
+    "source": "github",
+    "subfolder": "packages/nyc-mcp"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "nyc-mcp",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "MTA_BUS_TIME_API_KEY",
+          "description": "Optional MTA Bus Time API key. Without it the mta_bus feed reports not_configured.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "NY511_API_KEY",
+          "description": "Optional 511NY API key, issued by NYSDOT on approval of a Data Feed Request. Without it the ny511 feeds report not_configured.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "SOCRATA_APP_TOKEN",
+          "description": "Optional NYC Open Data app token. Only raises rate limits.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "NYC_LIVE_USER_AGENT",
+          "description": "Descriptive User-Agent with a contact address. weather.gov rejects requests without one.",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

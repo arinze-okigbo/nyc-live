@@ -1,0 +1,61 @@
+Installed 69 packages in 14ms
+                             with transport 'stdio'                             
+connected in 5.4s: nyc-live, 36 tools
+prompts: ['morning_brief', 'commute_check', 'event_scout', 'whats_happening']
+
+== city_now (7.7s) ==
+ - Weather: 5 C; active NWS alerts: 0.
+ - Subway: 871 trains active, 35 active alerts, most affected routes: 6, 7, F.
+ - Commuter rail: LIRR 177 trips (median published delay 0 s), Metro-North 214 trips (median published delay 120 s), 6 commuter-rail alerts.
+ - Ferry: 50 trips active.
+ - Citi Bike: 31948 bikes and 35647 docks available across 2485 stations, 212 empty.
+ - 311: 10441 requests in the newest 24 h of published data (top: Illegal Parking, 1759); data runs 38.9 h behind.
+ - Collisions on 2026-12-14 (newest published day): 209 crashes, 127 injured, 0 killed.
+ - Events: 115 permitted events in progress, 35 later today.
+ sections: 13 | missing: 0 | provenance entries: 30
+ sample provenance: {'feed': 'weather', 'status': 'fresh', 'fetched_at': '2026-12-17T22:50:05.804738Z', 'stale_after': '2026-12-17T22:55:05.804738Z', 'records': None}
+ counts: {'weather': 0, 'subway': 871, 'rail': 391, 'ferry': 50, 'citibike': 2485, 'nyc311': 10441, 'collisions': 209, 'events': 115, 'closures': 1364, 'elevators': 31, 'air': 5}
+
+== is_it_unusual (11.4s) ==
+ - Cannot tell yet: no metric has a baseline. 19 current value(s) lacked enough history (need 6 same-slot samples); collectors and backfill build it.
+ sections: 21 | missing: 0 | provenance entries: 168
+  + Exception Group Traceback (most recent call last):
+  |   File "/tmp/claude-0/s/313220217634/scratchpad/stranger.py", line 30, in <module>
+  |     asyncio.run(main(sys.argv[1:]))
+  |   File "/usr/lib/python3.12/asyncio/runners.py", line 194, in run
+  |     return runner.run(main)
+  |            ^^^^^^^^^^^^^^^^
+  |   File "/usr/lib/python3.12/asyncio/runners.py", line 118, in run
+  |     return self._loop.run_until_complete(task)
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "/usr/lib/python3.12/asyncio/base_events.py", line 687, in run_until_complete
+  |     return future.result()
+  |            ^^^^^^^^^^^^^^^
+  |   File "/tmp/claude-0/s/313220217634/scratchpad/stranger.py", line 8, in main
+  |     async with stdio_client(params) as (r, w):
+  |   File "/usr/lib/python3.12/contextlib.py", line 231, in __aexit__
+  |     await self.gen.athrow(value)
+  |   File "/home/user/nyc-live/.venv/lib/python3.12/site-packages/mcp/client/stdio.py", line 201, in stdio_client
+  |     async with anyio.create_task_group() as tg:
+  |   File "/home/user/nyc-live/.venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py", line 847, in __aexit__
+  |     raise BaseExceptionGroup(
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Exception Group Traceback (most recent call last):
+    |   File "/home/user/nyc-live/.venv/lib/python3.12/site-packages/mcp/client/stdio.py", line 205, in stdio_client
+    |     yield read_stream, write_stream
+    |   File "/tmp/claude-0/s/313220217634/scratchpad/stranger.py", line 9, in main
+    |     async with ClientSession(r, w) as s:
+    |   File "/home/user/nyc-live/.venv/lib/python3.12/site-packages/mcp/client/session.py", line 514, in __aexit__
+    |     result = await self._task_group.__aexit__(exc_type, exc_val, exc_tb)
+    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |   File "/home/user/nyc-live/.venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py", line 847, in __aexit__
+    |     raise BaseExceptionGroup(
+    | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+    +-+---------------- 1 ----------------
+      | Traceback (most recent call last):
+      |   File "/tmp/claude-0/s/313220217634/scratchpad/stranger.py", line 28, in main
+      |     print(" sample provenance:", {k: p.get(k) for k in ("feed", "status", "fetched_at", "stale_after", "records")})
+      |                                      ^^^^^
+      | AttributeError: 'str' object has no attribute 'get'
+      +---

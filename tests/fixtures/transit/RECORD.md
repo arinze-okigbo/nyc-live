@@ -252,3 +252,79 @@ EOF
 
 If a station moves or is renamed upstream, update the expected coordinates in
 `tests/feeds/test_accessibility.py` to the new real rows; do not edit the zip by hand.
+
+## Trip-refresh pair (`trip-refresh-gtfs-g-t0.pb`, `trip-refresh-gtfs-g-t1.pb`)
+
+Two real `nyct%2Fgtfs-g` responses fetched 2026-12-17 at 18:35:31 and 18:39:06 UTC
+(FeedHeader timestamps 1797532521 and 1797532744), used by
+`tests/feeds/test_transit_trip_cache.py`. Each was trimmed by keeping every entity
+(trip_update and vehicle) for a chosen set of trip_ids, nothing else edited:
+
+* both files: the first three trip_ids present in both responses
+  (`078150_G..S`, `078550_G..S14R`, `079250_G..S14R`);
+* t0 only: trips that had left the feed by t1 (`077750_G..S14R`, `078400_G..N14R`);
+* t1 only: the trip that joined the feed after t0 (`087750_G..S14R`).
+
+Re-record by fetching the slug twice a few minutes apart with the curl line in step 1
+and keeping the entities of those three groups of trip_ids.
+
+## Empty-`trainno` outages (`nyct_ene_empty_trainno.json`, `gtfs_subway_ene_new_dorp_stops.zip`)
+
+Recorded 2026-12-17 at 18:49 UTC for the `test_live_elevator_outages` drift. The live
+`nyct%2Fnyct_ene.json` response (HTTP 200, 60,019 bytes, 145 rows, 124 upcoming / 21
+active) had exactly **2 rows with `trainno: ""`**: `EL787` and `EL788`, both at
+`New Dorp` (Staten Island Railway), both `isupcomingoutage: "Y"` overnight inspections
+(12/17/2026 10:00 PM to 12/18/2026 06:00 AM). They were the only SIR rows in the payload.
+`nyct_ene_empty_trainno.json` is those 2 rows, whole and verbatim, re-serialised with
+`json.dumps(indent=2)`; nothing else is kept.
+
+`gtfs_subway_ene_new_dorp_stops.zip` is the section-3 trimming recipe applied to parent
+station `S22` only (3 stops, 2 trips, 2 stop_times, route `SI`), from
+`https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip` (Last-Modified 28 Oct 2026).
+`S22` is the only GTFS stop named "New Dorp".
+
+```bash
+curl -fsS -H "User-Agent: $UA" "$BASE/nyct%2Fnyct_ene.json" -o /tmp/nyct_ene.full.json
+curl -fsS -H "User-Agent: $UA" https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip -o /tmp/gtfs_subway.zip
+uv run python - <<'PY'
+import csv, io, json, zipfile
+from pathlib import Path
+out = Path("tests/fixtures/transit")
+full = json.loads(Path("/tmp/nyct_ene.full.json").read_text())
+kept = [r for r in full if not r["trainno"].strip()]
+(out / "nyct_ene_empty_trainno.json").write_text(json.dumps(kept, indent=2) + "\n")
+print(len(kept), "of", len(full), "rows")
+src = zipfile.ZipFile("/tmp/gtfs_subway.zip")
+PARENTS = ["S22"]
+def rows(name):
+    with src.open(name) as f:
+        r = csv.reader(io.TextIOWrapper(f, encoding="utf-8-sig", newline="")); return next(r), list(r)
+s_hdr, s_rows = rows("stops.txt")
+keep_stops = [r for r in s_rows if r[0] in PARENTS or r[s_hdr.index("parent_station")] in PARENTS]
+keep_ids = {r[0] for r in keep_stops}
+t_hdr, t_rows = rows("trips.txt")
+trip_route = {r[t_hdr.index("trip_id")]: r[t_hdr.index("route_id")] for r in t_rows}
+st_hdr, st_rows = rows("stop_times.txt")
+ti, si = st_hdr.index("trip_id"), st_hdr.index("stop_id")
+touching = [r for r in st_rows if r[si] in keep_ids]
+chosen, seen = set(), set()
+for r in touching:
+    pair = (trip_route[r[ti]], r[si])
+    if pair not in seen: seen.add(pair); chosen.add(r[ti])
+keep_st = [r for r in touching if r[ti] in chosen]
+keep_trips = [r for r in t_rows if r[t_hdr.index("trip_id")] in chosen]
+def csv_bytes(hdr, rs):
+    buf = io.StringIO(); w = csv.writer(buf, lineterminator="\n"); w.writerow(hdr); w.writerows(rs)
+    return buf.getvalue().encode()
+with zipfile.ZipFile(out / "gtfs_subway_ene_new_dorp_stops.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("feed_info.txt", src.read("feed_info.txt")); z.writestr("agency.txt", src.read("agency.txt"))
+    z.writestr("stops.txt", csv_bytes(s_hdr, keep_stops)); z.writestr("trips.txt", csv_bytes(t_hdr, keep_trips))
+    z.writestr("stop_times.txt", csv_bytes(st_hdr, keep_st))
+print(len(keep_stops), "stops", len(keep_trips), "trips", len(keep_st), "stop_times")
+PY
+```
+
+The empty-trainno rows are transient (an overnight inspection window). Re-recording on
+a day with no such rows yields an empty JSON array, which would break the regression
+test: keep the checked-in file unless the upstream row schema changes, and never
+hand-write a replacement row.

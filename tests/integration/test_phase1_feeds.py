@@ -29,14 +29,16 @@ import pytest
 from nyc_live import smoke
 from nyc_live.config import Settings, get_settings
 from nyc_live.contracts import DEFAULT_TTL, ErrorKind, FeedName
-from nyc_live.feeds import ADAPTER_SPECS
+from nyc_live.feeds import ADAPTER_SPECS, KEY_PENDING_FEEDS
 from nyc_live.http import RateLimiter
 from nyc_live.services import build_services, open_services
 from nyc_live.store import Store
 from tests.integration.conftest import REPO_ROOT, check_envelope
 
 REGISTERED_FEEDS: frozenset[FeedName] = frozenset(spec.feed for spec in ADAPTER_SPECS)
-KEY_GATED: frozenset[FeedName] = frozenset({FeedName.MTA_BUS, FeedName.NY511_CAMERAS})
+KEY_GATED: frozenset[FeedName] = frozenset(
+    {FeedName.MTA_BUS, FeedName.NY511_CAMERAS, FeedName.NY511_EVENTS}
+)
 RETRY_BUDGET_S = 1.0
 """How long a retry of an already-failed feed may take before it is a hang."""
 
@@ -149,6 +151,11 @@ async def test_refresh_all_is_honest_when_every_upstream_is_down(
                     f"{name.value} is key-gated and unset; expected not_configured, "
                     f"got {env.error.kind.value}"
                 )
+                if name in KEY_PENDING_FEEDS:
+                    # 511NY is disabled while its key is unset: left out of health
+                    # entirely (no fetch attempts), still honest on a direct request.
+                    assert name not in health
+                    continue
                 assert not health[name].configured
             else:
                 assert env.error.kind is not ErrorKind.NOT_CONFIGURED

@@ -21,7 +21,9 @@
  * Keyboard: ArrowUp/ArrowDown move a highlight through the open results (aria-
  * activedescendant on #search-input, per index.html's role="combobox" -- see
  * syncHighlight below), Enter selects the highlighted result (or the first one, if
- * none has been highlighted yet), Escape clears -- the results themselves are not real
+ * none has been highlighted yet) but only while the list is visible, Escape clears the
+ * box, and with the box empty Escape clears an active bus-route highlight (the
+ * #bus-route-filter chip's x does the same) -- the results themselves are not real
  * Tab stops (tabindex="-1"), so without this a keyboard-only user could see results but
  * never select one.
  */
@@ -114,28 +116,51 @@ function searchRecordsFor(key) {
   return entry.envelope.records || [];
 }
 
-// subway_arrivals is one row per (trip, stop) pair, so a busy station shows up once per
-// arriving train. A search result should be one per station: keep only the
-// soonest-arriving train for each stop_id, so "station name" maps to exactly one pin to
-// fly to and exactly one detail panel to open (that train's, same as clicking it would).
+// subway_arrivals is one row per (trip, stop) pair, and GTFS gives each platform
+// direction its own stop_id (R16N / R16S), so a busy station used to show up once per
+// arriving train and platform. A search result is one per *station*: rows are grouped by
+// name and proximity (several real stations share a name -- "86 St" is on five lines in
+// three boroughs -- so same-name rows more than STATION_GROUP_M apart stay separate).
+// Each group keeps its soonest-arriving train, which is the record the result flies to
+// and opens, exactly as clicking that train would, plus every route seen there.
+const STATION_GROUP_M = 350;
+
 function searchSubwayResults(query, origin) {
-  const bestByStop = new Map(); // stop_id -> soonest-eta record
+  const groups = []; // { name, lat, lon, routes:Set, best }
+  const byName = new Map(); // lower-cased name -> groups with that name
   for (const record of searchRecordsFor("subway_arrivals")) {
     if (!record.stop_name || record.lat == null || record.lon == null) continue;
-    if (!record.stop_name.toLowerCase().includes(query)) continue;
-    const existing = bestByStop.get(record.stop_id);
-    if (!existing || record.eta_s < existing.eta_s) bestByStop.set(record.stop_id, record);
+    const name = record.stop_name.toLowerCase();
+    if (!name.includes(query)) continue;
+    const sameName = byName.get(name) || [];
+    let group = sameName.find(
+      (g) => haversineDistanceMeters(g.lat, g.lon, record.lat, record.lon) <= STATION_GROUP_M
+    );
+    if (!group) {
+      group = { name: record.stop_name, lat: record.lat, lon: record.lon, routes: new Set(), best: record };
+      sameName.push(group);
+      byName.set(name, sameName);
+      groups.push(group);
+    }
+    group.routes.add(record.route_id);
+    if (record.eta_s < group.best.eta_s) group.best = record;
   }
+  const bestByStop = new Map(groups.map((g, i) => [i, Object.assign({}, g.best, { _group: g })]));
   return sortByDistance(Array.from(bestByStop.values()), origin)
     .slice(0, SEARCH_MAX_RESULTS_PER_KIND)
-    .map((record) => ({
-      kind: "subway",
-      label: record.stop_name,
-      sublabel: `${record.route_id} train · ${Math.round(record.eta_s / 60)} min`,
-      lat: record.lat,
-      lon: record.lon,
-      record,
-    }));
+    .map((entry) => {
+      const { _group: group, ...record } = entry;
+      const routes = Array.from(group.routes).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+      const mins = Math.round(record.eta_s / 60);
+      return {
+        kind: "subway",
+        label: group.name,
+        sublabel: `${routes.join(" ")} · next: ${record.route_id} train ${mins <= 0 ? "arriving now" : `in ${mins} min`}`,
+        lat: record.lat,
+        lon: record.lon,
+        record,
+      };
+    });
 }
 
 function searchCitibikeResults(query, origin) {
@@ -202,6 +227,248 @@ function searchBusRouteResults(query) {
     }));
 }
 
+// ---------------------------------------------------------------------------
+// Subway lines ("A", "L", "7", "SI"): one result per route the live arrivals carry.
+// ---------------------------------------------------------------------------
+//
+// A line is matched on its route id only -- exactly ("a" is the A line), or as a prefix
+// for multi-character ids ("s" also offers SI, GS, FS) -- never as a substring, or every
+// station with an "a" in its name would drag the A line along. Selecting one highlights
+// that route on the map (the same `highlightedRoute` the alerts list drives) and fits
+// the map to its shape when the route-shapes feed is loaded.
+function searchLineResults(query) {
+  const q = query.toUpperCase();
+  const trainsByRoute = new Map();
+  for (const record of searchRecordsFor("subway_arrivals")) {
+    if (!record.route_id) continue;
+    const id = String(record.route_id).toUpperCase();
+    if (!(id === q || (q.length >= 1 && id.length > 1 && id.startsWith(q)))) continue;
+    if (!trainsByRoute.has(record.route_id)) trainsByRoute.set(record.route_id, new Set());
+    trainsByRoute.get(record.route_id).add(record.trip_id);
+  }
+  return Array.from(trainsByRoute.entries())
+    .sort((a, b) => (a[0].toUpperCase() === q ? -1 : b[0].toUpperCase() === q ? 1 : a[0].localeCompare(b[0])))
+    .slice(0, SEARCH_MAX_RESULTS_PER_KIND)
+    .map(([route, trips]) => ({
+      kind: "line",
+      label: `${route} line`,
+      sublabel: `${trips.size} train${trips.size === 1 ? "" : "s"} due in the next 20 min`,
+      route,
+      feedKey: "subway_arrivals",
+    }));
+}
+
+/** [west, south, east, north] of one route's shapes, or null without the shapes feed. */
+function routeShapeBounds(route) {
+  if (typeof subwayShapesEnvelope === "undefined" || !subwayShapesEnvelope) return null;
+  if (subwayShapesEnvelope.status === "error") return null;
+  let west = Infinity;
+  let south = Infinity;
+  let east = -Infinity;
+  let north = -Infinity;
+  for (const shape of subwayShapesEnvelope.records || []) {
+    if (shape.route_id !== route) continue;
+    for (const [lat, lon] of shape.points || []) {
+      if (lon < west) west = lon;
+      if (lon > east) east = lon;
+      if (lat < south) south = lat;
+      if (lat > north) north = lat;
+    }
+  }
+  return Number.isFinite(west) ? [west, south, east, north] : null;
+}
+
+function selectLineResult(result) {
+  if (typeof selectRoute === "function") {
+    if (highlightedRoute !== result.route) selectRoute(result.route);
+  } else {
+    highlightedRoute = result.route;
+    if (typeof renderLayers === "function") renderLayers();
+  }
+  const bounds = routeShapeBounds(result.route);
+  if (map && bounds) {
+    map.fitBounds(
+      [
+        [bounds[0], bounds[1]],
+        [bounds[2], bounds[3]],
+      ],
+      { padding: 48, maxZoom: 14 }
+    );
+  }
+  announceSearch(`${result.route} line highlighted on the map`);
+}
+
+// ---------------------------------------------------------------------------
+// Neighbourhoods: the city's 2020 Neighborhood Tabulation Areas, from
+// GET /api/places/neighborhoods (name, borough, interior point, bbox; the polygons stay
+// on the server). Fetched once, lazily, the first time the search box is focused, so
+// first paint never waits for it. If the feed is down the index stays empty and search
+// simply offers no neighbourhoods; nothing is bundled or guessed.
+// ---------------------------------------------------------------------------
+let searchNeighborhoods = null; // the endpoint's body once loaded (status, fetched_at, list)
+let neighborhoodsRequest = null;
+const NEIGHBORHOOD_RESULT_LIMIT = 5;
+
+function loadSearchNeighborhoods() {
+  if (searchNeighborhoods || neighborhoodsRequest) return;
+  neighborhoodsRequest = fetch("/api/places/neighborhoods", { headers: { accept: "application/json" } })
+    .then((resp) => (resp.ok ? resp.json() : null))
+    .then((body) => {
+      if (body && Array.isArray(body.neighborhoods) && body.neighborhoods.length) {
+        for (const hood of body.neighborhoods) hood.key = searchNormalize(hood.name);
+        searchNeighborhoods = body;
+        // A query typed while the index was loading gets its neighbourhood matches now.
+        const input = el("search-input");
+        if (input && document.activeElement === input && searchNormalize(input.value)) {
+          runAndRenderSearch(input.value);
+        }
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      neighborhoodsRequest = null;
+    });
+}
+
+function searchNeighborhoodResults(query) {
+  if (!searchNeighborhoods || query.length < 2) return [];
+  const hits = [];
+  for (const hood of searchNeighborhoods.neighborhoods) {
+    const at = hood.key.indexOf(query);
+    if (at === -1) continue;
+    // Prefix matches first, then word-start matches ("park" in "Astoria Park"), then the rest.
+    const wordStart = at === 0 || /[\s(\-]/.test(hood.key[at - 1]);
+    hits.push({ hood, rank: at === 0 ? 0 : wordStart ? 1 : 2 });
+  }
+  hits.sort((a, b) => a.rank - b.rank || a.hood.name.localeCompare(b.hood.name));
+  return hits.slice(0, NEIGHBORHOOD_RESULT_LIMIT).map(({ hood }) => ({
+    kind: "neighborhood",
+    label: hood.name,
+    sublabel: `${hood.borough || "NYC"} · NTA ${hood.id}`,
+    hood,
+  }));
+}
+
+function selectNeighborhoodResult(result) {
+  const { hood } = result;
+  if (map && Array.isArray(hood.bbox)) {
+    map.fitBounds(
+      [
+        [hood.bbox[0], hood.bbox[1]],
+        [hood.bbox[2], hood.bbox[3]],
+      ],
+      { padding: 40, maxZoom: 15 }
+    );
+  }
+  announceSearch(`Showing ${hood.name}, ${hood.borough || "New York City"}`);
+}
+
+// ---------------------------------------------------------------------------
+// Boroughs. Borough outlines are not drawn (the polygons stay on the server; see
+// neighbourhoods above for the small index that is served). A borough result applies the existing borough filter and frames the map on the
+// extent of that borough's own loaded records (cameras, 311, restaurant inspections all
+// carry a borough field) -- an extent computed from data, never a hard-coded outline.
+// ---------------------------------------------------------------------------
+const BOROUGH_SEARCH_FIELDS = [
+  ["dot_cameras", "area"],
+  ["nyc_311", "borough"],
+  ["dohmh_inspections", "boro"],
+];
+
+function boroughRecordBounds(borough) {
+  const wanted = borough.toUpperCase();
+  const lons = [];
+  const lats = [];
+  for (const [key, field] of BOROUGH_SEARCH_FIELDS) {
+    for (const record of searchRecordsFor(key)) {
+      if (record.lat == null || record.lon == null) continue;
+      if (typeof record[field] !== "string" || record[field].toUpperCase() !== wanted) continue;
+      lons.push(record.lon);
+      lats.push(record.lat);
+    }
+  }
+  if (lons.length < 3) return null;
+  // Trim the outer 1% each side, so one mis-geocoded row cannot stretch the frame.
+  lons.sort((a, b) => a - b);
+  lats.sort((a, b) => a - b);
+  const cut = Math.floor(lons.length * 0.01);
+  return [lons[cut], lats[cut], lons[lons.length - 1 - cut], lats[lats.length - 1 - cut]];
+}
+
+function searchBoroughResults(query) {
+  if (typeof BOROUGHS === "undefined") return [];
+  return BOROUGHS.filter((name) => name.toLowerCase().startsWith(query)).map((name) => ({
+    kind: "borough",
+    label: name,
+    sublabel:
+      selectedBorough === name
+        ? "borough filter on · select to clear"
+        : "filter cameras, 311 and restaurant grades to this borough",
+    borough: name,
+  }));
+}
+
+function selectBoroughResult(result) {
+  const clearing = selectedBorough === result.borough;
+  if (typeof setSelectedBorough === "function") setSelectedBorough(clearing ? "all" : result.borough);
+  if (clearing) {
+    announceSearch("Borough filter cleared");
+    return;
+  }
+  const bounds = boroughRecordBounds(result.borough);
+  if (map && bounds) {
+    map.fitBounds(
+      [
+        [bounds[0], bounds[1]],
+        [bounds[2], bounds[3]],
+      ],
+      { padding: 40, maxZoom: 13 }
+    );
+  }
+  announceSearch(`Borough filter: ${result.borough}`);
+}
+
+function announceSearch(message) {
+  const node = el("shortcut-status");
+  if (node) node.textContent = message;
+}
+
+// Which feed each result kind's data comes from, for the freshness line on each result.
+const SEARCH_KIND_FEED = {
+  line: "subway_arrivals",
+  subway: "subway_arrivals",
+  citibike: "citibike",
+  cameras: "dot_cameras",
+  bus_route: "mta_bus",
+};
+
+/** "live · 12s ago" / "stale · last good 10:42 AM" for a result's feed, from the same
+ * envelope the result was read from. */
+function searchFreshness(kind) {
+  if (kind === "neighborhood") {
+    // Reference geometry (7-day TTL): say where it is from and when it was fetched.
+    const body = searchNeighborhoods;
+    if (!body || !body.fetched_at) return null;
+    const age = typeof ageLabel === "function" ? ageLabel(body.fetched_at) : "";
+    const status = body.status === "fresh" ? "live" : "stale";
+    return { status, text: `NYC Planning NTA 2020 · fetched ${age === "now" ? "just now" : `${age} ago`}` };
+  }
+  const key = SEARCH_KIND_FEED[kind];
+  const entry = key ? state.get(key) : null;
+  const env = entry && entry.envelope;
+  if (!env || !env.fetched_at) return null;
+  const age = typeof ageLabel === "function" ? ageLabel(env.fetched_at) : "";
+  if (env.status === "stale") {
+    const clock = new Date(env.fetched_at).toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: "America/New_York",
+    });
+    return { status: "stale", text: `Stale · last good ${clock}` };
+  }
+  return { status: "live", text: age === "now" ? "Live · just now" : `Live · ${age} ago` };
+}
+
 // Results stay grouped by kind (subway block, then Citi Bike, then cameras, then bus
 // routes) exactly as before -- only the ordering *within* each kind changed, from
 // alphabetical to nearest-first. A single distance-ranked merge across kinds (letting a
@@ -215,7 +482,12 @@ function runSearch(rawQuery) {
   const query = searchNormalize(rawQuery);
   if (!query) return [];
   const origin = currentSearchOrigin();
+  // Lines and boroughs lead: a short query like "a" or "7" is far more often a line
+  // than the first station with that character in its name.
   return [
+    ...searchLineResults(query),
+    ...searchBoroughResults(query),
+    ...searchNeighborhoodResults(query),
     ...searchSubwayResults(query, origin),
     ...searchCitibikeResults(query, origin),
     ...searchCameraResults(query, origin),
@@ -224,10 +496,13 @@ function runSearch(rawQuery) {
 }
 
 const SEARCH_KIND_LABELS = {
-  subway: "Subway",
+  line: "Line",
+  borough: "Borough",
+  neighborhood: "Neighborhood",
+  subway: "Station",
   citibike: "Citi Bike",
-  cameras: "DOT Camera",
-  bus_route: "Bus Route",
+  cameras: "Camera",
+  bus_route: "Bus route",
 };
 
 function searchKindLabel(kind) {
@@ -261,6 +536,13 @@ function syncHighlight() {
   }
 }
 
+// A route bullet in the MTA's own colour, with whichever of dark or white text reads on it.
+function searchBulletStyle(route) {
+  const rgb = ROUTE_COLORS[route] || ROUTE_FALLBACK_COLOR;
+  const ink = typeof contrastInk === "function" ? contrastInk(rgb) : [255, 255, 255];
+  return `background:rgb(${rgb.join(",")});color:rgb(${ink.join(",")})`;
+}
+
 function setSearchExpanded(expanded) {
   const input = el("search-input");
   if (input) input.setAttribute("aria-expanded", expanded ? "true" : "false");
@@ -290,16 +572,25 @@ function renderSearchResults(results, query) {
   } else {
     list.hidden = false;
     list.innerHTML = results
-      .map(
-        (result, index) => `
+      .map((result, index) => {
+        const fresh = searchFreshness(result.kind);
+        const freshHtml = fresh
+          ? `<span class="search-result-fresh" data-status="${fresh.status}">${statusGlyph(fresh.status)}${escapeHtml(fresh.text)}</span>`
+          : "";
+        const bullet =
+          result.kind === "line" && typeof ROUTE_COLORS !== "undefined"
+            ? `<span class="search-line-bullet" style="${searchBulletStyle(result.route)}" aria-hidden="true">${escapeHtml(result.route)}</span>`
+            : "";
+        return `
       <li class="search-result" id="search-result-${index}" role="option" data-index="${index}" tabindex="-1" aria-selected="false">
         <span class="search-result-kind" data-kind="${result.kind}">${searchKindLabel(result.kind)}</span>
         <span class="search-result-text">
-          <span class="search-result-label">${escapeHtml(result.label)}</span>
+          <span class="search-result-label">${bullet}${escapeHtml(result.label)}</span>
           <span class="search-result-sublabel">${escapeHtml(result.sublabel)}</span>
+          ${freshHtml}
         </span>
-      </li>`
-      )
+      </li>`;
+      })
       .join("");
   }
   setSearchExpanded(!list.hidden);
@@ -320,30 +611,97 @@ function enableBusLayer() {
   entry.visible = true;
   const checkbox = el("toggle-mta_bus");
   if (checkbox) checkbox.checked = true;
+  const row = el("layer-mta_bus");
+  if (row) row.classList.add("is-on");
+  // The checkbox was set without a change event, so tell the shareable URL (app.js).
+  if (typeof writeUrlState === "function") writeUrlState();
 }
 
-// The one write site for the shared `highlightedBusRoute` (state.js), mirroring
-// alerts-banner.js's selectRoute(): selecting the already-highlighted route clears it
-// (second selection = revert), selecting a different one replaces it. No flyTo here --
-// unlike the other three kinds, a bus route isn't one point, so the map stays put and
-// busLayer() (map-layers.js) re-renders in place to bring that route's vehicles forward.
+// The write sites for the shared `highlightedBusRoute` (state.js): this one, mirroring
+// alerts-banner.js's selectRoute() -- selecting the already-highlighted route clears it
+// (second selection = revert), selecting a different one replaces it -- and
+// clearBusRouteHighlight() below, behind the visible #bus-route-filter chip and Escape.
+// No flyTo here: unlike the other three kinds, a bus route isn't one point, so the map
+// stays put and busLayer() (map-layers.js) re-renders in place to bring that route's
+// vehicles forward.
 function selectBusRouteResult(result) {
   highlightedBusRoute = highlightedBusRoute === result.route ? null : result.route;
   enableBusLayer();
+  syncBusRouteFilterIndicator();
   if (typeof renderLayers === "function") renderLayers();
+}
+
+// Clears the bus-route highlight and re-renders the bus layer at its default styling.
+// Returns whether there was anything to clear, so keyboard callers know whether they
+// consumed the key.
+function clearBusRouteHighlight() {
+  if (!highlightedBusRoute) return false;
+  highlightedBusRoute = null;
+  syncBusRouteFilterIndicator();
+  if (typeof renderLayers === "function") renderLayers();
+  return true;
+}
+
+// The visible half of highlightedBusRoute: without it, dimmed buses are a filter the user
+// cannot see the cause of or undo. Shows "Bus route <label>" with a clear (x) control
+// while a route is highlighted, hidden otherwise. Called from every write site above.
+function syncBusRouteFilterIndicator() {
+  const chip = el("bus-route-filter");
+  const label = el("bus-route-filter-label");
+  if (!chip || !label) return;
+  if (!highlightedBusRoute) {
+    chip.hidden = true;
+    label.textContent = "";
+    return;
+  }
+  label.textContent = highlightedBusRoute;
+  chip.hidden = false;
+}
+
+// Escape clears the bus-route highlight, but only when nothing nearer the user claims the
+// key first: the shortcuts overlay and the detail panel (both closed by app.js's own
+// Escape handling), and a search box that still has text or open results (search.js's
+// input handler clears that). Registered in the capture phase so it sees the panel and
+// overlay state *before* app.js's bubble-phase handler closes either of them, and so
+// one press dismisses at most one thing, topmost first.
+function handleBusRouteEscape(ev) {
+  if (ev.key !== "Escape" || ev.defaultPrevented || !highlightedBusRoute) return;
+  const overlay = el("shortcuts-overlay");
+  if (overlay && !overlay.hidden) return;
+  const panel = el("detail-panel");
+  if (panel && !panel.hidden && panel.classList.contains("is-open")) return;
+  const input = el("search-input");
+  const results = el("search-results");
+  if (ev.target === input && (input.value || (results && !results.hidden))) return;
+  if (clearBusRouteHighlight()) ev.preventDefault();
 }
 
 // Same handoff handleMapClick (detail-panel.js) already uses for a clicked marker: look
 // the record's kind up in the shared DETAIL_BUILDERS table rather than building a
 // bespoke subway/citibike/camera detail view just for search results.
 function selectSearchResult(result) {
+  // On a phone the result is on the map, behind the sheet: drop the sheet to peek
+  // (layout.js; a no-op on desktop and when layout.js is absent).
+  if (typeof setSheetSnap === "function") setSheetSnap("peek");
   if (result.kind === "bus_route") {
     selectBusRouteResult(result);
     clearSearch();
     return;
   }
-  if (map) {
-    map.flyTo({ center: [result.lon, result.lat], zoom: SEARCH_FLYTO_ZOOM });
+  if (result.kind === "line") {
+    selectLineResult(result);
+    clearSearch();
+    return;
+  }
+  if (result.kind === "borough") {
+    selectBoroughResult(result);
+    clearSearch();
+    return;
+  }
+  if (result.kind === "neighborhood") {
+    selectNeighborhoodResult(result);
+    clearSearch();
+    return;
   }
   // clearSearch() below tears down the clicked <li> immediately, so it can't survive as
   // the detail panel's focus-restoration target (detail-panel.js's panelTriggerElement)
@@ -354,27 +712,57 @@ function selectSearchResult(result) {
   panelFocusFallback = el("search-input");
   const builder = DETAIL_BUILDERS[result.kind];
   if (builder) builder(result.record);
+  // After the drawer opens: it sets the camera padding (app.js's padMapForDrawer), so
+  // this flight lands the result in the visible part of the map, not under the drawer.
+  if (map) {
+    map.flyTo({ center: [result.lon, result.lat], zoom: SEARCH_FLYTO_ZOOM });
+  }
   clearSearch();
 }
 
 function clearSearch() {
   const input = el("search-input");
   if (input) input.value = "";
+  dismissSearchResults();
+}
+
+// Hides the dropdown AND disarms it: the results array, the keyboard highlight and any
+// pending debounced search all go, so a later Enter can never select a row the user can
+// no longer see (and a debounce that was already queued when they clicked away cannot
+// pop the list back open behind their back). The typed text stays in the box; focusing
+// it again re-runs the search and shows fresh results (see initSearch's focus handler).
+function dismissSearchResults() {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = null;
+  }
   currentSearchResults = [];
   highlightedResultIndex = -1;
   renderSearchResults([], "");
+}
+
+// Whether the dropdown is actually showing selectable results right now. Enter acts
+// only when this is true.
+function searchResultsVisible() {
+  const list = el("search-results");
+  return Boolean(list) && !list.hidden && currentSearchResults.length > 0;
+}
+
+function runAndRenderSearch(rawQuery) {
+  currentSearchResults = runSearch(rawQuery);
+  // A fresh set of results has no highlight yet -- always start from "nothing
+  // selected" rather than carrying an index over from the previous query, which
+  // could silently point at an unrelated row (or past the end of a shorter list).
+  highlightedResultIndex = -1;
+  renderSearchResults(currentSearchResults, searchNormalize(rawQuery));
 }
 
 function handleSearchInput(ev) {
   const rawQuery = ev.target.value;
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
   searchDebounceTimer = setTimeout(() => {
-    currentSearchResults = runSearch(rawQuery);
-    // A fresh set of results has no highlight yet -- always start from "nothing
-    // selected" rather than carrying an index over from the previous query, which
-    // could silently point at an unrelated row (or past the end of a shorter list).
-    highlightedResultIndex = -1;
-    renderSearchResults(currentSearchResults, searchNormalize(rawQuery));
+    searchDebounceTimer = null;
+    runAndRenderSearch(rawQuery);
   }, SEARCH_DEBOUNCE_MS);
 }
 
@@ -403,19 +791,21 @@ function initSearch() {
       return;
     }
     if (ev.key === "ArrowDown") {
-      if (!currentSearchResults.length) return;
+      if (!searchResultsVisible()) return;
       ev.preventDefault(); // don't let the caret jump to the end of the input's text
       moveHighlight(1);
       return;
     }
     if (ev.key === "ArrowUp") {
-      if (!currentSearchResults.length) return;
+      if (!searchResultsVisible()) return;
       ev.preventDefault();
       moveHighlight(-1);
       return;
     }
     if (ev.key === "Enter") {
-      if (!currentSearchResults.length) return;
+      // Only a result the user can see: after a click-away the list is hidden and
+      // disarmed, and Enter must not open whatever used to be first in it.
+      if (!searchResultsVisible()) return;
       ev.preventDefault(); // no surrounding <form> to submit, but stay explicit
       const index = highlightedResultIndex === -1 ? 0 : highlightedResultIndex;
       selectSearchResult(currentSearchResults[index]);
@@ -424,10 +814,32 @@ function initSearch() {
   results.addEventListener("click", handleSearchResultClick);
   // Clicking anywhere outside the search box dismisses an open results list, the same
   // "click away closes it" convention the detail panel's own Escape handling implies.
+  // Dismissing disarms too (dismissSearchResults), not just hides.
   document.addEventListener("click", (ev) => {
     if (ev.target === input || results.contains(ev.target)) return;
-    if (!results.hidden) renderSearchResults([], "");
+    dismissSearchResults();
   });
+  // Keyboard click-away: Tab/Shift+Tab out of the search box (input + list). Watched on
+  // the wrapper so focus moving between the input and a result <li> (tabindex="-1",
+  // focusable by mouse, focused on mousedown before its click lands) never counts.
+  // relatedTarget is where focus is going; a null one (a click on something
+  // unfocusable, e.g. the map canvas) is left to the click handler above.
+  const box = input.closest(".search-box") || input.parentElement;
+  box.addEventListener("focusout", (ev) => {
+    const next = ev.relatedTarget;
+    if (next && !box.contains(next)) dismissSearchResults();
+  });
+  // Coming back to a box that still holds text re-runs the search over current data
+  // and shows the results again, so a dismissed list is one click/Tab away, never armed
+  // while invisible.
+  input.addEventListener("focus", () => {
+    loadSearchNeighborhoods();
+    if (searchNormalize(input.value) && results.hidden) runAndRenderSearch(input.value);
+  });
+  const clearButton = el("bus-route-filter-clear");
+  if (clearButton) clearButton.addEventListener("click", () => clearBusRouteHighlight());
+  document.addEventListener("keydown", handleBusRouteEscape, true);
+  syncBusRouteFilterIndicator();
 }
 
 if (document.readyState === "loading") {

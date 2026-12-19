@@ -26,13 +26,15 @@ from __future__ import annotations
 
 import os
 import socket
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
+from fastapi import FastAPI
 
 from nyc_live.config import Settings
 from nyc_live.contracts import (
@@ -178,6 +180,30 @@ def services(
         svc.store.close()
 
 
+@asynccontextmanager
+async def asgi_client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+    """Drive a real ASGI app (lifespan included) on the CALLER's running event loop.
+
+    Use this, not `starlette.testclient.TestClient`, whenever the test itself owns an
+    `httpx.AsyncClient` (e.g. a `Services` it built) and must `await ....aclose()` it.
+    `TestClient` runs the app on a private anyio portal loop in another thread and closes
+    that loop on exit, so every keep-alive connection the outbound client pooled while
+    serving a request is bound to a dead loop; closing it later from the pytest-asyncio
+    loop raises `RuntimeError: Event loop is closed` (asyncio's transport.close() ->
+    loop.call_soon on the portal loop). Here the app's lifespan, every request, the
+    outbound connections and the caller's `aclose()` all share one loop.
+    """
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+            trust_env=False,
+        ) as client,
+    ):
+        yield client
+
+
 def child_env(
     *, duckdb_path: Path, data_dir: Path, dead_proxy_port: int, extra: dict[str, str] | None = None
 ) -> dict[str, str]:
@@ -212,9 +238,15 @@ def check_envelope(payload: dict[str, Any], *, feed: FeedName | None = None) -> 
         no error is only legal for a feed that really returned zero records, so we
         additionally require `total_before_filter` to be present on non-error results.
     """
-    assert set(payload) == ENVELOPE_KEYS, (
-        f"envelope keys {sorted(set(payload) ^ ENVELOPE_KEYS)} differ from contracts.Envelope"
+    # One documented additive key: a deprecated tool (query_warehouse, Phase 3) carries a
+    # `deprecation` notice beside the unchanged Envelope keys.
+    keys = set(payload) - {"deprecation"}
+    assert keys == ENVELOPE_KEYS, (
+        f"envelope keys {sorted(keys ^ ENVELOPE_KEYS)} differ from contracts.Envelope"
     )
+    if "deprecation" in payload:
+        notice = payload["deprecation"]
+        assert notice.get("replacement") and notice.get("removal_version"), notice
     status = payload["status"]
     assert status in {"fresh", "stale", "error"}, f"illegal envelope status {status!r}"
     if feed is not None:

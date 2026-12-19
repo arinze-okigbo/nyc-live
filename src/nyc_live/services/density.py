@@ -48,7 +48,7 @@ _FRAMES_CTE = f"""
         SELECT camera_id, ts,
                SUM(CASE WHEN class = '{_PERSON}' THEN count ELSE 0 END) AS persons,
                SUM(CASE WHEN class IN ({_VEHICLE_SQL_LIST}) THEN count ELSE 0 END) AS vehicles
-        FROM density_samples
+        FROM {{relation}}
         WHERE ts >= ? AND ts < ? {{camera_filter}}
         GROUP BY camera_id, ts
     )
@@ -95,7 +95,8 @@ def _no_samples(window_start: datetime, window_end: datetime) -> Envelope[Camera
     return _error(
         "nyc-vision has not produced density samples yet "
         f"(no density_samples rows between {window_start:%Y-%m-%d %H:%M:%SZ} and "
-        f"{window_end:%Y-%m-%d %H:%M:%SZ}); run `just vision run` to start the detector",
+        f"{window_end:%Y-%m-%d %H:%M:%SZ}); the nyc-dash density sampler writes them every "
+        "few minutes when it has a model (NYC_DASH_DENSITY), or run `just vision run`",
         ErrorKind.NOT_CONFIGURED,
     )
 
@@ -200,7 +201,7 @@ def density_now(
     t = now or now_utc()
     start = t - window
     fallback = {c.id: c for c in cameras}
-    sql, params = _bind(_NOW_SQL, start, t, camera_id=camera_id)
+    sql, params = _bind(_NOW_SQL, store, start, t, camera_id=camera_id)
     try:
         rows = store.execute(sql, params)
     except Exception as exc:
@@ -245,7 +246,7 @@ def density_history(
     t = now or now_utc()
     start = t - window
     fallback = {c.id: c for c in cameras}
-    sql, params = _bind(_HISTORY_SQL, start, t, camera_id=camera_id)
+    sql, params = _bind(_HISTORY_SQL, store, start, t, camera_id=camera_id)
     params.append(int(bucket.total_seconds()))
     try:
         rows = store.execute(sql, params)
@@ -314,12 +315,13 @@ def camera_density_history(
 
 
 def _bind(
-    template: str, start: datetime, end: datetime, *, camera_id: str | None
+    template: str, store: Store, start: datetime, end: datetime, *, camera_id: str | None
 ) -> tuple[str, list[Any]]:
     params: list[Any] = [start, end]
+    relation = store.density_relation()
     if camera_id is not None:
-        sql = template.format(camera_filter="AND camera_id = ?")
+        sql = template.format(camera_filter="AND camera_id = ?", relation=relation)
         params.append(camera_id)
     else:
-        sql = template.format(camera_filter="")
+        sql = template.format(camera_filter="", relation=relation)
     return sql, params

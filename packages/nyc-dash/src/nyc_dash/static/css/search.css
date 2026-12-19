@@ -1,12 +1,13 @@
 /*
- * Sidebar search box + results dropdown (js/search.js). Paired with the "Search" section
- * markup in index.html, placed above the Borough filter in #panel. Reads color tokens
- * from tokens.css; no new colors introduced.
+ * Sidebar search box + results dropdown (js/search.js), the first thing in #panel,
+ * above the tab bar. Every value is a tokens.css custom property; the kind badges'
+ * hues mirror the matching layer's marker colour (layers-panel.css), the one
+ * documented exception.
  */
 
 .search-box {
   position: relative;
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-lg);
 }
 
 #search-input {
@@ -14,40 +15,44 @@
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  height: 36px;
+  padding: 0 var(--space-lg);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--font-size-base);
+  transition: border-color var(--duration-fast) ease;
 }
+#search-input:hover { border-color: color-mix(in srgb, var(--muted) 45%, var(--line)); }
 
 #search-input::placeholder { color: var(--muted); }
-#search-input:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+#search-input:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
 
 /* Absolutely positioned so the dropdown overlays the sections below it (Borough,
    Layers) instead of pushing them down and shifting the whole sidebar while typing. */
 .search-results {
   position: absolute;
-  z-index: 20;
-  top: calc(100% + 4px);
+  z-index: var(--z-overlay);
+  top: calc(100% + var(--space-2xs));
   left: 0;
   right: 0;
   margin: 0;
-  padding: 4px;
+  padding: var(--space-2xs);
   list-style: none;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
   max-height: 280px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .search-result {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 6px;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
@@ -56,29 +61,31 @@
    combobox pattern), so this class is how an ArrowUp/ArrowDown-selected row gets the
    same visible treatment a real :focus-visible would, for a sighted keyboard user. */
 .search-result:hover, .search-result:focus-visible, .search-result.is-active {
-  background: rgba(230, 235, 242, 0.08);
+  background: var(--text-tint);
 }
 
 .search-result-kind {
   flex: 0 0 auto;
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: var(--tracking-md);
   border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  padding: var(--space-3xs) var(--space-sm);
   color: var(--muted);
 }
 
-/* Same per-layer marker colors layers-panel.css uses for the subway_arrivals and
-   citibike layer icons, so a search result's kind badge visually matches its map pin. */
-.search-result-kind[data-kind="subway"] { color: #f4d35e; border-color: #f4d35e; }
-.search-result-kind[data-kind="citibike"] { color: #104281; border-color: #104281; }
-/* Matches layers-panel.css's LAYER_ICON accent for dot_cameras (status-panel.js's
-   MUTED_INK) and mta_bus (subway_arrivals' ROUTE_COLORS fallback), so a search result's
-   kind badge visually matches its map pin, same convention as subway/citibike above. */
-.search-result-kind[data-kind="cameras"] { color: #898781; border-color: #898781; }
-.search-result-kind[data-kind="bus_route"] { color: #f4d35e; border-color: #f4d35e; }
+/* Same per-layer marker colours layers-panel.css uses for each layer's icon, so a
+   search result's kind badge matches its map pin. (Citi Bike was #104281, a navy that
+   measured 1.7:1 on --panel and was effectively invisible; it now uses the layer's own
+   #72a8e2, 6.9:1.) */
+/* Kind badges are neutral: amber is reserved for "live" and the current selection. */
+.search-result-kind[data-kind="subway"] { color: var(--text); border-color: var(--muted); }
+.search-result-kind[data-kind="line"] { color: var(--text); border-color: var(--muted); }
+.search-result-kind[data-kind="borough"] { color: var(--muted); border-color: var(--muted); }
+.search-result-kind[data-kind="citibike"] { color: #72a8e2; border-color: #72a8e2; }
+.search-result-kind[data-kind="cameras"] { color: var(--muted); border-color: var(--muted); }
+.search-result-kind[data-kind="bus_route"] { color: #2dbeb4; border-color: #2dbeb4; }
 
 .search-result-text {
   display: flex;
@@ -88,7 +95,7 @@
 
 .search-result-label {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--font-size-base);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -96,16 +103,124 @@
 
 .search-result-sublabel {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-size-2xs);
 }
 
 .search-result-empty {
-  padding: 8px;
+  padding: var(--space-sm);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
-@media (max-width: 480px) {
-  #search-input { padding: 10px; font-size: 14px; }
-  .search-result { padding: 10px 8px; }
+/* Touch widths: 44px rows and a 16px input font (anything smaller makes iOS Safari
+   zoom the page on focus). */
+@media (max-width: 900px) {
+  #search-input { height: var(--tap-target); font-size: var(--font-size-lg); }
+  .search-result { min-height: var(--tap-target); }
 }
+
+/* The bus-route highlight indicator (#bus-route-filter, search.js's
+   syncBusRouteFilterIndicator): a recessed pill under the search box saying which route
+   is highlighted, with a clear control. Kind badge reuses .search-result-kind's
+   bus_route accent so it reads as the same thing the user picked from the dropdown. */
+.bus-route-filter[hidden] { display: none; }
+.bus-route-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: calc(-1 * var(--space-sm)) 0 var(--space-xl);
+  padding: var(--space-2xs) var(--space-2xs) var(--space-2xs) var(--space-sm);
+  background: var(--surface-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-sm);
+  color: var(--muted);
+}
+
+.bus-route-filter-kind {
+  flex: 0 0 auto;
+  font-size: var(--font-size-2xs);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-md);
+  border: 1px solid var(--brand);
+  border-radius: var(--radius-pill);
+  padding: var(--space-3xs) var(--space-sm);
+  color: var(--brand);
+}
+
+.bus-route-filter-label {
+  flex: 0 0 auto;
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+
+.bus-route-filter-note {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bus-route-filter-clear {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font: inherit;
+  font-size: var(--font-size-lg);
+  line-height: var(--leading-none);
+  color: var(--muted);
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: color var(--duration-fast) ease, border-color var(--duration-fast) ease;
+}
+
+.bus-route-filter-clear:hover { color: var(--text); border-color: var(--muted); }
+.bus-route-filter-clear:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+.bus-route-filter-clear:active { transform: translateY(1px); }
+
+@media (prefers-reduced-motion: reduce) {
+  #search-input,
+  .bus-route-filter-clear { transition: none; }
+  .bus-route-filter-clear:active { transform: none; }
+}
+
+@media (max-width: 900px) {
+  .bus-route-filter-clear { width: var(--tap-target); height: var(--tap-target); }
+}
+
+/* Line bullet: the route letter in the MTA's own colour, as on station signage. */
+.search-line-bullet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  margin-right: 6px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: 1px;
+}
+
+/* Freshness of the feed each result was read from: status as glyph + word. */
+.search-result-fresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.search-result-fresh .status-glyph { width: 9px; height: 9px; }
+.search-result-fresh[data-status="live"] .status-glyph { color: var(--fresh); }
+.search-result-fresh[data-status="stale"] .status-glyph { color: var(--stale); }

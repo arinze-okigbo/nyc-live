@@ -53,3 +53,20 @@ def test_the_import_string_resolves() -> None:
     assert {"/api/health", "/api/stream", "/api/{feed}"} <= {
         getattr(r, "path", "") for r in module_level_app.routes
     }
+
+
+def test_record_demo_subcommand(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, capsys: Any
+) -> None:
+    seen: list[Any] = []
+
+    def fake(out: Any) -> dict[str, Any]:
+        seen.append(out)
+        return {"feeds": {"a": {}, "b": {}}, "recorded_at": "2026-01-01T00:00:00+00:00"}
+
+    monkeypatch.setattr(cli, "record_demo", fake)
+    cli.main(["record-demo", "--out", str(tmp_path / "d")])
+    assert str(seen[0]) == str(tmp_path / "d")
+    assert "recorded 2 feeds" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        cli.main(["record-demo"])

@@ -34,12 +34,49 @@ Claude Desktop (`claude_desktop_config.json`):
 }
 ```
 
-Streamable HTTP instead of stdio:
+### One-command stdio (no checkout)
 
 ```sh
-uv run nyc-mcp --http --host 127.0.0.1 --port 8765     # endpoint: http://127.0.0.1:8765/mcp
-claude mcp add --transport http nyc-live http://127.0.0.1:8765/mcp
+uvx --from 'git+https://github.com/arinze-okigbo/nyc-live#subdirectory=packages/nyc-mcp' nyc-mcp
+claude mcp add nyc-live -- uvx --from 'git+https://github.com/arinze-okigbo/nyc-live#subdirectory=packages/nyc-mcp' nyc-mcp
 ```
+
+Needs read access to the repo. From built wheels (`uv build --package nyc-mcp`,
+`uv build --package nyc-live`): `uvx --from nyc_mcp-0.1.0-py3-none-any.whl --with
+nyc_live-0.1.0-py3-none-any.whl nyc-mcp`. The DuckDB file is created under the working
+directory (`./data/`) unless `NYC_LIVE_DUCKDB_PATH` is set.
+
+## Streamable HTTP
+
+```sh
+export NYC_MCP_TOKENS="$(openssl rand -hex 32)"        # comma-separate to allow several
+uv run nyc-mcp --http --host 127.0.0.1 --port 8765     # endpoint: http://127.0.0.1:8765/mcp
+claude mcp add --transport http nyc-live http://127.0.0.1:8765/mcp \
+  --header "Authorization: Bearer $NYC_MCP_TOKENS"
+```
+
+| Setting | Default | Effect |
+|---------|---------|--------|
+| `NYC_MCP_TOKENS` / `--token-file FILE` | none | Bearer tokens (env comma-separated; file one per line, `#` comments). Both are merged. |
+| `NYC_MCP_RATE_LIMIT` | `60/min` | Per-token token bucket (burst 20). Units: `sec`, `min`, `hour`. Over limit: `429` + `Retry-After`. |
+| `NYC_MCP_TOOL_TIMEOUT_S` | `30` | Per-tool-call limit (also applies on stdio). A timeout is a tool error: `tool 'x' timed out after 30s`. |
+
+* A non-loopback `--host` with no token configured refuses to start (exit 2). Loopback with
+  no token starts with a warning and no authentication.
+* Missing or wrong token: `401` with `WWW-Authenticate: Bearer`. Tokens are compared in
+  constant time and never logged.
+* Request bodies over 1 MiB: `413`.
+* `GET /healthz` is unauthenticated and returns only `{"status","version","tools"}`:
+
+```sh
+curl -s http://127.0.0.1:8765/healthz        # {"status": "ok", "version": "0.1.0", "tools": 36}
+curl -s -X POST http://127.0.0.1:8765/mcp \
+  -H "Authorization: Bearer $NYC_MCP_TOKENS" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}'
+```
+
+TLS is not terminated here; put a reverse proxy in front for anything off-host.
 
 Settings come from the environment or `.env` (see `.env.example` at the repo root).
 Nothing is required for the public feeds; `MTA_BUS_TIME_API_KEY` and `NY511_API_KEY`
@@ -97,7 +134,8 @@ reserved for invalid arguments (for example `lat` without `lon`).
 ```
 packages/nyc-mcp/src/nyc_mcp/
   server.py     create_server(services=None) -> FastMCP; all tool definitions
-  __main__.py   `nyc-mcp` console script: --http, --host, --port, --path, --log-level
+  __main__.py   `nyc-mcp` console script: --http, --host, --port, --path, --token-file, --log-level
+  http_guard.py bearer auth, rate limit, body cap, /healthz, tool timeout
 src/nyc_live/services/
   registry.py   build_services / open_services: one httpx client, FeedRegistry, frame source, store
   nearby.py     nearby(envelope, GeoQuery, limit), geo_query(lat, lon, radius_m)
@@ -110,3 +148,5 @@ src/nyc_live/services/
 Tests: `tests/services/` (pure functions over hand-built envelopes and an in-memory
 DuckDB) and `tests/mcp/` (in-process `fastmcp.Client` against `create_server` with fake
 adapters; no network).
+
+<!-- mcp-name: io.github.arinze-okigbo/nyc-live -->

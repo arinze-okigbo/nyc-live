@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -46,13 +46,36 @@ class Settings(BaseSettings):
     citibike_gbfs_root: str = Field(
         default="https://gbfs.citibikenyc.com/gbfs/gbfs.json", alias="NYC_LIVE_CITIBIKE_GBFS_ROOT"
     )
+    # --- contracts 0.2.0 upstreams (all verified live 2026-12-17) ---
+    # LIRR / Metro-North realtime and alerts live under mta_gtfs_base as the slugs
+    # lirr%2Fgtfs-lirr, mnr%2Fgtfs-mnr, camsys%2Flirr-alerts, camsys%2Fmnr-alerts.
+    lirr_static_gtfs_url: str = Field(
+        default="https://rrgtfsfeeds.s3.amazonaws.com/gtfslirr.zip",
+        alias="NYC_LIVE_LIRR_STATIC_GTFS_URL",
+        description="LIRR static GTFS (stops, routes, trips) for joining realtime to names.",
+    )
+    mnr_static_gtfs_url: str = Field(
+        default="https://rrgtfsfeeds.s3.amazonaws.com/gtfsmnr.zip",
+        alias="NYC_LIVE_MNR_STATIC_GTFS_URL",
+        description="Metro-North static GTFS (stops, routes, trips).",
+    )
+    nyc_ferry_gtfs_rt_base: str = Field(
+        default="https://nycferry.connexionz.net/rtt/public/utility/gtfsrealtime.aspx",
+        alias="NYC_LIVE_NYC_FERRY_GTFS_RT_BASE",
+        description="NYC Ferry GTFS-rt; append /tripupdate or /vehicleposition.",
+    )
+    nyc_ferry_static_gtfs_url: str = Field(
+        default="https://nycferry.connexionz.net/rtt/public/resource/gtfs.zip",
+        alias="NYC_LIVE_NYC_FERRY_STATIC_GTFS_URL",
+    )
     ny511_events_url: str = Field(
         default="https://511ny.org/api/getevents",
         alias="NYC_LIVE_NY511_EVENTS_URL",
         description=(
-            "511NY incidents/closures/roadwork. Answers keyless today and ignores the key "
-            "parameter entirely (an invalid key returns a byte-identical 200), so the "
-            "adapter is deliberately not key-gated; NY511_API_KEY is appended when set."
+            "511NY traffic events. Key-gated on NY511_API_KEY since 511ny.org was "
+            "replatformed (~2026-12-09); the legacy default now serves the web app, and the "
+            "adapter fails loud on that HTML. Set this to the feed URL in NYSDOT's developer "
+            "documentation once access is granted (https://511ny.org/help/24)."
         ),
     )
     air_quality_base: str = Field(
@@ -75,9 +98,48 @@ class Settings(BaseSettings):
 
     live_tests: bool = Field(default=False, alias="NYC_LIVE_TESTS")
 
+    density_spool_dir_override: Path | None = Field(
+        default=None,
+        alias="NYC_LIVE_DENSITY_SPOOL_DIR",
+        description=(
+            "Where lock-free density samples are spooled as Parquet (the in-dashboard "
+            "sampler writes here; every reader unions it with `density_samples`). "
+            "Defaults to $NYC_LIVE_DATA_DIR/density_spool."
+        ),
+    )
+
+    metric_spool_dir_override: Path | None = Field(
+        default=None,
+        alias="NYC_LIVE_METRIC_SPOOL_DIR",
+        description=(
+            "Where lock-free metric samples are spooled as Parquet (the in-dashboard metric "
+            "sampler writes here; baseline and history readers union it with "
+            "`metric_samples`). Defaults to $NYC_LIVE_DATA_DIR/metric_spool."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _duckdb_follows_data_dir(self) -> Settings:
+        """Unless NYC_LIVE_DUCKDB_PATH is set, the warehouse lives in NYC_LIVE_DATA_DIR.
+
+        Setting only NYC_LIVE_DATA_DIR used to leave the DuckDB file at ./data, so two
+        processes started from different directories read different warehouses.
+        """
+        if "duckdb_path" not in self.model_fields_set:
+            self.duckdb_path = self.data_dir / "nyc_live.duckdb"
+        return self
+
     @property
     def archive_dir(self) -> Path:
         return self.data_dir / "archive"
+
+    @property
+    def density_spool_dir(self) -> Path:
+        return self.density_spool_dir_override or self.data_dir / "density_spool"
+
+    @property
+    def metric_spool_dir(self) -> Path:
+        return self.metric_spool_dir_override or self.data_dir / "metric_spool"
 
 
 @lru_cache(maxsize=1)

@@ -10,8 +10,9 @@
  * scale keeps the round one and the odd one is expected to round to it when that file
  * migrates -- a <=1px change, never a redesign.
  *
- * Nothing here is theme-switchable: the app is fixed dark chrome over a light
- * basemap by design (there is no light/dark toggle), and the status hues
+ * Nothing here is theme-switchable: the app is fixed dark chrome over a matching,
+ * desaturated dark basemap (OpenFreeMap "dark"), so the live data is the only
+ * saturated thing on screen, and the status hues
  * (--fresh/--stale/--error) were validated for colorblind separation in an earlier
  * cycle -- see the palette comment at the top of js/map-layers.js before touching
  * any of them.
@@ -33,10 +34,15 @@
   /* --- Lines and ink ----------------------------------------------------- */
   --line: #232b38;
   --text: #e6ebf2;
+  /* Muted ink, measured (WCAG 2.x relative luminance): 6.42:1 on --bg, 5.94:1 on
+     --panel, 6.30:1 on --surface-inset. Muted body text must stay >= 4.5:1, so never
+     fade it further with color-mix; use --muted-faint, the floor (4.97:1 on --panel,
+     5.37:1 on --bg), for the quietest text that is still meant to be read. */
   --muted: #8d99ae;
+  --muted-faint: #808b9e;
 
   /* --- Status hues (frozen: CVD-validated, see js/map-layers.js) ---------- */
-  --fresh: #2ecc71;
+  --fresh: #f4d35e; /* "Live" is the one accent (design brief); AQI "good" keeps its own green */
   --stale: #f4a259;
   --error: #ef476f;
 
@@ -60,21 +66,46 @@
      --bg at two alphas, for things drawn on top of the (light) basemap. */
   --overlay-scrim: rgba(16, 20, 26, 0.72);
   --overlay-strong: rgba(16, 20, 26, 0.94);
+  /* The modal backdrop behind the help dialog: a shade deeper than --bg so the map
+     recedes without going fully black. */
+  --overlay-backdrop: rgba(6, 9, 13, 0.62);
+
+  /* --- Brand and mode accents ------------------------------------------------
+     --brand is the wordmark's live dot (and the favicon); it is the same gold as the
+     subway marker in map-layers.js. --demo is the one colour that means "you are not
+     looking at live data": a warm amber, deliberately more saturated and more yellow
+     than --stale (which means "this one feed is behind") so the two never read as the
+     same state. --demo-ink is the text on a solid --demo fill (9.9:1). */
+  --brand: #f4d35e;
+  /* The one accent: amber means "live" and "selected", nothing else (12.6:1 on --bg). */
+  --accent: #f4d35e;
+  --demo: #ffb020;
+  --demo-ink: #1d1503;
+  --demo-tint: rgba(255, 176, 32, 0.14);
+  --demo-line: rgba(255, 176, 32, 0.55);
 
   /* --- Type ---------------------------------------------------------------
-     14px/1.45 is the body; everything else is one of six steps below or one
-     above it. The uppercase label sizes (2xs/xs/sm) always pair with one of the
-     --tracking-* values, since this face gets tight and muddy in small caps. */
+     One scale, five sizes: 11 (overline / caption), 12 (secondary), 14 (body),
+     16 (titles), 22 (the "right now" figures). The older step names are kept as
+     aliases that resolve onto the scale, so no stylesheet renders a size that is
+     off it. The uppercase overline size always pairs with a --tracking-* value. */
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --font-size-2xs: 10px;
+  --font-size-2xs: 11px;
   --font-size-xs: 11px;
   --font-size-sm: 12px;
-  --font-size-md: 13px;
+  --font-size-md: 12px;
   --font-size-base: 14px;
-  --font-size-lg: 15px;
+  --font-size-lg: 16px;
   --font-size-xl: 16px;
+  --font-size-display: 22px;
+  --font-size-figure-sm: 20px; /* the "right now" figures in a phone-width 2x2 grid */
+  /* Reading text has a 16px floor (verdicts, agency headlines, names); labels and
+     provenance lines may sit at 13px because they are high-contrast (>= 5.9:1 in
+     --muted) and never the only place a fact is stated. */
+  --font-size-body: 16px;
+  --font-size-label: 13px;
 
   --leading-none: 1;
   --leading-tight: 1.3;
@@ -89,17 +120,19 @@
   --weight-bold: 700;
 
   /* --- Space --------------------------------------------------------------
-     A 4px rhythm with 2px half-steps at the small end, where icon/text gaps and
-     chip padding actually live. Nothing in this app needs a step above 24px. */
+     An 8px grid with 4px half-steps: 4, 8, 12, 16, 24, 32. --space-3xs (2px) is
+     the one sub-grid value, for hairline nudges inside icons and dots only. The
+     older step names are aliases snapped onto the grid (6 -> 8, 10 -> 8, 20 -> 24). */
   --space-3xs: 2px;
   --space-2xs: 4px;
-  --space-xs: 6px;
+  --space-xs: 8px;
   --space-sm: 8px;
-  --space-md: 10px;
+  --space-md: 8px;
   --space-lg: 12px;
   --space-xl: 16px;
-  --space-2xl: 20px;
+  --space-2xl: 24px;
   --space-3xl: 24px;
+  --space-4xl: 32px;
 
   /* --- Radii --------------------------------------------------------------
      Grows with the size of the box: swatches and key caps at the bottom, list
@@ -135,16 +168,25 @@
   --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
 
   /* --- Focus --------------------------------------------------------------
-     One ring for the whole app, already hand-written identically in three files.
-     Usable as `outline: var(--focus-ring); outline-offset: var(--focus-ring-offset);` */
-  --focus-ring: 2px solid var(--text);
-  --focus-ring-offset: 1px;
+     Focus has its own colour and is never amber (amber is "live"/"selected"): a 2px
+     white ring (18.5:1 on --bg) with a dark halo either side, so it reads over the
+     dark chrome, over light map tiles and over a coloured route bullet alike.
+     Applied globally below with :focus-visible; component rules may restate the ring
+     but get the halo from here. */
+  --focus-color: #ffffff;
+  --focus-halo: #05070a;
+  --focus-ring: 2px solid var(--focus-color);
+  --focus-ring-offset: 2px;
+  --focus-shadow: 0 0 0 2px var(--focus-halo), 0 0 0 6px var(--focus-halo);
 
   /* --- Layout -------------------------------------------------------------
      --tap-target is the touch-target floor the phone breakpoints size controls to. */
   --topbar-h: 48px;
-  --panel-w: 300px;
+  --panel-w: 340px;
   --tap-target: 44px;
+  /* Sidebar tab bar height, and the phone/tablet bottom sheet's handle row. */
+  --tabs-h: 36px;
+  --sheet-handle-h: 24px;
 
   /* --- Stacking -----------------------------------------------------------
      The whole z-index vocabulary of the page, in one place, so a new floating
@@ -165,6 +207,81 @@ html, body {
   background: var(--bg);
   color: var(--text);
   font: var(--font-size-base)/var(--leading-normal) var(--font-sans);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* Figures never jiggle: every number on the page uses tabular numerals. */
+time,
+kbd,
+table,
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* --- Focus (global) -------------------------------------------------------
+   Keyboard focus only (:focus-visible), on everything focusable. The outline carries
+   the ring (it survives forced-colors mode); the box-shadow paints a dark halo inside
+   the 2px offset and outside the ring. */
+:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+  box-shadow: var(--focus-shadow);
+}
+:focus:not(:focus-visible) { outline: none; }
+
+/* --- Status vocabulary (utils.js feedStateMarkHtml) ------------------------
+   Text plus a glyph shape, never colour alone: Live = filled dot, Stale = hollow ring,
+   Down = cross, Awaiting key = dash. */
+.st-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  color: var(--text);
+}
+.st-glyph { position: relative; flex: 0 0 auto; width: 8px; height: 8px; }
+.st-mark[data-st="live"] .st-glyph { border-radius: 50%; background: var(--fresh); }
+.st-mark[data-st="stale"] { color: var(--stale); }
+.st-mark[data-st="stale"] .st-glyph { border-radius: 50%; border: 1.5px solid var(--stale); }
+.st-mark[data-st="down"] { color: var(--error); }
+.st-mark[data-st="down"] .st-glyph::before,
+.st-mark[data-st="down"] .st-glyph::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  top: 3px;
+  height: 2px;
+  background: var(--error);
+  transform: rotate(45deg);
+}
+.st-mark[data-st="down"] .st-glyph::after { transform: rotate(-45deg); }
+.st-mark[data-st="key"] { color: var(--muted); }
+.st-mark[data-st="key"] .st-glyph::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 3px;
+  height: 2px;
+  background: var(--muted);
+}
+
+/* --- Motion -----------------------------------------------------------------
+   Calm by default, still under prefers-reduced-motion: no transitions, no animation,
+   no smooth scrolling. Durations go to ~0 rather than `none` so transitionend and
+   animationend still fire for code that waits on them. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Shared base for every icon() SVG from js/icons.js -- currentColor lets each caller

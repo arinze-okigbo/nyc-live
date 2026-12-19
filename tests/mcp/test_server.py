@@ -24,6 +24,19 @@ from tests.mcp.conftest import (
     make_registry,
 )
 
+SEMANTIC_NAMES = {
+    "city_now",
+    "what_changed",
+    "near_me",
+    "transit_status",
+    "crowd_level",
+    "is_it_unusual",
+    "history_query",
+    "data_catalog",
+    "locate",
+    "resolve_place",
+}
+
 BUS_1 = "NYCT_1001"
 BUS_2 = "NYCT_2002"
 
@@ -56,7 +69,7 @@ async def test_every_tool_is_listed_with_llm_facing_docs(mcp: Client) -> None:
     for name in TOOL_NAMES:
         desc = tools[name].description or ""
         assert len(desc) > 80, name
-        if name != "feed_health":
+        if name not in SEMANTIC_NAMES and not name.startswith("feed_health"):
             assert 'status="error"' in desc, name
     for name in (
         "list_cameras",
@@ -352,14 +365,16 @@ async def test_query_warehouse_reads_timestamptz_rows(mcp: Client, store: Store)
 
 
 async def test_feed_health_lists_every_feed_and_flags_key_gated(mcp: Client) -> None:
-    out = await call(mcp, "feed_health")
+    out = await call(mcp, "feed_health_v0")
     feeds = {h["feed"]: h for h in out["feeds"]}
     assert {"dot_cameras", "mta_subway", "mta_bus", "ny511_cameras", "citibike"} <= set(feeds)
     assert feeds["mta_bus"]["configured"] is False
-    assert feeds["mta_bus"]["status"] == "never_fetched"
+    # Keyless feeds say so up front rather than "never_fetched" (2026-12-19).
+    assert feeds["mta_bus"]["status"] == "error"
+    assert feeds["mta_bus"]["last_error"]["kind"] == "not_configured"
     assert out["store"]["open"] is True and out["store"]["read_only"] is False
     await call(mcp, "citibike_status")
-    out = await call(mcp, "feed_health")
+    out = await call(mcp, "feed_health_v0")
     feeds = {h["feed"]: h for h in out["feeds"]}
     assert feeds["citibike"]["status"] == "fresh" and feeds["citibike"]["record_count"] == 2
 
@@ -414,7 +429,7 @@ async def test_down_feed_is_an_error_envelope_not_empty_success(
         assert env["status"] == "error"
         assert env["error"]["feed"] == "mta_subway"
         # health shows the failure and the telemetry row landed
-        out = await call(mcp, "feed_health")
+        out = await call(mcp, "feed_health_v0")
         feeds = {h["feed"]: h for h in out["feeds"]}
         assert feeds["citibike"]["status"] == "error"
         assert feeds["citibike"]["consecutive_failures"] >= 1

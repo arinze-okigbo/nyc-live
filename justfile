@@ -42,6 +42,9 @@ mcp *ARGS:
 vision *ARGS:
     uv run nyc-vision {{ARGS}}
 
+collect *ARGS:
+    uv run nyc-collect {{ARGS}}
+
 dash *ARGS:
     uv run nyc-dash {{ARGS}}
 

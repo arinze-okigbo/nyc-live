@@ -50,6 +50,16 @@ camera. The runtime pipeline (`CameraFrameSource`) never writes frames to disk.
 
 ## 3. `ny511_events.json` (511NY statewide events, trimmed to 20 real entries)
 
+> **Endpoint retired (checked 2026-12-17).** Since 511ny.org was replatformed
+> (~2026-12-09), `https://511ny.org/api/getevents?format=json` returns
+> `200 text/html` (the 511NY web app shell, `last-modified: Wed, 09 Dec 2026
+> 03:40:28 GMT`), so the command below can no longer reproduce this file. The
+> fixture stays as a real record of the *legacy* shape that the keyed mapping in
+> `ny511.py` still uses. That mapping is unverified against the new feed. The
+> replacement "Traffic events (JSON)" feed is issued only when NYSDOT approves a
+> 511NY Data Feed Request (https://511ny.org/help/24). No new-feed fixture exists.
+> Record one from a real keyed response once access is granted. Never hand-write one.
+
 Recorded 2026-09-09 from the keyless endpoint (no `key` parameter; `format=json`
 is mandatory, a bare `getevents` 404s). The full response was 2,420 events /
 2.9 MB, so it is trimmed to 20 by a deterministic selection rather than a blind

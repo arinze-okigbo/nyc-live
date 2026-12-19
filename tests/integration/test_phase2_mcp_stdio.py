@@ -30,7 +30,7 @@ from fastmcp.client.transports import StdioTransport
 from mcp.types import TextContent
 
 from nyc_live.contracts import DEFAULT_TTL, FeedName
-from nyc_live.feeds import ADAPTER_SPECS
+from nyc_live.feeds import ADAPTER_SPECS, KEY_PENDING_FEEDS
 from nyc_live.store import Store
 from nyc_mcp.server import TOOL_NAMES
 from tests.integration.conftest import (
@@ -256,12 +256,16 @@ async def test_the_warehouse_is_still_intact_after_the_write_attempts(mcp: Clien
 async def test_feed_health_covers_every_registered_feed(mcp: Client) -> None:
     health = (await mcp.call_tool("feed_health", {})).structured_content
     assert isinstance(health, dict)
-    assert set(health) == {"checked_at", "store", "feeds"}
+    # legacy keys unchanged; Phase 3 adds the SemanticAnswer keys beside them
+    assert {"checked_at", "store", "feeds"} <= set(health)
+    assert {"semantic_version", "sections", "provenance"} <= set(health)
     feeds = {f["feed"]: f for f in health["feeds"]}
     # Assert the exact registered set, not a magic count: this is the stronger claim
     # (it catches a feed being swapped, not just dropped) and it does not need editing
     # every time a feed is added, which is how it silently drifted before.
-    assert set(feeds) == {spec.feed.value for spec in ADAPTER_SPECS}, sorted(feeds)
+    # 511NY is disabled (absent from health) while NY511_API_KEY is unset.
+    expected = {s.feed.value for s in ADAPTER_SPECS if s.feed not in KEY_PENDING_FEEDS}
+    assert set(feeds) == expected, sorted(feeds)
     for name, entry in feeds.items():
         assert set(entry) == {
             "feed",
@@ -276,7 +280,7 @@ async def test_feed_health_covers_every_registered_feed(mcp: Client) -> None:
         assert entry["status"] in {"fresh", "stale", "error", "never_fetched"}
         assert entry["ttl_s"] == DEFAULT_TTL[FeedName(name)].total_seconds()
     assert feeds["mta_bus"]["configured"] is False
-    assert feeds["ny511_cameras"]["configured"] is False
+    assert "ny511_cameras" not in feeds  # disabled until NY511_API_KEY is set
 
 
 async def test_invalid_arguments_are_tool_errors_not_envelopes(mcp: Client) -> None:

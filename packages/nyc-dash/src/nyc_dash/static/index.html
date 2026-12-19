@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>nyc-live dashboard</title>
     <!-- Inline SVG favicon, no separate binary asset: a "live pulse" dot (the app's own
          gold subway/live-marker color, #f4d35e, on the same dark chrome background,
@@ -21,8 +21,14 @@
     <link rel="stylesheet" href="/css/search.css" />
     <link rel="stylesheet" href="/css/detail-panel.css" />
     <link rel="stylesheet" href="/css/alerts-banner.css" />
+    <link rel="stylesheet" href="/css/legend.css" />
+    <link rel="stylesheet" href="/css/insights.css" />
+    <link rel="stylesheet" href="/css/hero.css" />
+    <link rel="stylesheet" href="/css/ledger.css" />
+    <link rel="stylesheet" href="/css/layout.css" />
+    <link rel="stylesheet" href="/css/print.css" media="print" />
     <!-- Pinned CDN versions. No API key is used or needed: the basemap style is
-         OpenFreeMap's keyless "liberty" style. -->
+         OpenFreeMap's keyless "dark" style. -->
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
     <script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
     <script defer src="https://unpkg.com/deck.gl@9.0.0/dist.min.js"></script>
@@ -39,121 +45,53 @@
     <script defer src="/js/status-panel.js"></script>
     <script defer src="/js/detail-panel.js"></script>
     <script defer src="/js/search.js"></script>
+    <script defer src="/js/legend.js"></script>
+    <script defer src="/js/hero.js"></script>
+    <script defer src="/js/ledger.js"></script>
+    <script defer src="/js/insights.js"></script>
+    <script defer src="/js/layout.js"></script>
     <script defer src="/js/data-sync.js"></script>
     <script defer src="/js/app.js"></script>
-    <!-- TEMPORARY location for the keyboard-shortcut overlay's styles. Every file under
-         /css is owned by other agents this cycle, so these live here instead; they
-         consume tokens.css custom properties only and define no new color values, so
-         moving this block verbatim into a css/shortcuts.css is a pure cut-and-paste. -->
-    <style>
-      /* [hidden] must win over the flex display below, or the overlay would never hide. */
-      .shortcuts-overlay[hidden] { display: none; }
-      .shortcuts-overlay {
-        position: fixed;
-        inset: 0;
-        z-index: 20;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 24px;
-        background: rgba(6, 9, 13, 0.62);
-      }
-      .shortcuts-dialog {
-        width: min(560px, 100%);
-        max-height: min(78vh, 640px);
-        overflow: auto;
-        padding: 14px 18px 16px;
-        background: var(--panel);
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.75);
-      }
-      .shortcuts-head { display: flex; align-items: center; gap: 10px; }
-      .shortcuts-head h2 {
-        margin: 0;
-        font-size: 13px;
-        font-weight: 600;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-      }
-      .shortcuts-close {
-        margin-left: auto;
-        width: 26px;
-        height: 26px;
-        font-size: 15px;
-        line-height: 1;
-        color: var(--muted);
-        background: none;
-        border: 1px solid var(--line);
-        border-radius: 6px;
-        cursor: pointer;
-      }
-      .shortcuts-close:hover { color: var(--text); }
-      .shortcuts-section-title {
-        margin: 14px 0 4px;
-        font-size: 11px;
-        font-weight: 600;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: var(--muted);
-      }
-      .shortcuts-list { margin: 0; padding: 0; list-style: none; }
-      .shortcuts-list li {
-        display: flex;
-        gap: 12px;
-        align-items: baseline;
-        padding: 5px 0;
-        border-bottom: 1px solid var(--line);
-      }
-      .shortcuts-list li:last-child { border-bottom: none; }
-      .shortcut-keys { flex: 0 0 104px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-      .shortcut-key-sep { font-size: 11px; color: var(--muted); }
-      .shortcut-desc { font-size: 13px; color: var(--text); }
-      .shortcuts-foot { margin: 12px 0 0; font-size: 12px; color: var(--muted); }
-      .shortcuts-dialog kbd,
-      #shortcuts-button kbd {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 11px;
-        color: var(--text);
-        background: var(--bg);
-        border: 1px solid var(--line);
-        border-radius: 4px;
-        padding: 2px 6px;
-      }
-      #shortcuts-button {
-        font: inherit;
-        font-size: 12px;
-        color: var(--muted);
-        background: none;
-        cursor: pointer;
-      }
-      #shortcuts-button:hover { color: var(--text); }
-      #shortcuts-button kbd { padding: 0 4px; margin-left: 2px; }
-      .shortcuts-dialog :focus-visible,
-      #shortcuts-button:focus-visible { outline: 2px solid var(--fresh); outline-offset: 2px; }
-      /* Announcement target for shortcut actions whose only other feedback is visual. */
-      .shortcuts-sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        margin: -1px;
-        padding: 0;
-        overflow: hidden;
-        clip: rect(0 0 0 0);
-        white-space: nowrap;
-        border: 0;
-      }
-    </style>
   </head>
   <body>
+    <!-- Three things in the header, no more: the wordmark, one live-status chip (stream
+         mode plus how many feeds are healthy), and the help button. Weather, AQI and
+         per-feed state live in the sidebar's "Right now" summary and layer list. -->
     <header id="topbar">
-      <h1>nyc-live</h1>
-      <span id="weather-badge" class="badge" data-status="loading">weather: loading…</span>
-      <span id="health-badge" class="badge" data-status="loading">feeds: loading…</span>
-      <span id="connection-badge" class="badge" data-mode="connecting">connecting…</span>
-      <!-- The one always-visible affordance for the whole keyboard layer: without it,
-           `?` (and everything it documents) would be invisible to anyone who doesn't
-           already guess the convention. -->
+      <h1 class="brand"><span class="brand-mark" aria-hidden="true"></span>nyc-live</h1>
+      <!-- Hero strip (hero.js): the NYC clock and one sentence about the city built only
+           from live or stale envelopes, plus how fresh they are. Static text until data. -->
+      <div id="hero" class="hero">
+        <time id="hero-clock" class="hero-clock"></time>
+        <p id="hero-summary" class="hero-summary">Reading the city's feeds…</p>
+      </div>
+      <!-- Demo mode label (layout.js fills it from GET /api `demo`); hidden on live data.
+           A button, so the recorded time and the server's note are one click away. -->
+      <button
+        type="button"
+        id="demo-badge"
+        class="demo-badge"
+        aria-haspopup="dialog"
+        aria-expanded="false"
+        aria-controls="demo-popover"
+        hidden
+      ></button>
+      <div id="demo-popover" class="demo-popover" role="dialog" aria-labelledby="demo-popover-title" hidden>
+        <h2 id="demo-popover-title" class="demo-popover-title">Demo mode: recorded data</h2>
+        <p id="demo-popover-recorded" class="demo-popover-recorded"></p>
+        <p id="demo-popover-note" class="demo-popover-note"></p>
+      </div>
+      <div id="status-chip" class="status-chip">
+        <span id="connection-badge" class="badge" data-mode="connecting">connecting…</span>
+        <span id="health-badge" class="badge" data-status="loading">feeds…</span>
+      </div>
+      <!-- WCAG 2.2.2: one global control that stops every automatic update (hero.js +
+           data-sync.js). Resuming fetches the current data, never the paused state. -->
+      <button type="button" id="pause-button" class="badge pause-button" aria-pressed="false">
+        <span class="pause-button-label">Pause updates</span>
+      </button>
+      <!-- The one always-visible affordance for help, the legend and the whole
+           keyboard layer. -->
       <button
         type="button"
         id="shortcuts-button"
@@ -161,9 +99,9 @@
         aria-haspopup="dialog"
         aria-expanded="false"
         aria-controls="shortcuts-overlay"
-        title="Keyboard shortcuts"
+        title="Help, legend and keyboard shortcuts"
       >
-        shortcuts <kbd aria-hidden="true">?</kbd>
+        <span class="shortcuts-button-label">Help</span> <kbd aria-hidden="true">?</kbd>
       </button>
     </header>
 
@@ -173,101 +111,149 @@
       <div id="map" aria-label="Map of live New York City feeds">
         <div id="map-loading"><span class="spinner"></span> loading map…</div>
         <div id="detail-panel" class="detail-panel" hidden></div>
+        <!-- Legend for the layers currently on (legend.js). -->
+        <div id="map-legend" class="map-legend" hidden></div>
       </div>
       <aside id="panel">
-        <h2>Search</h2>
-        <p class="hint">
-          Find a <b>subway station</b>, <b>Citi Bike dock</b>, or <b>DOT camera</b> by name,
-          or a <b>bus route</b> by number, and jump straight to it on the map.
-        </p>
+        <!-- Phone/tablet bottom-sheet handle (layout.js). Hidden on desktop. Drag it, or
+             press it / use the arrow keys to step between peek, half and full height. -->
+        <button
+          type="button"
+          id="sheet-handle"
+          class="sheet-handle"
+          aria-controls="panel"
+          aria-expanded="false"
+          aria-label="Panel height: peek. Press to expand."
+        ><span class="sheet-grip" aria-hidden="true"></span></button>
         <div class="search-box">
           <input
             type="search"
             id="search-input"
-            placeholder="Search stations, bike docks, cameras, or bus routes…"
-            aria-label="Search subway stations, Citi Bike docks, DOT cameras, or bus routes"
+            placeholder="Search places, stations, lines"
+            aria-label="Search neighborhoods, boroughs, subway lines and stations, Citi Bike docks, DOT cameras, or bus routes"
             autocomplete="off"
             role="combobox"
             aria-expanded="false"
             aria-controls="search-results"
             aria-autocomplete="list"
           />
+          <!-- tabindex="-1": an overflow:auto list is a Tab stop in Chromium by default,
+               but in this combobox focus stays on the input (search.js), so the list
+               itself must not take Tab focus. -->
           <ul
             id="search-results"
             class="search-results"
             role="listbox"
             aria-label="Search results"
+            tabindex="-1"
             hidden
           ></ul>
         </div>
-        <h2>Borough</h2>
-        <p class="hint">
-          Narrows <b>DOT cameras</b>, <b>311 requests</b>, and <b>restaurant inspections</b>
-          to one borough. Subway, camera density, Citi Bike, and buses are unaffected.
-        </p>
-        <div id="borough-filter" class="borough-filter" role="group" aria-label="Filter by borough">
-          <button type="button" class="borough-chip is-active" data-borough="all" aria-pressed="true">All</button>
-          <button type="button" class="borough-chip" data-borough="Manhattan" aria-pressed="false">Manhattan</button>
-          <button type="button" class="borough-chip" data-borough="Brooklyn" aria-pressed="false">Brooklyn</button>
-          <button type="button" class="borough-chip" data-borough="Queens" aria-pressed="false">Queens</button>
-          <button type="button" class="borough-chip" data-borough="Bronx" aria-pressed="false">Bronx</button>
-          <button type="button" class="borough-chip" data-borough="Staten Island" aria-pressed="false">Staten Island</button>
+        <!-- Visible state of a bus-route highlight (state.js's highlightedBusRoute, set by
+             picking a bus-route search result). search.js toggles `hidden`; the x and
+             Escape clear it. -->
+        <div id="bus-route-filter" class="bus-route-filter" role="status" hidden>
+          <span class="bus-route-filter-kind">Bus route</span>
+          <span id="bus-route-filter-label" class="bus-route-filter-label"></span>
+          <span class="bus-route-filter-note">others dimmed</span>
+          <button
+            type="button"
+            id="bus-route-filter-clear"
+            class="bus-route-filter-clear"
+            aria-label="Clear bus route highlight"
+            title="Clear bus route highlight (Esc)"
+          >×</button>
         </div>
-        <h2>Layers</h2>
-        <p class="hint">
-          Each layer shows its own feed status. A <b>stale</b> layer is the last good
-          snapshot (its time is shown); an <b>error</b> layer is hidden entirely — nothing
-          is ever drawn from placeholder data. Click any marker for details; hover for a
-          quick summary.
-        </p>
-        <ul id="layers"></ul>
-        <h2>Legend</h2>
-        <ul class="legend">
-          <li><span class="swatch" style="background:#f4d35e"></span> subway train (next stop)</li>
-          <li><span class="swatch heat"></span> camera density (people + vehicles)</li>
-          <li><span class="swatch" style="background:#d03b3b"></span> 311 service request</li>
-          <li><span class="swatch ramp" style="background:linear-gradient(90deg,#b7d3f6,#104281)"></span>
-            Citi Bike (light = mostly empty, dark = mostly full, grey = no data)</li>
-          <li><span class="swatch" style="background:#898781"></span> DOT camera</li>
-          <li><span class="swatch ramp" style="background:linear-gradient(90deg,#ee352e,#00933c,#b933ad,#0039a6,#ff6319,#fccc0a)"></span>
-            bus (colored by route, same palette as the subway line it parallels;
-            unmatched routes fall back to yellow)</li>
-          <li><span class="swatch" style="background:#f4d35e;opacity:0.35"></span>
-            subway route (background line; click a Service Alerts route chip to
-            highlight that route's path)</li>
-          <li>
-            <span class="swatch" style="background:#2ecc71"></span>A
-            <span class="swatch" style="background:#d97f24"></span>B
-            <span class="swatch" style="background:#ef476f"></span>C
-            <span class="swatch" style="background:#898781"></span>ungraded
-            restaurant inspection grade
-          </li>
-          <li>
-            <span class="swatch" style="background:#d03b3b"></span>major/moderate
-            <span class="swatch" style="background:#d97f24"></span>minor
-            <span class="swatch" style="background:#898781"></span>unranked
-            traffic incident severity (511NY leaves most events unranked)
-          </li>
-          <li>
-            <span class="swatch" style="background:#d03b3b"></span>out now
-            <span class="swatch" style="background:#d97f24"></span>scheduled
-            elevator/escalator outage
-          </li>
-          <li>
-            <span class="swatch" style="background:#2ecc71"></span>good
-            <span class="swatch" style="background:#d97f24"></span>moderate
-            <span class="swatch" style="background:#d03b3b"></span>unhealthy
-            air quality (US EPA AQI band)
-          </li>
-        </ul>
-        <p class="hint" id="updated">no data yet</p>
+
+        <!-- Three tabs below the search box (layout.js drives them): Now, Alerts, Layers.
+             Inactive panels are `hidden`, so they are out of the tab order and the
+             accessibility tree. The selected tab persists as `?tab=` in the URL (the
+             `#zoom/lat/lon` hash belongs to app.js's map deep link and is left alone). -->
+        <div class="panel-tabs" role="tablist" aria-label="Sidebar" id="panel-tabs">
+          <button type="button" role="tab" class="panel-tab" id="tab-now" data-tab="now"
+            aria-selected="true" aria-controls="tabpanel-now" tabindex="0">Now</button>
+          <button type="button" role="tab" class="panel-tab" id="tab-alerts" data-tab="alerts"
+            aria-selected="false" aria-controls="tabpanel-alerts" tabindex="-1">Alerts<span
+              id="tab-alerts-count" class="tab-count" hidden></span></button>
+          <button type="button" role="tab" class="panel-tab" id="tab-layers" data-tab="layers"
+            aria-selected="false" aria-controls="tabpanel-layers" tabindex="-1">Layers</button>
+          <button type="button" role="tab" class="panel-tab" id="tab-feeds" data-tab="feeds"
+            aria-selected="false" aria-controls="tabpanel-feeds" tabindex="-1">Feeds<span
+              id="tab-feeds-count" class="tab-count" hidden></span></button>
+        </div>
+
+        <div class="panel-tabpanel" id="tabpanel-now" role="tabpanel" aria-labelledby="tab-now" tabindex="0">
+          <!-- "Right now": the four numbers a glance at the city wants, each with its own
+               freshness. Filled by status-panel.js (renderNowSummary) from the same
+               envelopes the map draws; a tile whose feed is down says so, never a guess. -->
+          <section class="panel-section" aria-labelledby="now-heading">
+            <h2 id="now-heading">Right now</h2>
+            <div class="now-grid">
+              <div class="now-tile" id="now-trains" data-status="loading">
+                <span class="now-label">Trains running</span>
+                <span class="now-value" id="now-trains-value">–</span>
+                <span class="now-meta" id="now-trains-meta">loading</span>
+              </div>
+              <div class="now-tile" id="now-alerts" data-status="loading">
+                <span class="now-label">Service alerts</span>
+                <span class="now-value" id="now-alerts-value">–</span>
+                <span class="now-meta" id="now-alerts-meta">loading</span>
+              </div>
+              <div class="now-tile" id="now-bikes" data-status="loading">
+                <span class="now-label">Bikes available</span>
+                <span class="now-value" id="now-bikes-value">–</span>
+                <span class="now-meta" id="now-bikes-meta">loading</span>
+              </div>
+              <div id="weather-badge" class="now-tile badge" data-status="loading">
+                <span class="now-label">Weather · air</span>
+                <span class="now-value" id="now-weather-value">–</span>
+                <span class="now-meta" id="now-weather-meta">loading</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- "Anything unusual?" card and trend sparklines from the semantic layer
+               (insights.js, reading /api/semantic/*). -->
+          <section class="panel-section" id="insights-section"></section>
+        </div>
+
+        <div class="panel-tabpanel" id="tabpanel-alerts" role="tabpanel" aria-labelledby="tab-alerts" tabindex="0" hidden>
+          <!-- Service alerts, grouped by line (alerts-banner.js builds the contents). -->
+          <section class="panel-section" id="alerts-section"></section>
+        </div>
+
+        <div class="panel-tabpanel" id="tabpanel-layers" role="tabpanel" aria-labelledby="tab-layers" tabindex="0" hidden>
+          <section class="panel-section" aria-labelledby="layers-heading">
+            <h2 id="layers-heading">Layers</h2>
+            <ul id="layers"></ul>
+            <div class="borough-row">
+              <span class="borough-row-label" id="borough-label">Borough</span>
+              <div id="borough-filter" class="borough-filter" role="group" aria-labelledby="borough-label">
+                <button type="button" class="borough-chip is-active" data-borough="all" aria-pressed="true">All</button>
+                <button type="button" class="borough-chip" data-borough="Manhattan" aria-pressed="false" title="Manhattan">MN</button>
+                <button type="button" class="borough-chip" data-borough="Brooklyn" aria-pressed="false" title="Brooklyn">BK</button>
+                <button type="button" class="borough-chip" data-borough="Queens" aria-pressed="false" title="Queens">QN</button>
+                <button type="button" class="borough-chip" data-borough="Bronx" aria-pressed="false" title="Bronx">BX</button>
+                <button type="button" class="borough-chip" data-borough="Staten Island" aria-pressed="false" title="Staten Island">SI</button>
+              </div>
+            </div>
+          </section>
+        </div>
+        <div class="panel-tabpanel" id="tabpanel-feeds" role="tabpanel" aria-labelledby="tab-feeds" tabindex="0" hidden>
+          <!-- Feed ledger (ledger.js, GET /api/ledger): every feed, its state, records, age,
+               TTL, source and refresh history. A real table: also the print/a11y view. -->
+          <section class="panel-section" id="ledger-section" aria-labelledby="ledger-heading">
+            <h2 id="ledger-heading">Feeds</h2>
+          </section>
+        </div>
+        <p class="panel-foot" id="updated">no data yet</p>
       </aside>
     </main>
 
-    <!-- Keyboard shortcut help. The shell is static markup so it is present (and
-         inspectable) before any script runs; #shortcuts-body is filled at open time by
-         app.js's renderShortcutsBody() so the per-layer digit rows name the layers that
-         actually exist in FEEDS rather than a hardcoded, drift-prone copy of them. -->
+    <!-- Help: how to read the map, the legend, and the keyboard shortcuts. The shell is
+         static markup so it is present before any script runs; #shortcuts-body is filled
+         at open time by app.js's renderShortcutsBody() so the per-layer digit rows name
+         the layers that actually exist in FEEDS. -->
     <div id="shortcuts-overlay" class="shortcuts-overlay" hidden>
       <div
         class="shortcuts-dialog"
@@ -276,12 +262,63 @@
         aria-labelledby="shortcuts-title"
       >
         <div class="shortcuts-head">
-          <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+          <h2 id="shortcuts-title">Help</h2>
           <button type="button" id="shortcuts-close" class="shortcuts-close" aria-label="Close">×</button>
         </div>
+        <h3 class="shortcuts-section-title">Reading the map</h3>
+        <ul class="help-list">
+          <li>Zoomed out, busy layers are summarised: Citi Bike as hexagons shaded by
+            bikes available, 311, outages and incidents as numbered clusters. Click a
+            cluster to zoom in.</li>
+          <li>Past zoom 12 every record is a small dot in its status colour; past 14.5
+            each dot gains its pictogram. Cameras and restaurant grades appear from zoom 12.</li>
+          <li>Hover anything for a summary; click for the full detail panel.</li>
+          <li>Each layer shows its own status: <b>fresh</b>, <b>stale</b> (last good
+            snapshot, with its age) or <b>error</b> (layer hidden, message shown).
+            Nothing is ever drawn from placeholder data.</li>
+          <li>The borough filter narrows DOT cameras, 311 requests and restaurant
+            inspections; other layers have no borough field.</li>
+          <li>Click a line in Service alerts to highlight its route on the map.</li>
+        </ul>
+        <h3 class="shortcuts-section-title">Legend</h3>
+        <ul class="legend">
+          <li><span class="swatch ramp" style="background:linear-gradient(90deg,#ee352e,#00933c,#b933ad,#0039a6,#ff6319,#fccc0a)"></span>
+            subway train (dot at its next stop) and subway route line, in MTA line colours</li>
+          <li><span class="swatch ramp" style="background:linear-gradient(90deg,#0f2a4d,#2f6fb8,#9cc6f2)"></span>
+            Citi Bike: hexagon or dock, brighter = more bikes available</li>
+          <li><span class="swatch" style="background:#d03b3b"></span> 311 service request</li>
+          <li><span class="swatch heat"></span> camera crowd density (people + vehicles)</li>
+          <li><span class="swatch" style="background:#8d99ae"></span> DOT camera (hollow ring = offline)</li>
+          <li><span class="swatch" style="background:#d03b3b"></span>out now
+            <span class="swatch" style="background:#d97f24"></span>scheduled
+            elevator / escalator outage (hollow ring = scheduled)</li>
+          <li><span class="swatch" style="background:#2dbeb4"></span>
+            bus (one teal for every route; search a route to highlight it)</li>
+          <li><span class="swatch" style="background:#d03b3b"></span>major
+            <span class="swatch" style="background:#d97f24"></span>minor
+            <span class="swatch" style="background:#898781"></span>unranked traffic incident (hollow ring = unranked)</li>
+          <li><span class="swatch" style="background:#2ecc71"></span>A
+            <span class="swatch" style="background:#d97f24"></span>B
+            <span class="swatch" style="background:#ef476f"></span>C
+            <span class="swatch" style="background:#898781"></span>ungraded restaurant (grade letter in the disc at street zoom)</li>
+          <li><span class="swatch" style="background:#2ecc71"></span>good
+            <span class="swatch" style="background:#d97f24"></span>moderate
+            <span class="swatch" style="background:#d03b3b"></span>unhealthy air quality (US EPA AQI; the number shows in the disc at street zoom)</li>
+        </ul>
         <div id="shortcuts-body"></div>
+        <!-- Static, not part of app.js's renderShortcutsBody(): layout.js owns these keys.
+             Plain digits already toggle layers (app.js), so the tabs take Shift+digit. -->
+        <h3 class="shortcuts-section-title">Sidebar tabs</h3>
+        <ul class="shortcuts-list" id="shortcuts-tabs">
+          <li><span class="shortcut-keys"><kbd>Shift</kbd><kbd>1</kbd></span><span class="shortcut-desc">Show the Now tab</span></li>
+          <li><span class="shortcut-keys"><kbd>Shift</kbd><kbd>2</kbd></span><span class="shortcut-desc">Show the Alerts tab</span></li>
+          <li><span class="shortcut-keys"><kbd>Shift</kbd><kbd>3</kbd></span><span class="shortcut-desc">Show the Layers tab</span></li>
+          <li><span class="shortcut-keys"><kbd>Shift</kbd><kbd>4</kbd></span><span class="shortcut-desc">Show the Feeds tab</span></li>
+          <li><span class="shortcut-keys"><kbd>P</kbd></span><span class="shortcut-desc">Pause or resume live updates</span></li>
+          <li><span class="shortcut-keys"><kbd>←</kbd><span class="shortcut-key-sep">/</span><kbd>→</kbd></span><span class="shortcut-desc">Move between tabs while a tab has focus (<kbd>Home</kbd> / <kbd>End</kbd> jump to the first / last)</span></li>
+        </ul>
         <p class="shortcuts-foot">
-          Press <kbd>?</kbd> any time to reopen this list, <kbd>Esc</kbd> or a click outside
+          Press <kbd>?</kbd> any time to reopen this, <kbd>Esc</kbd> or a click outside
           to close it. Shortcuts never fire while you are typing in a text field.
         </p>
       </div>

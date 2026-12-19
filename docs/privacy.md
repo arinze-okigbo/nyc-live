@@ -34,10 +34,17 @@ than a hole, and `confidence_mean` and `bbox_area_frac_mean` stay `NULL` on a ze
 The daily Parquet archive (`Store.archive_day`, `NYC_VISION_ARCHIVE`) copies rows of those same
 two tables and nothing else. See `docs/vision.md`.
 
+`nyc-collect` also derives `density.persons` and `density.vehicles` rows in `metric_samples`
+from `density_samples`, per camera and per 2020 neighborhood (NTA), as frame-weighted means with
+the frame count (`docs/upgrade-log.md`, Phase 5). They are aggregates of the counts above and
+carry no imagery. The `crowd_level` answer reports them with a low, medium or high confidence
+and says they are a proxy for crowding, not a headcount.
+
 ## The dashboard
 
 `packages/nyc-dash` never receives a raw frame. It reads `nyc_live.services` only and has no
-frame endpoint: the density layer is `Envelope[CameraDensity]` from
+frame endpoint (its `/api/semantic/*` endpoints return the same aggregate-only answers as the MCP
+tools): the density layer is `Envelope[CameraDensity]` from
 `services/density.py::density_now`, which is per-camera means, maxima and sample counts over
 `density_samples`. The `dot_cameras` layer carries camera metadata (id, name, coordinates,
 online flag, and the public DOT image URL as published by the city) but no image bytes. The

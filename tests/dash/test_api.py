@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from nyc_dash.api import FEED_KEYS, ROUTE_BY_KEY
+from nyc_dash.api import FEED_KEYS, ROUTE_BY_KEY, redact_url
 from nyc_dash.app import CACHEABLE_TTL
 from nyc_live.contracts import DEFAULT_TTL, DensitySample, DetectionClass, FeedName, now_utc
 from nyc_live.store import Store
@@ -23,6 +23,7 @@ ENVELOPE_KEYS = {
     "query",
     "total_before_filter",
     "truncated",
+    "upstream_generated_at",  # contracts 0.2.0: the data's own as-of time (publish lag)
 }
 
 
@@ -233,7 +234,7 @@ def test_density_with_samples_uses_the_service_layer(client: TestClient, store: 
 
 def test_health_reports_every_registered_feed(client: TestClient) -> None:
     body = client.get("/api/health").json()
-    assert set(body) == {"checked_at", "store", "feeds"}
+    assert set(body) == {"checked_at", "store", "feeds", "density_sampler", "metric_sampler"}
     assert body["store"]["open"] is True
     assert body["store"]["read_only"] is False
     feeds = {f["feed"]: f for f in body["feeds"]}
@@ -257,3 +258,27 @@ def test_index_and_assets_are_served(client: TestClient) -> None:
     assert "nyc-live" in index.text
     assert client.get("/js/app.js").status_code == 200
     assert client.get("/css/tokens.css").status_code == 200
+
+
+def test_ledger_lists_every_feed_with_history(client: TestClient) -> None:
+    client.get("/api/subway_alerts")  # one refresh attempt
+    body = client.get("/api/ledger").json()
+    assert body["process_started_at"] and "memory" in body["history_note"]
+    by_feed = {f["feed"]: f for f in body["feeds"]}
+    assert len(by_feed) == len(body["feeds"])
+    alerts = by_feed["mta_subway_alerts"]
+    assert alerts["history"] and alerts["history"][-1]["ok"] in (True, False)
+    assert {"source_url", "stale_after", "upstream_generated_at", "ttl_s"} <= set(alerts)
+
+
+def test_redact_url_masks_key_like_params() -> None:
+    url = "https://511ny.example/api/events?format=json&key=SECRET123&x=1"
+    assert redact_url(url) == "https://511ny.example/api/events?format=json&key=<redacted>&x=1"
+    assert redact_url("https://a.example/x?api_key=abc") == "https://a.example/x?api_key=<redacted>"
+    assert redact_url("https://a.example/x?$$app_token=abc&q=1") == (
+        "https://a.example/x?$$app_token=<redacted>&q=1"
+    )
+    assert redact_url(None) is None
+    assert redact_url("https://gbfs.citibikenyc.com/gbfs/gbfs.json") == (
+        "https://gbfs.citibikenyc.com/gbfs/gbfs.json"
+    )

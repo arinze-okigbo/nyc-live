@@ -21,20 +21,33 @@ from nyc_live.cache import CachedFeed, FeedRegistry
 from nyc_live.config import Settings
 from nyc_live.contracts import (
     DEFAULT_TTL,
+    AirQualityReading,
     BikeStation,
     BusVehicle,
     Camera,
     CameraSource,
+    Collision,
+    ElevatorEquipmentType,
+    ElevatorOutage,
     ErrorKind,
     FeedName,
     FeedUnavailable,
+    NY511Event,
+    NY511Severity,
+    PermittedEvent,
+    RestaurantInspection,
     ServiceRequest,
     Snapshot,
     StopTimeUpdate,
+    StreetClosure,
     SubwayAlert,
     SubwayRouteShape,
     SubwayStop,
     SubwayTrip,
+    TransitAgency,
+    TransitAlert,
+    TransitStopTime,
+    TransitTrip,
     WeatherObservation,
     WeatherReport,
     now_utc,
@@ -307,6 +320,94 @@ def weather(now: datetime) -> list[WeatherReport]:
     ]  # fmt: skip
 
 
+# ----------------------------------------------------------------- Phase 2 feeds
+# Synthetic inputs for exercising tool logic (filtering, borough match, limits, envelope
+# shape). Hand-built, not upstream fixtures, never presented as real data.
+
+
+def phase2_adapters(now: datetime) -> list[StaticAdapter[Any]]:
+    return [
+        StaticAdapter(
+            FeedName.MTA_ELEVATOR_OUTAGES,
+            [
+                ElevatorOutage(
+                    equipment_id="EL1",
+                    equipment_type=ElevatorEquipmentType.ELEVATOR,
+                    station="Times Sq-42 St",
+                    routes=["1", "2", "3"],
+                    lat=TIMES_SQ[0],
+                    lon=TIMES_SQ[1],
+                ),
+                ElevatorOutage(
+                    equipment_id="ES2",
+                    equipment_type=ElevatorEquipmentType.ESCALATOR,
+                    station="Atlantic Av-Barclays Ctr",
+                    routes=["B", "Q"],
+                    is_upcoming=True,
+                ),
+            ],
+        ),
+        StaticAdapter(
+            FeedName.AIR_QUALITY,
+            [AirQualityReading(lat=40.78, lon=-73.97, observed_at=now - timedelta(minutes=30), us_aqi=42, pm2_5=9.5)],
+        ),
+        StaticAdapter(
+            FeedName.DOHMH_INSPECTIONS,
+            [
+                RestaurantInspection(camis="1", dba="Near Diner", boro="Manhattan", inspection_date=now - timedelta(days=9), grade="A", score=7, lat=40.7581, lon=-73.9856),
+                RestaurantInspection(camis="2", dba="Far Diner", boro="Staten Island", inspection_date=now - timedelta(days=30), grade=None, lat=40.58, lon=-74.15),
+            ],
+        ),
+        StaticAdapter(
+            FeedName.NY511_EVENTS,
+            [
+                NY511Event(id="e1", event_type="accidentsAndIncidents", severity=NY511Severity.MAJOR, description="Crash on FDR", roadway="FDR Drive", lat=40.7600, lon=-73.9600),
+                NY511Event(id="e2", event_type="roadwork", description="Lane closure", lat=40.7033, lon=-74.0170),
+            ],
+        ),
+        StaticAdapter(FeedName.LIRR, [_rail_trip(TransitAgency.LIRR, "l1", now)]),
+        StaticAdapter(FeedName.METRO_NORTH, [_rail_trip(TransitAgency.METRO_NORTH, "m1", now)]),
+        StaticAdapter(FeedName.NYC_FERRY, [_rail_trip(TransitAgency.NYC_FERRY, "f1", now), _rail_trip(TransitAgency.NYC_FERRY, "f2", now)]),
+        StaticAdapter(
+            FeedName.COMMUTER_RAIL_ALERTS,
+            [TransitAlert(agency=TransitAgency.LIRR, id="ra1", header="Port Washington Branch delays", routes=["Port Washington"])],
+        ),
+        StaticAdapter(
+            FeedName.COLLISIONS,
+            [
+                Collision(collision_id="c1", crashed_at=now - timedelta(days=3), borough="MANHATTAN", on_street="7 AVENUE", persons_injured=1, lat=40.7585, lon=-73.9850),
+                Collision(collision_id="c2", crashed_at=now - timedelta(days=3), borough="BROOKLYN", on_street="FLATBUSH AVENUE", lat=40.6800, lon=-73.9700),
+                Collision(collision_id="c3", crashed_at=now - timedelta(days=4), borough="BROOKLYN", lat=None, lon=None),
+            ],
+        ),
+        StaticAdapter(
+            FeedName.PERMITTED_EVENTS,
+            [
+                PermittedEvent(event_id="p1", name="Street Fair", borough="Manhattan", starts_at=now + timedelta(hours=2)),
+                PermittedEvent(event_id="p2", name="Parade", borough="Queens", starts_at=now + timedelta(hours=5)),
+                PermittedEvent(event_id="p3", name="Film Shoot", borough="Queens", starts_at=now + timedelta(hours=6)),
+            ],
+        ),
+        StaticAdapter(
+            FeedName.STREET_CLOSURES,
+            [
+                StreetClosure(id="s1", on_street="W 42 St", borough="MANHATTAN", lat=40.7575, lon=-73.9860),
+                StreetClosure(id="s2", on_street="Court St", borough="BROOKLYN", lat=40.6900, lon=-73.9900),
+            ],
+        ),
+    ]  # fmt: skip
+
+
+def _rail_trip(agency: TransitAgency, trip_id: str, now: datetime) -> TransitTrip:
+    return TransitTrip(
+        agency=agency,
+        trip_id=trip_id,
+        route_id="R1",
+        headsign="Penn Station",
+        stop_times=[TransitStopTime(stop_id="NYK", stop_name="Penn Station", arrival=now + timedelta(minutes=5))],
+    )  # fmt: skip
+
+
 @pytest.fixture
 def cam_settings(settings: Settings) -> Settings:
     return settings.model_copy(update={"dot_cameras_base": CAM_BASE, "http_retries": 0})
@@ -341,10 +442,15 @@ def make_registry(
     down: frozenset[FeedName] | set[FeedName] = frozenset(),
     store: Store | None = None,
     bus_records: list[BusVehicle] | None = None,
+    phase2: bool = False,
+    unconfigured: frozenset[FeedName] | set[FeedName] = frozenset(),
 ) -> FeedRegistry:
     """`bus_records=None` (the default) keeps MTA_BUS unconfigured, matching the real
     registry with no `MTA_BUS_TIME_API_KEY` set. Pass `buses()` to exercise the
     configured, real-data path.
+
+    `phase2=True` also registers the Phase 2 feeds (see `phase2_adapters`). Feeds named in
+    `unconfigured` report `is_configured() == False` (any feed); `down` makes any feed fail.
     """
     adapters: list[Any] = [
         StaticAdapter(FeedName.DOT_CAMERAS, cameras()),
@@ -358,6 +464,11 @@ def make_registry(
         StaticAdapter(FeedName.MTA_BUS, bus_records or [], configured=bus_records is not None),
         StaticAdapter(FeedName.NY511_CAMERAS, [], configured=False),
     ]
+    if phase2:
+        adapters.extend(phase2_adapters(now))
+    for a in adapters:
+        if isinstance(a, StaticAdapter) and a.name in unconfigured:
+            a.configured = False
     adapters = [DownAdapter(a.name) if a.name in down else a for a in adapters]
     return FeedRegistry(CachedFeed(a, store=store) for a in adapters)  # fmt: skip
 
@@ -399,4 +510,27 @@ async def mcp_with_bus(services_with_bus: Services) -> AsyncIterator[Client]:
 @pytest.fixture
 async def mcp(server: FastMCP) -> AsyncIterator[Client]:
     async with Client(server) as c:
+        yield c
+
+
+def phase2_services(
+    settings: Settings,
+    client: httpx.AsyncClient,
+    store: Store | None,
+    *,
+    down: frozenset[FeedName] | set[FeedName] = frozenset(),
+    unconfigured: frozenset[FeedName] | set[FeedName] = frozenset(),
+) -> Services:
+    registry = make_registry(
+        now_utc(), down=down, store=store, phase2=True, unconfigured=unconfigured
+    )
+    frames = CameraFrameSource(client=client, settings=settings)
+    return Services(settings=settings, client=client, registry=registry, frames=frames, store=store)
+
+
+@pytest.fixture
+async def mcp_phase2(
+    cam_settings: Settings, client: httpx.AsyncClient, store: Store, mock: respx.MockRouter
+) -> AsyncIterator[Client]:
+    async with Client(create_server(phase2_services(cam_settings, client, store))) as c:
         yield c

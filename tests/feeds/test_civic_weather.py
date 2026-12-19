@@ -31,10 +31,12 @@ from nyc_live.contracts import (
 from nyc_live.feeds.civic import WeatherAdapter
 from nyc_live.feeds.weather import (
     DEFAULT_LOCATIONS,
+    STATIONS_EMPTY_RETRIES,
     Location,
     convert_quantity,
     forecast_temperature_c,
     parse_alerts,
+    select_station,
 )
 from nyc_live.http import make_client
 
@@ -45,6 +47,18 @@ FIXTURE_OBSERVATION = FIXTURES / "weather_observation_latest.json"
 FIXTURE_FORECAST = FIXTURES / "weather_forecast.json"
 FIXTURE_ALERTS_CENTRAL_PARK = FIXTURES / "weather_alerts_central_park.json"
 FIXTURE_ALERTS_JFK = FIXTURES / "weather_alerts_jfk.json"
+# Recorded 2026-12-17 (see RECORD.md, "station selection" section).
+FIXTURE_STATIONS_KEWR_FIRST = FIXTURES / "weather_stations_staten_island_kewr_first.json"
+FIXTURE_STATIONS_KHPN_FIRST = FIXTURES / "weather_stations_westchester_khpn_first.json"
+FIXTURE_ROCKAWAY_POINTS = FIXTURES / "weather_points_rockaway.json"
+FIXTURE_ROCKAWAY_STATIONS_EMPTY = FIXTURES / "weather_stations_rockaway_empty.json"
+FIXTURE_ROCKAWAY_STATIONS = FIXTURES / "weather_stations_rockaway.json"
+FIXTURE_ROCKAWAY_OBSERVATION = FIXTURES / "weather_observation_kjfk_latest.json"
+FIXTURE_ROCKAWAY_FORECAST = FIXTURES / "weather_forecast_rockaway.json"
+FIXTURE_ROCKAWAY_ALERTS = FIXTURES / "weather_alerts_rockaway.json"
+FIXTURE_ROCKAWAY_HOURLY = FIXTURES / "weather_hourly_rockaway.json"
+FIXTURE_HOURLY_CENTRAL_PARK = FIXTURES / "weather_hourly_central_park.json"
+ROCKAWAY = Location("Rockaway", 40.6000, -73.7500)
 
 CENTRAL_PARK = DEFAULT_LOCATIONS[0]
 JFK = DEFAULT_LOCATIONS[2]
@@ -239,12 +253,13 @@ async def test_live_weather_one_report_per_station(settings: Settings) -> None:
 
 
 async def test_replay_weather_fixture(settings: Settings) -> None:
-    points, stations, observation, forecast, alerts = _load_fixtures(
+    points, stations, observation, forecast, alerts, hourly = _load_fixtures(
         FIXTURE_POINTS,
         FIXTURE_STATIONS,
         FIXTURE_OBSERVATION,
         FIXTURE_FORECAST,
         FIXTURE_ALERTS_CENTRAL_PARK,
+        FIXTURE_HOURLY_CENTRAL_PARK,
     )
     stations_url = points["properties"]["observationStations"]
     forecast_url = points["properties"]["forecast"]
@@ -262,6 +277,11 @@ async def test_replay_weather_fixture(settings: Settings) -> None:
         mock.get(forecast_url).mock(return_value=httpx.Response(200, json=forecast))
         mock.get(_alerts_url(settings, CENTRAL_PARK)).mock(
             return_value=httpx.Response(200, json=alerts)
+        )
+        # Hourly is fetched alongside; its own behaviour is covered in
+        # test_civic_weather_hourly.py. Replayed here so the chain is complete.
+        mock.get(points["properties"]["forecastHourly"]).mock(
+            return_value=httpx.Response(200, json=hourly)
         )
         snap = await adapter.fetch()
     assert len(snap.records) == 1
@@ -289,6 +309,134 @@ async def test_replay_weather_alerts_fixture_real_active_alert(settings: Setting
     assert alert.effective.tzinfo is not None
     assert alert.expires is not None and alert.expires.tzinfo is not None
     assert alert.headline is not None and "Rip Current" in alert.headline
+
+
+# ---------------------------------------------------------------------------
+# station selection (real recorded station lists, 2026-12-17)
+# ---------------------------------------------------------------------------
+
+
+def _ids(body: Any) -> list[str]:
+    return [f["properties"]["stationIdentifier"] for f in body["features"]]
+
+
+def test_select_station_kewr_listed_first_still_gives_knyc_for_central_park() -> None:
+    """Regression for the KEWR-first ordering reported for Central Park.
+
+    The body is a real list recorded for gridpoint OKX/29,34 (Staten Island), where
+    weather.gov really does list KEWR first. KEWR is *inside* the padded NYC bbox, so a
+    bbox check alone would have accepted it; nearest-to-lookup-point is what keeps
+    Central Park on KNYC if the Central Park list ever arrives in this order.
+    """
+    (body,) = _load_fixtures(FIXTURE_STATIONS_KEWR_FIRST)
+    assert _ids(body)[0] == "KEWR"
+    assert select_station(body, CENTRAL_PARK.lat, CENTRAL_PARK.lon).id == "KNYC"
+    # For the Staten Island point the list was recorded for, KEWR genuinely is nearest.
+    assert select_station(body, 40.5500, -74.1500).id == "KEWR"
+
+
+def test_select_station_skips_out_of_bbox_first_station() -> None:
+    """Real OKX/38,56 (Westchester) list: KHPN first, outside the bbox. It used to fail the
+    whole location ("outside the NYC bbox"); now the nearest in-bbox station wins."""
+    (body,) = _load_fixtures(FIXTURE_STATIONS_KHPN_FIRST)
+    assert _ids(body)[0] == "KHPN"
+    assert select_station(body, 40.9900, -73.8000).id == "KLGA"
+
+
+def test_select_station_current_central_park_list_is_knyc() -> None:
+    (body,) = _load_fixtures(FIXTURE_STATIONS)
+    assert select_station(body, CENTRAL_PARK.lat, CENTRAL_PARK.lon).id == "KNYC"
+
+
+def test_select_station_first_feature_with_null_properties_does_not_crash() -> None:
+    """Review finding 4967569564: the "chose X over first-listed Y" log lookup did
+    ``features[0].get("properties", {}).get(...)``, which raises AttributeError when
+    ``properties`` is null. The selection loop skipped the feature, then the log line
+    crashed and took every weather report down with it.
+
+    In-test mutation of the real recorded KEWR-first list (not a new fixture file):
+    features[0] (KEWR) gets ``"properties": None``. KNYC is still the nearest valid
+    station to Central Park, and selection must not raise.
+    """
+    (body,) = _load_fixtures(FIXTURE_STATIONS_KEWR_FIRST)
+    assert _ids(body)[0] == "KEWR"
+    body["features"][0]["properties"] = None  # deliberate corruption of a real body
+    assert select_station(body, CENTRAL_PARK.lat, CENTRAL_PARK.lon).id == "KNYC"
+    # With KEWR unusable, the Staten Island point falls back to the nearest survivor.
+    assert select_station(body, 40.5500, -74.1500).id != "KEWR"
+
+
+def test_select_station_real_empty_list_raises() -> None:
+    (body,) = _load_fixtures(FIXTURE_ROCKAWAY_STATIONS_EMPTY)
+    assert body["features"] == []
+    with pytest.raises(ValueError, match="empty"):
+        select_station(body, ROCKAWAY.lat, ROCKAWAY.lon)
+
+
+async def test_replay_weather_transient_empty_station_list_is_retried(
+    settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    """weather.gov answered 200 with ``features: []`` for OKX/43,38 on 2026-12-17, then 40
+    stations on the next request. Both bodies are real; replayed in that order."""
+    points, empty, stations, observation, forecast, alerts, hourly = _load_fixtures(
+        FIXTURE_ROCKAWAY_POINTS,
+        FIXTURE_ROCKAWAY_STATIONS_EMPTY,
+        FIXTURE_ROCKAWAY_STATIONS,
+        FIXTURE_ROCKAWAY_OBSERVATION,
+        FIXTURE_ROCKAWAY_FORECAST,
+        FIXTURE_ROCKAWAY_ALERTS,
+        FIXTURE_ROCKAWAY_HOURLY,
+    )
+    stations_url = points["properties"]["observationStations"]
+    forecast_url = points["properties"]["forecast"]
+    adapter, client = _adapter(settings, locations=(ROCKAWAY,))
+    base = settings.weather_base
+    with caplog.at_level(logging.WARNING, logger="nyc_live.feeds.weather"):
+        async with client, respx.mock(assert_all_called=True) as mock:
+            mock.get(_points_url(settings, ROCKAWAY)).mock(
+                return_value=httpx.Response(200, json=points)
+            )
+            stations_route = mock.get(stations_url).mock(
+                side_effect=[
+                    httpx.Response(200, json=empty),
+                    httpx.Response(200, json=stations),
+                ]
+            )
+            mock.get(f"{base}/stations/KJFK/observations/latest").mock(
+                return_value=httpx.Response(200, json=observation)
+            )
+            mock.get(forecast_url).mock(return_value=httpx.Response(200, json=forecast))
+            mock.get(_alerts_url(settings, ROCKAWAY)).mock(
+                return_value=httpx.Response(200, json=alerts)
+            )
+            mock.get(points["properties"]["forecastHourly"]).mock(
+                return_value=httpx.Response(200, json=hourly)
+            )
+            snap = await adapter.fetch()
+    assert stations_route.call_count == 2
+    assert [r.station_id for r in snap.records] == ["KJFK"]
+    assert len(snap.records[0].forecast) == len(forecast["properties"]["periods"])
+    assert any("empty station list" in rec.message for rec in caplog.records)
+
+
+async def test_weather_persistently_empty_station_list_gives_up_after_retries(
+    settings: Settings,
+) -> None:
+    (empty,) = _load_fixtures(FIXTURE_ROCKAWAY_STATIONS_EMPTY)
+    adapter, client = _adapter(settings, locations=(CENTRAL_PARK,))
+    base = settings.weather_base
+    async with client, respx.mock() as mock:
+        mock.get(_points_url(settings, CENTRAL_PARK)).mock(
+            return_value=httpx.Response(200, json=_points_body(base, "X"))
+        )
+        route = mock.get(f"{base}/gridpoints/OKX/33,37/stations", params={"tag": "X"}).mock(
+            return_value=httpx.Response(200, json=empty)
+        )
+        with pytest.raises(FeedUnavailable) as exc_info:
+            await adapter.fetch()
+    assert route.call_count == 1 + STATIONS_EMPTY_RETRIES
+    assert exc_info.value.kind is ErrorKind.UPSTREAM_PARSE
+    assert "empty" in exc_info.value.message
 
 
 # ---------------------------------------------------------------------------

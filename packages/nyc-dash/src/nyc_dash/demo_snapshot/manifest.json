@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "recorded_at": "2026-12-17T22:27:29.367604+00:00",
+  "max_records": 600,
+  "note": "Replaying a recorded snapshot of real feeds. Timestamps are the original ones, so feeds read as stale; nothing here is live.",
+  "feeds": {
+    "dot_cameras": {
+      "status": "fresh",
+      "fetched_at": "2026-12-17T22:27:07.444074Z",
+      "records": 600,
+      "truncated": true
+    },
+    "density": {
+      "status": "error",
+      "fetched_at": null,
+      "records": 0,
+      "truncated": false
+    },
+    "camera_density_history": {
+      "status": "error",
+      "fetched_at": null,
+      "records": 0,
+      "truncated": false
+    },
+    "subway_arrivals": {
+      "status": "fresh",
+      "fetched_at": "2026-12-17T22:27:07.807647Z",
+      "records": 600,
+      "truncated": true
+    },
+    "mta_subway": {
+      "status": "fresh",
+      "fetched_at": "2026-12-17T22:27:07.807647Z",
+      "records": 10,
+      "truncated": true
+    },
+    "mta_subway_shapes": {
+      "status": "fresh",
+      "fetched_at": "2026-12-17T22:27:08.049517Z",
+      "records": 261,
+      "truncated": false
+    },
+    "mta_subway_stops": {
+      "status": "fresh",
+      "fetched_at": "2026-12-17T22:27:08.049517Z",
+      "records": 10,
+      "truncated": true
+    },
+    "mta_subway_alerts": {
+      "status": "fresh",
+      "fetched_at": "2026-12-17T22:27:09.113834Z",
+      "records": 201,
+      "truncated": false
+    },
+    "citibike": {
+      "status": "fresh",
+      "fetched_at": "2026-12-17T22:27:09.910511Z",
+      "records": 600,
+      "truncated": true
+    },
+    "nyc_311": {
+      "status": "fresh",
+      "fetched_at": "2026-12-17T22:27:09.972018Z",
+      "records": 600,
+      "truncated": true
+    },
+    "dohmh_inspections": {
+      "status": "fresh",
+      "fetched_at": "2026-12-17T22:27:12.622245Z",
+      "records": 600,
+      "truncated": true
+    },
+    "weather": {
+      "status": "fresh",
+      "fetched_at": "2026-12-17T22:27:21.311255Z",
+      "records": 3,
+      "truncated": false
+    },
+    "mta_bus": {
+      "status": "error",
+      "fetched_at": null,
+      "records": 0,
+      "truncated": false
+    },
+    "ny511_cameras": {
+      "status": "error",
+      "fetched_at": null,
+      "records": 0,
+      "truncated": false
+    },
+    "ny511_events": {
+      "status": "error",
+      "fetched_at": null,
+      "records": 0,
+      "truncated": false
+    },
+    "mta_elevator_outages": {
+      "status": "fresh",
+      "fetched_at": "2026-12-17T22:27:22.659579Z",
+      "records": 152,
+      "truncated": false
+    },
+    "air_quality": {
+      "status": "fresh",
+      "fetched_at": "2026-12-17T22:27:23.081947Z",
+      "records": 5,
+      "truncated": false
+    }
+  },
+  "semantic": [
+    "city_now?",
+    "transit_status?mode=all",
+    "is_it_unusual?",
+    "history?agg=avg&bucket=hour&limit=500&metric=subway.trains_active&scope_id=nyc&scope_type=city",
+    "history?agg=avg&bucket=hour&limit=500&metric=subway.alerts_active&scope_id=nyc&scope_type=city",
+    "history?agg=avg&bucket=hour&limit=500&metric=ferry.trips_active&scope_id=nyc&scope_type=city",
+    "history?agg=max&bucket=day&limit=500&metric=nyc311.requests&scope_id=nyc&scope_type=city",
+    "history?agg=max&bucket=day&limit=500&metric=collisions.crashes&scope_id=nyc&scope_type=city",
+    "history?agg=max&bucket=day&limit=500&metric=collisions.injured&scope_id=nyc&scope_type=city",
+    "history?agg=avg&bucket=hour&limit=500&metric=citibike.bikes_available&scope_id=nyc&scope_type=city",
+    "history?agg=avg&bucket=hour&limit=500&metric=citibike.docks_available&scope_id=nyc&scope_type=city",
+    "history?agg=avg&bucket=hour&limit=500&metric=weather.temperature_c&scope_id=nyc&scope_type=city",
+    "history?agg=avg&bucket=hour&limit=500&metric=air.us_aqi&scope_id=nyc&scope_type=city",
+    "history?agg=avg&bucket=hour&limit=500&metric=elevator.outages_active&scope_id=nyc&scope_type=city",
+    "history?agg=avg&bucket=hour&limit=500&metric=events.permitted_active&scope_id=nyc&scope_type=city",
+    "history?agg=max&bucket=day&limit=500&metric=closures.active&scope_id=nyc&scope_type=city"
+  ]
+}

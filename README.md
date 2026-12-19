@@ -1,148 +1,94 @@
 # nyc-live
 
-Live NYC civic data, three ways:
+Live NYC civic data for AI agents and for people. An MCP server answers "what is happening in NYC right now, and is any of it unusual?" from public feeds, with a source and a freshness time on every number and an honest `Missing` where a feed is down. A dashboard draws the same data on a map. Nothing is invented: a feed that is down is reported as down.
 
-1. **nyc-mcp**: an MCP server exposing subway (arrivals, alerts, static route shapes), cameras, MTA bus positions, Citi Bike, 311, restaurant inspections, and weather as typed tools for Claude Code and Claude Desktop.
-2. **nyc-vision**: a pedestrian and vehicle density pipeline running YOLO over NYC DOT traffic camera frames, writing counts to DuckDB.
-3. **nyc-dash**: a single-page live map: subway positions and route shapes, camera density heatmap, 311 stream, weather (with a severe-alert indicator), Citi Bike levels, and an opt-in bus layer, plus a station/dock/camera/route search box, a borough filter, and a shareable map URL.
+* **nyc-mcp**: the MCP server (36 tools, 4 prompts, 3 resources). Subway, LIRR, Metro-North, NYC Ferry, Citi Bike, 311, collisions, permitted events, street closures, restaurant inspections, weather, air quality, DOT cameras, plus questions it answers itself (`city_now`, `is_it_unusual`, `what_changed`, `crowd_level`).
+* **nyc-dash**: a single-page live map over the same service layer.
+* **nyc-collect**: collects history into a local DuckDB file and backfills 311 and collisions, so "is it unusual?" has a baseline.
+* **nyc-vision**: YOLO people and vehicle counts over DOT camera frames. Counts only; frames are never written to disk (`docs/privacy.md`).
 
-Layers 2 and 3 consume layer 1 through the shared service layer in `src/nyc_live/services`.
+License: MIT (`LICENSE`).
 
-## Status
+## Quick start (no clone)
 
-**All four phases are built.** The frozen contracts, the feed adapters (`src/nyc_live/feeds/`), the service layer (`src/nyc_live/services/`), the MCP server (`packages/nyc-mcp/`), the vision pipeline (`packages/nyc-vision/`) and the dashboard (`packages/nyc-dash/`) are all in the tree, and `just check` passes.
+Measured from a clean `HOME` and uv cache: about 3 minutes in total. Needs [uv](https://docs.astral.sh/uv/). Behind a TLS-intercepting proxy, `uvx` needs `--system-certs`; a normal machine does not.
 
-Three things remain, and all three need a machine with network access:
+1. Optional, for "is it unusual?". Without history the server says honestly that it cannot tell yet, because there is no baseline. The backfill took 160 s and gave 8-week baselines for 311 and collisions:
 
-1. **Live upstream verification.** From the build sandbox only the MTA static GTFS zip on S3 (`https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip`) and the ultralytics weights host were reachable. The DOT camera list and frames, the MTA GTFS-realtime feeds, Citi Bike GBFS, Socrata, and weather.gov adapters are written against the documented public shapes and covered by offline tests, but they have not been run against their real upstreams and their replay fixtures have not been recorded.
-2. **The Phase 3 gate** (24 h over 50 or more cameras, under 2 % frame-fetch failure, a chart showing AM and PM rush) has not been run. No `density_samples` row exists, so `density_now` and `density_history` answer `status="error"`, `error.kind="not_configured"`, and `docs/vision-rush.png` does not exist. Commands in `docs/vision.md`.
-3. **The Phase 4 first-paint gate** (under 2 s on a warm cache) has not been measured, because `unpkg.com` and `tiles.openfreemap.org` are blocked from the build sandbox and the map cannot paint without them. Server-side response times were measured and are in `docs/dashboard.md`; the browser number is not guessed anywhere.
+   ```bash
+   NYC_LIVE_DATA_DIR=~/.nyc-live uvx --from 'git+https://github.com/arinze-okigbo/nyc-live@claude/confident-tesla-krwwhc#subdirectory=packages/nyc-collect' nyc-collect backfill
+   ```
 
-Two setup steps are yours to make before running the last two: add the torch dependency lines (`docs/vision.md`, copied from `packages/nyc-vision/README.md`) and add `playwright>=1.56` to the dev group (`docs/dashboard.md`). See `CLAUDE.md` for the phase plan and `docs/architecture.md` for the design.
+2. Register the server with Claude Code:
 
-## Quick start
+   ```bash
+   claude mcp add nyc-live -e NYC_LIVE_DATA_DIR=$HOME/.nyc-live -- uvx --from 'git+https://github.com/arinze-okigbo/nyc-live@claude/confident-tesla-krwwhc#subdirectory=packages/nyc-mcp' nyc-mcp
+   ```
+
+3. Ask: "What is happening in NYC right now, and is any of it unusual?"
+
+A Claude Code agent given only this server answered that question correctly, with sources and freshness, in 50 s. The transcript is `docs/evidence/stranger-answer-2026-12-17.md`. The `@claude/confident-tesla-krwwhc` part is the branch these commands were tested on; swap in the branch or tag you want.
+
+The DuckDB file defaults to `$NYC_LIVE_DATA_DIR/nyc_live.duckdb`. Set `NYC_LIVE_DUCKDB_PATH` only to put it somewhere else.
+
+## What works and what is blocked
+
+State on 2026-12-17. `just smoke` printed 19 feeds OK and 3 skipped.
+
+| Area | State | Why |
+|---|---|---|
+| Subway trips, alerts, stops, route shapes, elevator outages | Works | MTA, keyless |
+| LIRR, Metro-North, commuter-rail alerts, NYC Ferry | Works | Keyless. Metro-North vehicle positions are mostly missing upstream; see `docs/data-sources.md` |
+| Citi Bike, 311, collisions, permitted events, street closures, inspections, weather, air quality, DOT cameras, boundaries | Works | Keyless |
+| `is_it_unusual` baselines | Works after a backfill or collection | Needs at least 6 same-slot samples; below that it answers "insufficient history". The backfill covers 311 and collisions only |
+| `crowd_level`, `density_now`, `density_history` | Empty until nyc-vision has run | A 1.8 h live run over 60 cameras (2026-12-17) had a 0.045 % fetch failure rate and filled 45 neighborhood rollups (`docs/vision.md`). The 24 h, 50-camera gate is a runbook in `docs/vision.md` and has not been run, because there is no persistent machine |
+| `bus_positions` (`mta_bus`) | Blocked | Needs `MTA_BUS_TIME_API_KEY`; reports `not_configured` without it |
+| `traffic_events_511`, 511NY cameras | Blocked | Need `NY511_API_KEY`, issued by NYSDOT on request (https://511ny.org/help/24); report `not_configured` without it |
+| Street-address lookup | Not built | Places resolve from station, neighborhood, borough, camera and Citi Bike names only |
+| Docker image and compose file | Works | Built and run here on 2026-12-18: mcp healthy with token auth, dash live, collect wrote rows; see `docs/deploy.md` |
+| Dashboard browser first-paint | Measured in lane runs only | 160 to 276 ms warm, per `docs/upgrade-log.md` (Phase 7) |
+
+Two offline replay tests skip because their fixtures were never recorded: the DOT camera list (`cameras.json`) and a camera frame (`frame.jpg`); see `tests/fixtures/cameras/RECORD.md` and the frame decision in `docs/privacy.md`. Terms for NYC Open Data are not verified; see `docs/data-sources.md`.
+
+## Clients
+
+Claude Code over stdio and over authenticated HTTP was tested and showed `Connected` (a wrong token gave HTTP 401). The Claude Desktop and Cursor config snippets were each tested with a real MCP client (`scripts/test_client_snippets.py`: 4 of 4 connected); the GUI apps themselves were not driven. Every form, including the clone-based one, is in `docs/clients.md`. Tool reference: `docs/mcp.md`.
+
+## Dashboard
+
+Without cloning:
 
 ```bash
+uvx --from 'git+https://github.com/arinze-okigbo/nyc-live@claude/confident-tesla-krwwhc#subdirectory=packages/nyc-dash' nyc-dash          # live
+uvx --from 'git+https://github.com/arinze-okigbo/nyc-live@claude/confident-tesla-krwwhc#subdirectory=packages/nyc-dash' nyc-dash --demo   # replay a bundled recording
+```
+
+Then open <http://127.0.0.1:8080>. `--demo` needs no network for data and labels itself "Replay". The page loads MapLibre GL and deck.gl from `unpkg.com` and the basemap from `tiles.openfreemap.org`, so the map needs those hosts. Endpoints, SSE, per-layer degradation and demo mode: `docs/dashboard.md` and `packages/nyc-dash/README.md`.
+
+## Developer setup
+
+Requires Python 3.12, [uv](https://docs.astral.sh/uv/) and [just](https://just.systems/).
+
+```bash
+git clone https://github.com/arinze-okigbo/nyc-live && cd nyc-live
 uv sync --all-packages --group dev   # or: just sync
 cp .env.example .env                 # optional keys; nothing is required
-just check                           # ruff format, ruff check, pyright, pytest
+just check                           # ruff format --check, ruff check, pyright, pytest
 just smoke                           # one line per feed against the real upstreams
+just --list                          # all recipes: mcp, dash, collect, vision, test-live, ...
 ```
 
-Requires Python 3.12, [uv](https://docs.astral.sh/uv/), and [just](https://just.systems/).
+Live tests (`just test-live`) hit the real upstreams. Offline tests are the default. Contract and ownership rules for contributors and agents are in `CLAUDE.md`.
 
-### Register the MCP server
+## Docs
 
-Claude Code (stdio transport):
-
-```bash
-claude mcp add nyc-live -- uv run --directory /path/to/nyc-live nyc-mcp
-```
-
-Claude Desktop, in `claude_desktop_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "nyc-live": {
-      "command": "uv",
-      "args": ["run", "--directory", "/path/to/nyc-live", "nyc-mcp"]
-    }
-  }
-}
-```
-
-Replace `/path/to/nyc-live` with the absolute path of your checkout. Streamable HTTP (`uv run nyc-mcp --http`), the DuckDB store policy, and every tool's parameters are in `docs/mcp.md`.
-
-### Run the density pipeline
-
-```bash
-just vision once                 # one tick: camera list, frames, model, DuckDB
-just vision run                  # tick every NYC_VISION_INTERVAL_S until Ctrl-C
-just vision report -- --since 24h
-```
-
-`run` and `once` need `ultralytics`, `torch` and `torchvision`, which are not installed yet; the exact `pyproject.toml` lines to add are in `docs/vision.md`. Counts and box statistics go to DuckDB, frames never touch disk. Configuration (`NYC_VISION_*`), device selection for cpu, mps and cuda, and the Phase 3 gate are in `docs/vision.md`.
-
-### Run the dashboard
-
-```bash
-just dash                        # http://127.0.0.1:8080, API docs at /docs
-uv run nyc-dash --host 0.0.0.0 --port 9000
-```
-
-The page reads the service layer through `/api/<feed>` and `/api/stream`, and shows a status pill per layer. Endpoints, the SSE format and its polling fallback, and the per-layer degradation rules are in `docs/dashboard.md`.
-
-## Tools
-
-Every data tool returns an `Envelope` (`src/nyc_live/contracts.py`) with `status` set to `fresh`, `stale`, or `error`. The freshness column is `contracts.DEFAULT_TTL` for the tool's feed.
-
-| Tool | Returns | Freshness |
-|------|---------|-----------|
-| `list_cameras` | `Envelope[Camera]`, the DOT camera list | 10 min |
-| `nearby_cameras` | `Envelope[Camera]`, nearest first, `lat`/`lon` required | 10 min |
-| `get_camera_frame` | MCP image block plus `Envelope[CameraFrame]` | 2 s per camera |
-| `subway_arrivals` | `Envelope[SubwayArrival]`, soonest first | 30 s |
-| `subway_alerts` | `Envelope[SubwayAlert]` | 60 s |
-| `subway_route_shapes` | `Envelope[SubwayRouteShape]`, static GTFS route polylines | 24 h |
-| `bus_positions` | `Envelope[BusVehicle]`, key-gated on `MTA_BUS_TIME_API_KEY` | 30 s |
-| `citibike_status` | `Envelope[BikeStation]` | 60 s |
-| `nearby_311` | `Envelope[ServiceRequest]` | 5 min |
-| `weather_now` | `Envelope[WeatherReport]`, one per NWS station, includes active alerts | 5 min |
-| `query_warehouse` | `Envelope[WarehouseResult]`, read-only SQL over DuckDB | computed per call |
-| `feed_health` | per-feed `FeedHealth` list plus store status, no fetch | instant |
-| `density_now` | `Envelope[CameraDensity]` per camera | 60 s |
-| `density_history` | `Envelope[CameraDensity]` per camera and time bucket | 60 s |
-| `camera_density_history` | `Envelope[CameraDensity]`, one camera's trend bucketed for a chart | 60 s |
-
-## Layout
-
-```
-src/nyc_live/          core library: contracts (frozen), feeds/, cache, store, services/
-packages/nyc-mcp/      MCP server (FastMCP)
-packages/nyc-vision/   detection pipeline (ultralytics YOLO, CPU-first); writes density_samples
-packages/nyc-dash/     FastAPI + MapLibre GL + deck.gl dashboard over the service layer
-tests/                 offline tests run by default; `live`-marked tests need NYC_LIVE_TESTS=1
-docs/                  architecture, privacy, MCP tools, vision pipeline, dashboard
-.claude/agents/        subagent definitions used to build this repo
-```
-
-* `docs/architecture.md`: module map and what each phase added.
-* `docs/mcp.md`: install, the Envelope, every tool's parameters and failure behaviour.
-* `docs/vision.md`: the detection pipeline, `NYC_VISION_*`, device selection, the Phase 3 gate.
-* `docs/dashboard.md`: endpoints, SSE and polling, per-layer degradation, measured numbers.
-* `docs/privacy.md`: what is stored, what is not, and why the frame buffer exists.
-
-## Data sources
-
-| Feed | Upstream | Auth |
-|------|----------|------|
-| DOT traffic cameras | `https://webcams.nyctmc.org/api/cameras/` (list), `.../{id}/image` (JPEG) | none |
-| MTA subway GTFS-realtime | `https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct/{slug}` (trips), `.../camsys%2Fsubway-alerts` (alerts) | none |
-| MTA subway static GTFS (stops) | `https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip` | none |
-| Citi Bike GBFS | discovered from `https://gbfs.citibikenyc.com/gbfs/gbfs.json` | none |
-| 311 (`erm2-nwe9`) and DOHMH inspections (`43nn-pn8j`) | `https://data.cityofnewyork.us` (Socrata) | optional `SOCRATA_APP_TOKEN` |
-| Weather | `https://api.weather.gov` | none; descriptive User-Agent required |
-| MTA Bus Time | `https://bustime.mta.info/api/siri/vehicle-monitoring.json` | `MTA_BUS_TIME_API_KEY`; implemented and verified live (`src/nyc_live/feeds/bus.py`) |
-| 511NY cameras | `https://511ny.org/api/getcameras` | `NY511_API_KEY`; unverified live |
-
-Base URLs are settings (`src/nyc_live/config.py`) and can be overridden with `NYC_LIVE_*_BASE` variables for tests. The legacy `web.mta.info/.../google_transit.zip` returns 403 and is not used.
-
-No data is ever fabricated. When a feed is down, every tool says so in the envelope (`src/nyc_live/cache.py`).
-
-## Recording test fixtures
-
-Offline replay tests use recorded upstream responses under `tests/fixtures/<area>/`. Fixtures must be trimmed copies of real responses, never hand-written. Because most upstreams were unreachable from the build sandbox, only one fixture is checked in today: `tests/fixtures/transit/gtfs_subway_trimmed.zip`. Every other replay test calls `pytest.skip("fixture not recorded yet: <path>")` until its files exist.
-
-To record them, run the commands in each area's `RECORD.md` on a machine with network access:
-
-* `tests/fixtures/transit/RECORD.md`: GTFS-realtime protobufs for the eight NYCT slugs and the alerts feed, trimmed with `gtfs-realtime-bindings`.
-* `tests/fixtures/cameras/RECORD.md`: `cameras.json` (20 entries) and one `frame.jpg`. See `docs/privacy.md` on the frame fixture.
-* `tests/fixtures/micromobility/RECORD.md`: `gbfs.json`, `station_information.json`, `station_status.json` (20 matching stations), optional `vehicle_types.json`.
-* `tests/fixtures/civic/RECORD.md`: one 311 page, one inspections page, and the four-step weather.gov chain for Central Park.
-
-Tests marked `live` hit the real upstreams and are skipped unless `NYC_LIVE_TESTS=1` is set (`tests/conftest.py`). `just test-live` sets it for you.
-
-## Privacy
-
-Camera frames are processed in memory and discarded. Only counts and bounding-box statistics are stored: `density_samples` rows plus `camera_frame_fetches` telemetry, both written by nyc-vision. The dashboard never receives a frame, only aggregates through the service layer. See `docs/privacy.md`.
+* `docs/mcp.md`: install, the Envelope, every tool, HTTP transport.
+* `docs/clients.md`: Claude Code, Claude Desktop, Cursor, other clients.
+* `docs/architecture.md`: module map and data flow.
+* `docs/data-sources.md`: every upstream, its key, terms and measured cadence.
+* `docs/warehouse.md`: collection, backfill, retention, locking.
+* `docs/dashboard.md`: endpoints, live updates, degradation, demo mode.
+* `docs/vision.md`: the detection pipeline and the 24 h gate runbook.
+* `docs/privacy.md`: what is stored and what is not.
+* `docs/security.md`, `docs/deploy.md`: HTTP auth, audits, container and VPS notes.
+* `docs/upgrade-log.md`, `docs/upgrade-plan.md`: decisions and gate results. `CHANGELOG.md`: release notes.

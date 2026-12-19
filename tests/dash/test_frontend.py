@@ -24,6 +24,11 @@ JS_FILES = [
     "status-panel.js",
     "detail-panel.js",
     "search.js",
+    "legend.js",
+    "hero.js",
+    "ledger.js",
+    "insights.js",
+    "layout.js",
     "data-sync.js",
     "app.js",
 ]
@@ -34,7 +39,13 @@ CSS_FILES = [
     "search.css",
     "detail-panel.css",
     "alerts-banner.css",
+    "legend.css",
+    "insights.css",
+    "hero.css",
+    "ledger.css",
+    "layout.css",
 ]
+PRINT_CSS = "print.css"  # loaded with media="print", so not part of STYLE
 
 APP_JS = "\n".join((STATIC_DIR / "js" / name).read_text() for name in JS_FILES)
 STYLE = "\n".join((STATIC_DIR / "css" / name).read_text() for name in CSS_FILES)
@@ -55,7 +66,7 @@ def test_cdn_versions_are_pinned_exactly() -> None:
 
 
 def test_basemap_style_is_keyless() -> None:
-    assert "https://tiles.openfreemap.org/styles/liberty" in APP_JS
+    assert "https://tiles.openfreemap.org/styles/dark" in APP_JS
     for secret in ("access_token", "apikey", "api_key", "?key=", "&key="):
         assert secret not in INDEX.lower(), secret
         assert secret not in APP_JS.lower(), secret
@@ -76,7 +87,8 @@ def test_single_page_assets_only() -> None:
     served_js = sorted(p.name for p in (STATIC_DIR / "js").iterdir())
     served_css = sorted(p.name for p in (STATIC_DIR / "css").iterdir())
     assert served_js == sorted(JS_FILES)
-    assert served_css == sorted(CSS_FILES)
+    assert f'<link rel="stylesheet" href="/css/{PRINT_CSS}" media="print" />' in INDEX
+    assert served_css == sorted([*CSS_FILES, PRINT_CSS])
     top_level = sorted(p.name for p in STATIC_DIR.iterdir() if not p.name.startswith("."))
     assert top_level == ["css", "index.html", "js"]
 
@@ -127,7 +139,8 @@ def test_deck_layers_cover_the_brief() -> None:
 
 def test_error_status_hides_the_layer_and_stale_shows_last_good() -> None:
     assert 'if (entry.envelope.status === "error") continue;' in APP_JS
-    assert "last good ${hhmmss(envelope.fetched_at)}" in APP_JS
+    # Stale times are New York times since the hero lane (status-panel.js / hero.js nycTime).
+    assert "last good ${nycTime(envelope.fetched_at)}" in APP_JS
     assert "envelope.error.message" in APP_JS
 
 
@@ -471,25 +484,21 @@ def test_search_kind_badge_css_exists_for_cameras_and_bus_routes() -> None:
     assert '.search-result-kind[data-kind="bus_route"]' in STYLE
 
 
-def test_detail_panel_has_a_focus_trap_and_restores_focus_on_close() -> None:
-    """The click-detail panel behaves like a modal overlay (map-layers.js's
-    handleMapClick and search.js's selectSearchResult both open it over the map/sidebar),
-    so it needs: (1) ARIA modal semantics, (2) a Tab/Shift+Tab focus trap so keyboard
-    users can't tab out into the content it's covering, and (3) focus restored to
-    whatever triggered it when it closes, instead of dropping to document.body."""
+def test_detail_panel_is_a_labelled_region_and_restores_focus_on_close() -> None:
+    """The detail drawer is a labelled, NON-modal region (UI upgrade, Lane MAP: the map
+    and sidebar stay usable while it is open, so it must not trap focus or hide the page
+    from assistive tech as an aria-modal dialog would). Escape closes it (app.js), and
+    focus is restored to whatever triggered it, or to the map canvas when a marker
+    click opened it, instead of dropping to document.body."""
     detail_js = (STATIC_DIR / "js" / "detail-panel.js").read_text()
-    # ARIA modal semantics, set on open.
-    assert 'panel.setAttribute("role", "dialog");' in detail_js
-    assert 'panel.setAttribute("aria-modal", "true");' in detail_js
+    assert 'panel.setAttribute("role", "region");' in detail_js
+    assert 'panel.removeAttribute("aria-modal");' in detail_js
+    assert 'panel.setAttribute("aria-modal", "true");' not in detail_js
     assert 'panel.setAttribute("aria-labelledby", "detail-panel-title");' in detail_js
     assert 'id="detail-panel-title"' in detail_js
-    # Tab trap: a keydown listener that wraps focus at the panel's first/last
-    # focusable element, attached directly to the panel so it only ever fires while
-    # focus is already inside it.
-    assert "function trapPanelFocus(ev)" in detail_js
-    assert 'if (ev.key !== "Tab") return;' in detail_js
+    assert "function trapPanelFocus(ev)" not in detail_js
     assert "function panelFocusableElements(panel)" in detail_js
-    assert 'panel.addEventListener("keydown", trapPanelFocus);' in detail_js
+    assert "function mapFocusTarget()" in detail_js
     # Focus restoration: the trigger is captured on open and restored on a real close,
     # but not when one panel is immediately replaced by another (there is nothing to
     # restore to there -- focus is about to move into the new panel instead).
@@ -518,9 +527,14 @@ def test_map_view_is_deep_linkable_via_the_url_hash() -> None:
     view; an absent or malformed hash must fall back to NYC rather than crash."""
     assert "function parseHashView()" in APP_JS
     assert "function writeHashView()" in APP_JS
-    assert "function scheduleHashUpdate()" in APP_JS
+    # Lane MAP: takes the moveend event so a default re-fit never writes a hash.
+    assert "function scheduleHashUpdate(ev)" in APP_JS
     assert 'map.on("moveend", scheduleHashUpdate);' in APP_JS
     assert 'history.replaceState(null, "", hash);' in APP_JS
+    # Lane MAP: with no hash the page opens fitted to the five boroughs, and that
+    # default fit never writes a hash (it is fitted before the moveend listener).
+    assert "const NYC_BOUNDS = [" in APP_JS
+    assert "frameNyc();" in APP_JS
     assert "history.pushState(" not in APP_JS
     assert "clearTimeout(hashUpdateTimer);" in APP_JS
     assert "setTimeout(writeHashView, HASH_UPDATE_DEBOUNCE_MS);" in APP_JS
@@ -619,38 +633,53 @@ def test_every_detail_builder_passes_its_feed_key_and_record_as_identity() -> No
 
 
 def test_record_gone_state_is_explicit_not_a_silent_freeze() -> None:
-    """If the tracked record drops out of a later envelope entirely (train completed its
-    run, bus went out of service, etc.), the panel must show an explicit message instead
-    of leaving the last-known render up forever -- and must stop re-checking once shown,
-    rather than re-touching the DOM on every subsequent poll."""
+    """If the tracked record drops out of a later envelope, the panel must show an explicit
+    message instead of leaving the last-known render up forever. But "no longer tracked"
+    is a claim about the world: it may only be drawn from a fresh, complete envelope.
+    An errored envelope (no records at all) or a stale/truncated/filtered one is a partial
+    view, and absence from it must read as "unavailable" / "not in current page". Nothing
+    latches: the panel must recover when the record reappears. Runtime behaviour is
+    exercised in a browser by tests/dash/test_lane_b_ui.py; this pins the decision rule."""
     detail_js = (STATIC_DIR / "js" / "detail-panel.js").read_text()
-    assert "function showRecordGoneState(feedKey)" in detail_js
     assert "const RECORD_GONE_MESSAGES = {" in detail_js
-    assert "if (!match) {" in detail_js
-    assert "showRecordGoneState(feedKey);" in detail_js
-    assert "let openPanelGone = false;" in detail_js
-    assert "if (openPanelGone) return;" in detail_js
-    assert "openPanelGone = true;" in detail_js
+    # the old one-way latch is gone
+    assert "openPanelGone" not in detail_js
+    conclusive = detail_js[detail_js.index("function envelopeIsConclusive(envelope) {") :]
+    conclusive = conclusive[: conclusive.index("\n}\n")]
+    assert 'envelope.status !== "fresh"' in conclusive
+    assert "envelope.truncated" in conclusive
+    assert "total_before_filter" in conclusive
+    refresh = detail_js[detail_js.index("function refreshOpenDetailPanel(feedKey, envelope) {") :]
+    refresh = refresh[: refresh.index("\n}\n")]
+    # "gone" only via the conclusive check; errors and partial views say so instead
+    assert 'reason = "gone"' in refresh
+    assert refresh.index("envelopeIsConclusive(envelope)") < refresh.index('reason = "gone"')
+    assert 'reason = "error"' in refresh and 'let reason = "partial"' in refresh
+    # no early return on a previously-missing state: the next envelope is always checked
+    assert "if (openPanelMissing) return;" not in refresh
+    # the tracked identity is never dropped by a missing state, so recovery is possible
+    missing = detail_js[detail_js.index("function showRecordMissingState(") :]
+    missing = missing[: missing.index("\n}\n")]
+    assert "openPanelRecord = null" not in missing
 
 
 def test_record_gone_state_is_announced_to_screen_readers() -> None:
-    """The record-gone message is a significant, one-time state change happening to
-    content inside a role="dialog" panel a screen-reader user can't re-glance at, so
-    (unlike a routine ETA-tick refresh) it must be announced: emptyStateHtml() takes an
-    opt-in `live` option -- defaulting to false so every other call site (a static empty
-    state, or content already inside its own aria-live wrapper like
-    #camera-density-history/#subway-stop-list) is unaffected -- and showRecordGoneState
-    is the one caller that turns it on."""
+    """The missing-record message is a significant state change happening to content
+    inside a role="dialog" panel a screen-reader user can't re-glance at, so (unlike a
+    routine ETA-tick refresh) it must be announced: emptyStateHtml() takes an opt-in
+    `live` option -- defaulting to false so every other call site is unaffected -- and
+    showRecordMissingState is the one caller that turns it on. It must also not re-announce
+    the same message on every poll, so the DOM write is gated on the message changing."""
     detail_js = (STATIC_DIR / "js" / "detail-panel.js").read_text()
     assert "function emptyStateHtml(icon, message, { live = false } = {})" in detail_js
     assert 'const liveAttrs = live ? \' role="status" aria-live="polite"\' : "";' in detail_js
     assert '<div class="detail-empty-state"${liveAttrs}>' in detail_js
-    assert "{ live: true }" in detail_js
-    # only showRecordGoneState opts in -- no other emptyStateHtml call passes it.
+    # only showRecordMissingState opts in -- no other emptyStateHtml call passes it.
     assert detail_js.count("{ live: true }") == 1
-    gone_state_fn = detail_js[detail_js.index("function showRecordGoneState(feedKey) {") :]
-    gone_state_fn = gone_state_fn[: gone_state_fn.index("\n}\n")]
-    assert "{ live: true }" in gone_state_fn
+    missing = detail_js[detail_js.index("function showRecordMissingState(") :]
+    missing = missing[: missing.index("\n}\n")]
+    assert "{ live: true }" in missing
+    assert "body.dataset.missingMessage === message" in missing
     # the existing aria-live precedent this follows (loading states), left untouched.
     assert 'aria-busy="true" aria-live="polite"' in detail_js
 
@@ -689,8 +718,14 @@ def test_refresh_preserves_scroll_position_on_the_full_rebuild_path() -> None:
     bikeDetail, busDetail) refresh via a full body rebuild; that must not yank a
     mid-scroll reader (e.g. the inspection-history list) back to the top every poll."""
     detail_js = (STATIC_DIR / "js" / "detail-panel.js").read_text()
-    assert "const scrollTop = body.scrollTop;" in detail_js
-    assert "body.scrollTop = scrollTop;" in detail_js
+    refresh = detail_js[detail_js.index("function refreshOpenDetailPanel(feedKey, envelope) {") :]
+    refresh = refresh[: refresh.index("\n}\n")]
+    # captured before the rebuild, restored after it (except when recovering from a
+    # missing-record message, which has no scroll position worth carrying over)
+    captured = refresh.index("const scrollTop = body.scrollTop;")
+    rebuilt = refresh.index("applyBuildResult(openPanelBuildBody(body, match));")
+    restored = refresh.index("body.scrollTop = wasMissing ? 0 : scrollTop;")
+    assert captured < rebuilt < restored
 
 
 def test_global_shortcuts_never_fire_while_the_user_is_typing() -> None:
@@ -743,8 +778,11 @@ def test_global_shortcut_map_covers_search_layers_recenter_and_borough() -> None
     assert "const checkbox = el(`toggle-${feed.key}`);" in app_js
     assert "checkbox.click();" in app_js
     assert "function digitLayerIndex(key)" in app_js
-    # recenter uses the same target as map-layers.js's own recenter control.
-    assert "map.flyTo({ center: [NYC.longitude, NYC.latitude], zoom: NYC.zoom });" in app_js
+    # Lane MAP: `h` (and `r`) go home to the same five-borough framing as the initial
+    # view and the map's home button; `l` copies the shareable link.
+    assert "h: recenterMap," in app_js
+    assert "l: copyLinkShortcut," in app_js
+    assert "if (!frameNyc({ animate: true })) return false;" in app_js
     # borough cycle walks state.js's canonical list, "all" first, and wraps.
     assert 'const BOROUGH_CYCLE = ["all", ...BOROUGHS];' in app_js
     assert "BOROUGH_CYCLE[(current + 1) % BOROUGH_CYCLE.length]" in app_js
@@ -792,8 +830,10 @@ def test_shortcut_help_overlay_is_discoverable_dismissible_and_focus_trapped() -
     assert "const SHORTCUT_ROWS = [" in app_js
     for key in ('keys: ["Esc"]', 'keys: ["↑", "↓"]', 'keys: ["Enter"]', 'keys: ["Tab"]'):
         assert key in app_js, key
-    # [hidden] must beat the overlay's own display:flex or it would never hide.
-    assert ".shortcuts-overlay[hidden] { display: none; }" in INDEX
+    # [hidden] must beat the overlay's own display:flex or it would never hide. (The
+    # overlay's styles moved from an inline <style> in index.html into chrome.css.)
+    assert ".shortcuts-overlay[hidden] { display: none; }" in STYLE
+    assert "<style>" not in INDEX
 
 
 def test_inspection_panel_shows_this_visits_violations_not_a_fabricated_history() -> None:
@@ -834,7 +874,10 @@ def test_inspection_clean_visit_reads_as_a_result_not_as_missing_data() -> None:
     ARIA path: that is reserved for the one-time record-gone transition, and this string
     is static content re-rendered unchanged on every poll."""
     detail_js = (STATIC_DIR / "js" / "detail-panel.js").read_text()
-    assert 'emptyStateHtml("\u2705", "No violations were cited on this inspection.")' in detail_js
+    # Lane MAP: the emoji became the shared SVG check glyph (no emoji icons).
+    assert (
+        'emptyStateHtml(icon("check"), "No violations were cited on this inspection.")' in detail_js
+    )
     violations_fn = detail_js[detail_js.index("function inspectionViolationsHtml(record) {") :]
     violations_fn = violations_fn[: violations_fn.index("\n}\n")]
     assert "{ live: true }" not in violations_fn
@@ -935,11 +978,11 @@ def _media_block(css: str, query: str) -> str:
 
 
 def test_sidebar_section_headings_share_one_overline_size() -> None:
-    """The <h2>s, the Legend <summary> and the Service Alerts <summary> are the same
-    rank in the same column. Service Alerts used to render a step larger (12px) than the
-    <h2>s it sits between, which read as drift, not hierarchy."""
-    assert "#panel h2,\n#legend-details summary {" in LAYERS_CSS
-    heading_rule = LAYERS_CSS[LAYERS_CSS.index("#panel h2,\n#legend-details summary {") :]
+    """The <h2>s and the Service Alerts <summary> are the same rank in the same column.
+    Service Alerts used to render a step larger (12px) than the <h2>s it sits between,
+    which read as drift, not hierarchy. (The Legend moved into the help overlay.)"""
+    assert "#panel h2 {" in LAYERS_CSS
+    heading_rule = LAYERS_CSS[LAYERS_CSS.index("#panel h2 {") :]
     heading_rule = heading_rule[: heading_rule.index("}")]
     assert "font-size: 11px;" in heading_rule
     alerts_summary = ALERTS_CSS[ALERTS_CSS.index(".alerts-details summary {") :]
@@ -956,7 +999,6 @@ def test_every_interactive_control_has_the_same_focus_ring() -> None:
     controls = (
         ".borough-chip",
         '#layers input[type="checkbox"]',
-        "#legend-details summary",
         ".alerts-details summary",
         ".route-chip[data-route]",
         ".detail-panel-close",
@@ -1030,16 +1072,18 @@ def test_phone_width_touch_targets_meet_the_44px_baseline() -> None:
     Three controls were missed: the Service Alerts summary (its comment claimed a grown
     tap target while setting `min-height: 20px`), the Legend summary, and the alert route
     chips -- which are real click targets (they drive the map highlight) at ~14x17px."""
-    alerts_mobile = _media_block(ALERTS_CSS, "@media (max-width: 480px)")
+    alerts_mobile = _media_block(ALERTS_CSS, "@media (max-width: 900px)")
     assert "min-height: 44px;" in alerts_mobile
     assert "min-height: 20px" not in DECLARATIONS_ONLY
     assert "min-width: 28px;" in alerts_mobile and "height: 28px;" in alerts_mobile
 
-    layers_mobile = _media_block(LAYERS_CSS, "@media (max-width: 480px)")
+    # The sidebar is a touch bottom sheet from 900px down (layout.css), so its own
+    # touch-target rules apply at that width, not only on phones.
+    layers_mobile = _media_block(LAYERS_CSS, "@media (max-width: 900px)")
     assert ".layer-head { min-height: 44px" in layers_mobile  # preserved from that pass
-    assert "#legend-details summary { min-height: 44px;" in layers_mobile
+    assert "min-height: var(--tap-target);" in layers_mobile  # borough chips
 
-    detail_mobile = _media_block(DETAIL_CSS, "@media (max-width: 480px)")
+    detail_mobile = _media_block(DETAIL_CSS, "@media (max-width: 900px)")
     # Grown via a transparent ::after (24px button + 10px on each side = 44px) rather
     # than by resizing the button, whose head is `align-items: flex-start` around titles
     # that wrap to two and three lines.
@@ -1070,7 +1114,8 @@ def test_critical_violations_are_never_signalled_by_colour_alone() -> None:
     rule = rule[: rule.index("}")]
     assert "border-left-color: var(--error);" in rule
     detail_js = (STATIC_DIR / "js" / "detail-panel.js").read_text()
-    assert '<span aria-hidden="true">⚠️</span>' in detail_js
+    # Lane MAP: the emoji marker became the shared SVG alert glyph (aria-hidden via icon()).
+    assert 'icon("alert", "inspection-critical-glyph")' in detail_js
     assert "inspection-violation-flag" in detail_js
 
 

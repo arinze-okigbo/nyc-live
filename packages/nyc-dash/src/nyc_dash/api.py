@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -30,8 +31,10 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from nyc_dash import density_sampler, metric_sampler
 from nyc_live import services as svc_api
 from nyc_live.contracts import (
+    BoundaryKind,
     Camera,
     Envelope,
     ErrorKind,
@@ -128,7 +131,125 @@ def health_payload(svc: Services) -> dict[str, Any]:
             "open": store is not None,
             "read_only": store.read_only if store is not None else None,
         },
-        "feeds": [h.model_dump(mode="json") for h in svc.registry.health()],
+        "feeds": [_redacted_health(h.model_dump(mode="json")) for h in svc.registry.health()],
+        "density_sampler": density_sampler.status_for(svc),
+        "metric_sampler": metric_sampler.status_for(svc),
+    }
+
+
+PROCESS_STARTED_AT = now_utc().isoformat()
+
+_SECRET_PARAM = re.compile(
+    r"([?&]\$*(?:key|api_?key|apikey|token|app_?token|access_?token|secret|subscription-key)=)[^&#\s]*",
+    re.IGNORECASE,
+)
+
+
+def redact_url(url: str | None) -> str | None:
+    """Mask key-like query parameters. A feed URL set from env (e.g. an approved 511NY URL)
+    may embed its key; health and ledger are public, so the value never leaves the server."""
+    return _SECRET_PARAM.sub(r"\1<redacted>", url) if url else url
+
+
+def _redacted_health(h: dict[str, Any]) -> dict[str, Any]:
+    err = h.get("last_error")
+    if isinstance(err, dict) and err.get("url"):
+        h["last_error"] = {**err, "url": redact_url(err["url"])}
+    return h
+
+
+async def neighborhoods_payload(svc: Services) -> dict[str, Any]:
+    """A small search index of the city's 2020 Neighborhood Tabulation Areas.
+
+    Name, borough, an interior point and a bounding box per NTA, from the cached
+    `boundaries` feed (polygons stay on the server: the full geometry is megabytes, this is
+    a few kilobytes). Carries the feed's status, timestamps and source like every other
+    answer; when the feed is down the list is empty and `status` is "error", never a
+    bundled or remembered list.
+    """
+    feed = FeedName.BOUNDARIES
+    if feed not in svc.registry:
+        return {
+            "feed": feed.value, "status": "error", "fetched_at": None, "stale_after": None,
+            "source_url": None, "count": 0, "neighborhoods": [],
+            "error": {"kind": "not_configured", "message": "boundaries feed is not registered"},
+        }  # fmt: skip
+    cached = svc.registry[feed]
+    env = await cached.get()
+    snap = cached.snapshot
+    hoods: list[dict[str, Any]] = []
+    for b in env.records:
+        if getattr(b, "kind", None) != BoundaryKind.NTA:
+            continue
+        lats = [pt[0] for poly in b.polygons for pt in poly[0]]
+        lons = [pt[1] for poly in b.polygons for pt in poly[0]]
+        hoods.append(
+            {
+                "id": b.id,
+                "name": b.name,
+                "borough": b.borough,
+                "lat": round(b.lat, 5),
+                "lon": round(b.lon, 5),
+                "bbox": [
+                    round(min(lons), 5), round(min(lats), 5),
+                    round(max(lons), 5), round(max(lats), 5),
+                ],
+            }
+        )  # fmt: skip
+    hoods.sort(key=lambda h: h["name"])
+    return {
+        "feed": feed.value,
+        "status": env.status,
+        "fetched_at": env.fetched_at.isoformat() if env.fetched_at else None,
+        "stale_after": env.stale_after.isoformat() if env.stale_after else None,
+        "source_url": redact_url(snap.source_url) if snap is not None else None,
+        "error": env.error.model_dump(mode="json") if env.error else None,
+        "count": len(hoods),
+        "neighborhoods": hoods,
+    }
+
+
+def ledger_payload(svc: Services) -> dict[str, Any]:
+    """Every registered feed with its state, provenance and in-memory refresh history.
+
+    History is what this process saw since `process_started_at` (it is not persisted, so a
+    read-only deploy still has one). Never fetches anything.
+    """
+    feeds: list[dict[str, Any]] = []
+    for name in svc.registry.enabled_names():
+        cached = svc.registry[name]
+        health = _redacted_health(cached.health().model_dump(mode="json"))
+        snap = cached.snapshot
+        health.update(
+            {
+                "source_url": redact_url(snap.source_url) if snap is not None else None,
+                "stale_after": snap.stale_after.isoformat() if snap is not None else None,
+                "upstream_generated_at": (
+                    snap.upstream_generated_at.isoformat()
+                    if snap is not None and snap.upstream_generated_at is not None
+                    else None
+                ),
+                "history": [
+                    {
+                        "at": a.at,
+                        "ok": a.ok,
+                        "count": a.count,
+                        "latency_ms": a.latency_ms,
+                        "error_kind": a.error_kind,
+                    }
+                    for a in cached.history()
+                ],
+            }
+        )
+        feeds.append(health)
+    return {
+        "checked_at": now_utc().isoformat(),
+        "process_started_at": PROCESS_STARTED_AT,
+        "history_note": (
+            "refresh attempts seen by this dashboard process since process_started_at; "
+            "kept in memory only"
+        ),
+        "feeds": feeds,
     }
 
 

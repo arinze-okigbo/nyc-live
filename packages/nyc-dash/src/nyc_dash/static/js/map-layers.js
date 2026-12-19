@@ -1,22 +1,16 @@
 /*
- * Map markers: colors, per-feed deck.gl layer builders, hover tooltips, and the
- * feed -> layer registry (FEEDS) that drives both the map and the sidebar panel.
+ * Map layers: colors, zoom-tiered per-feed deck.gl layer builders, hover tooltips, and
+ * the feed -> layer registry (FEEDS) that drives both the map and the sidebar panel.
  *
  * Depends on: utils.js (escapeHtml), state.js (overlay, state). Loads after both.
  */
 
-// Validated categorical/sequential steps from the dataviz palette (references/palette.md):
-// status-critical for incident-style markers, and the blue sequential ramp (light->dark)
-// for continuous magnitude (bike availability). Both re-checked with validate_palette.js:
-// STATUS_CRITICAL is the skill's own documented "critical" status step verbatim (contrast
-// 4.68:1 light / 3.62:1 dark, matching palette.md exactly); the sequential pair is the
-// skill's own step 150/650 verbatim (single hue, monotone lightness -- the categorical
-// six-check validator FAILs it by design, which palette.md says to expect and ignore for
-// a true sequential ramp). The density heatmap keeps deck.gl's own warm ramp -- out of
-// scope for a categorical/status/sequential check, not ad hoc.
+// Validated status step from the dataviz palette (references/palette.md): STATUS_CRITICAL
+// is the skill's documented "critical" step verbatim. The Citi Bike availability ramp
+// (BIKE_EMPTY..BIKE_FULL below) is single-hue with monotone lightness, inverted for the
+// dark basemap so brighter means more bikes. The density heatmap keeps deck.gl's own
+// warm ramp.
 const STATUS_CRITICAL = [208, 59, 59]; // #d03b3b
-const SEQUENTIAL_BLUE_LIGHT = [183, 211, 246]; // step 150, #b7d3f6 -- near-empty
-const SEQUENTIAL_BLUE_DARK = [16, 66, 129]; // step 650, #104281 -- near-full
 const MUTED_INK = [137, 135, 129]; // #898781 -- "no data", never a point on the scale
 
 // Restaurant grades read as status, not an arbitrary new hue: A and C are the exact
@@ -61,45 +55,35 @@ function lerpColor(from, to, t) {
   ];
 }
 
-// Official MTA route colors, deliberately kept recognizable to riders who already know
-// them -- run through validate_palette.js with --pairs all (any two trains/buses can be
-// neighbors on the map, so all-pairs is the right test, per the skill's own guidance).
-// At 10 distinct hues that is a harder case than the skill's own 8-hue default, which it
-// documents cannot clear all-pairs past 3 slots ("re-ordering or re-stepping cannot make
-// eight colors pairwise-distinct at this floor" -- palette.md); it still fails several
-// all-pairs CVD/normal-vision floors here (e.g. red 1/2/3 vs orange B/D/F/M, ΔE 8.8 normal
-// vision, below the 15 floor). That is a structural cap the skill says to solve by capping
-// series count or faceting, not by re-hexing -- doing the latter here would mean drifting
-// away from the real MTA's own colors, which defeats the point of this palette, so it is
-// left as a known, accepted limit; every marker already carries a hover-tooltip route label
-// and a dark/white stroke halo as the secondary encoding the skill requires for CVD floor-
-// band pairs. L (#a7a9ac) and S (#808183) are real MTA neutrals (shuttle/local designations
-// are officially gray, not a hue) and read as gray under the skill's chroma-floor check for
-// the same reason MUTED_INK does elsewhere on this map -- left alone for the same reason.
-// J/Z's brown was the one near-miss actually worth nudging; see the comment on that line.
+// MTA route colours exactly as the agency publishes them in the static GTFS feed this
+// app already ingests (gtfs_subway.zip, routes.txt `route_color`, checked 2026-12-19),
+// so the map, the alerts list and the MTA's own signage agree. Every route id the live
+// arrivals and the shapes feed carry is listed, including the express (6X, 7X, FX),
+// shuttle (GS, FS, H) and Staten Island Railway (SI) ids: before, those fell through to
+// the fallback amber, which is this page's "live / selected" accent and must never mean
+// a train line. Several pairs are close under colour-vision deficiency (red 1/2/3 vs
+// orange B/D/F/M); re-hexing would drift from the agency's colours, so every marker also
+// carries its route in the tooltip and detail title as the secondary cue.
 const ROUTE_COLORS = {
-  "1": [238, 53, 46], "2": [238, 53, 46], "3": [238, 53, 46],
-  "4": [0, 147, 60], "5": [0, 147, 60], "6": [0, 147, 60],
-  "7": [185, 51, 173],
-  A: [0, 57, 166], C: [0, 57, 166], E: [0, 57, 166],
-  B: [255, 99, 25], D: [255, 99, 25], F: [255, 99, 25], M: [255, 99, 25],
-  G: [108, 190, 69],
-  // #996633 (real MTA J/Z brown) reads OKLCH C=0.094, just under the dataviz skill's
-  // 0.10 chroma floor -- validate_palette.js flags it as "reads gray". #9c611c holds
-  // the same hue/lightness (H 64.8 vs 63.7, L 0.546 vs 0.554) and clears the floor
-  // (C=0.111); still the same brown at a glance, not a repaint.
-  J: [156, 97, 28], Z: [156, 97, 28],
-  L: [167, 169, 172],
-  N: [252, 204, 10], Q: [252, 204, 10], R: [252, 204, 10], W: [252, 204, 10],
-  S: [128, 129, 131],
+  "1": [216, 34, 51], "2": [216, 34, 51], "3": [216, 34, 51], // #D82233
+  "4": [0, 153, 82], "5": [0, 153, 82], "6": [0, 153, 82], "6X": [0, 153, 82], // #009952
+  "7": [154, 56, 161], "7X": [154, 56, 161], // #9A38A1
+  A: [0, 98, 207], C: [0, 98, 207], E: [0, 98, 207], // #0062CF
+  B: [235, 104, 0], D: [235, 104, 0], F: [235, 104, 0], FX: [235, 104, 0], M: [235, 104, 0], // #EB6800
+  G: [121, 149, 52], // #799534
+  J: [142, 92, 51], Z: [142, 92, 51], // #8E5C33
+  L: [124, 133, 140], // #7C858C
+  N: [246, 188, 38], Q: [246, 188, 38], R: [246, 188, 38], W: [246, 188, 38], // #F6BC26
+  S: [124, 133, 140], GS: [124, 133, 140], FS: [124, 133, 140], H: [124, 133, 140], // #7C858C
+  SI: [8, 23, 156], // #08179C
 };
 
-// Anything ROUTE_COLORS doesn't know (an unrecognized subway route, and most bus route
-// codes -- see busLayer). Hoisted to one shared constant rather than an array literal
-// inside the three accessors that need it, because those accessors run once per record
-// per attribute rebuild: as a literal it allocated a throwaway array per unmatched bus,
-// ~3000 of them every time the bus layer's colors were regenerated.
-const ROUTE_FALLBACK_COLOR = [244, 211, 94];
+// Anything ROUTE_COLORS doesn't know (an unrecognised subway route, and most bus route
+// codes -- see busLayer). A neutral light grey, not the amber accent: amber means "live"
+// and "selected" on this page and nothing else. Hoisted to one shared constant rather
+// than an array literal inside the accessors that need it, because those accessors run
+// once per record per attribute rebuild.
+const ROUTE_FALLBACK_COLOR = [176, 184, 196];
 
 // ---------------------------------------------------------------------------
 // Derived-array cache.
@@ -127,7 +111,7 @@ const derivedCache = new WeakMap();
 function derivedFor(records) {
   let entry = derivedCache.get(records);
   if (!entry) {
-    entry = { located: null, byBorough: null, trains: null };
+    entry = { located: null, byBorough: null, trains: null, clusters: null };
     derivedCache.set(records, entry);
   }
   return entry;
@@ -176,7 +160,7 @@ function boroughFiltered(records, field) {
 // actually on the map -- never a stale count left over from before the filter changed.
 function boroughCountLabel(records, field, noun) {
   const total = records.length;
-  if (selectedBorough === "all") return `${total} ${noun}`;
+  if (selectedBorough === "all") return `${total.toLocaleString()} ${noun}`;
   return `${boroughFiltered(records, field).length} of ${total} ${noun} · ${selectedBorough}`;
 }
 
@@ -208,22 +192,214 @@ function subwayTrains(records) {
 }
 
 // ---------------------------------------------------------------------------
-// Marker icons.
+// Zoom tiers.
 //
-// Every point layer draws the pictogram of the thing it represents -- a train for
-// trains, a bus for buses, a camera for cameras -- from the same sprite set the sidebar
-// labels use, so the legend and the map speak one vocabulary instead of two.
+// No zoom level may be cluttered, so every layer picks a representation per tier
+// instead of drawing the same marker everywhere:
 //
-// Colour is unchanged: the atlas is a white mask and each layer's existing
-// getFillColor still decides the hue, so route colours, restaurant grades and
-// camera online/offline all survive, including the colourblind separation they were
-// validated for. Shape is added on top of colour, never instead of it.
+//   city          (< 12)     dense point layers are aggregated (hexbins, numbered
+//                            clusters, a density surface) or held back until zoomed in;
+//                            moving vehicles are small route-coloured dots.
+//   neighbourhood (12..14.5) every record is a small status-coloured dot, no glyphs.
+//   street        (>= 14.5)  disc plus pictogram markers.
+//
+// Hard rule (commit 9f30fc6): one deck.gl layer id is always one layer class. Each tier
+// therefore draws under its own suffixed id ("-dot", "-cluster", "-hex", "-glyph"), and
+// `markerKey` carries the logical id tooltips and the detail panel look up (layerKey).
 // ---------------------------------------------------------------------------
+const TIER_NEIGHBOURHOOD_ZOOM = 12;
+const TIER_STREET_ZOOM = 14.5;
 
-// Last zoom renderLayersNow saw. markerLayer sizes glyphs from it; renderLayers()
-// already fires on every zoom event, so it is always current by the time it is read.
+function zoomTier(zoom) {
+  if (zoom < TIER_NEIGHBOURHOOD_ZOOM) return "city";
+  if (zoom < TIER_STREET_ZOOM) return "neighbourhood";
+  return "street";
+}
+
+// Last zoom renderLayersNow saw. renderLayers() fires on every zoom event, so this is
+// always current by the time a builder reads it.
 let currentZoom = NYC.zoom;
 
+// A thin dark rim around every dot: on the dark basemap it is what separates two
+// touching dots of the same hue (two trains on one line) without adding a colour.
+const DOT_EDGE = [10, 12, 16, 220];
+const DOT_PX = { city: 2.5, neighbourhood: 4 };
+
+// Status is never colour alone. A layer whose records carry a "not now" state (an outage
+// that is only scheduled, a camera that is offline, an incident the publisher did not
+// rank) passes `ring(d)`: those records draw as a hollow ring in their colour on a dark
+// fill, the rest as filled discs. It is the same shape language as the page's status
+// vocabulary (filled = live / now, hollow = not live), so the difference survives
+// greyscale, colour-vision deficiency and a dark screen in sunlight.
+const RING_FILL = [16, 20, 26, 235];
+const RING_LINE_PX = { dot: 1.6, marker: 2.2 };
+
+function solidRgb(color) {
+  return [color[0], color[1], color[2]];
+}
+
+/** getFillColor / getLineColor / getLineWidth for a layer with an optional `ring(d)`.
+ * Without one it returns the plain props the layer always had. */
+function ringProps(getFillColor, ring, edge, lineWidth, ringWidth) {
+  if (!ring) return { getFillColor, getLineColor: edge, getLineWidth: lineWidth };
+  return {
+    getFillColor: (d) => (ring(d) ? RING_FILL : resolveAccessor(getFillColor, d)),
+    getLineColor: (d) => (ring(d) ? [...solidRgb(resolveAccessor(getFillColor, d)), 255] : edge),
+    getLineWidth: (d) => (ring(d) ? ringWidth : lineWidth),
+  };
+}
+
+/** The same trigger for every accessor ringProps may have produced. */
+function ringTriggers(updateTriggers, ring) {
+  const triggers = { ...(updateTriggers || {}) };
+  if (ring && "getFillColor" in triggers) {
+    triggers.getLineColor = triggers.getFillColor;
+    triggers.getLineWidth = triggers.getFillColor;
+  }
+  return triggers;
+}
+
+/** Small status-coloured dots: the neighbourhood representation of every point layer,
+ * and the city one for moving vehicles. Always a ScatterplotLayer under `${id}-dot`. */
+function dotLayer(id, data, props) {
+  const { ring, ...rest } = props;
+  const paint = ring
+    ? ringProps(rest.getFillColor, ring, DOT_EDGE, 1, RING_LINE_PX.dot)
+    : {};
+  return new deck.ScatterplotLayer({
+    id: `${id}-dot`,
+    markerKey: id,
+    data,
+    pickable: true,
+    autoHighlight: true,
+    highlightColor: HOVER_HIGHLIGHT,
+    radiusUnits: "pixels",
+    getPosition: (d) => [d.lon, d.lat],
+    stroked: true,
+    getLineColor: DOT_EDGE,
+    lineWidthUnits: "pixels",
+    getLineWidth: 1,
+    ...rest,
+    ...paint,
+    updateTriggers: ringTriggers(rest.updateTriggers, ring),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// City-tier aggregation: numbered clusters.
+//
+// A fixed screen-space grid, binned at the integer zoom level in deck.gl's own
+// 512px-tile Web Mercator space. Cheap (one pass), deterministic (no jitter between
+// renders), memoised per records array and zoom level, and recomputed only when the
+// integer zoom changes. The cluster sits at its members' centroid, not the cell
+// centre, so it lands where the records actually are.
+// ---------------------------------------------------------------------------
+const CLUSTER_CELL_PX = 80;
+
+function mercatorPx(lon, lat, scale) {
+  const sin = Math.sin((lat * Math.PI) / 180);
+  return [
+    ((lon + 180) / 360) * scale,
+    (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale,
+  ];
+}
+
+function gridClusters(records, zoom) {
+  const level = Math.max(0, Math.floor(zoom));
+  const entry = derivedFor(records);
+  if (!entry.clusters) entry.clusters = new Map();
+  const cached = entry.clusters.get(level);
+  if (cached) return cached;
+  const scale = 512 * 2 ** level;
+  const cells = new Map();
+  for (const rec of records) {
+    const [x, y] = mercatorPx(rec.lon, rec.lat, scale);
+    const key = `${Math.floor(x / CLUSTER_CELL_PX)}:${Math.floor(y / CLUSTER_CELL_PX)}`;
+    let cell = cells.get(key);
+    if (!cell) {
+      cell = { lon: 0, lat: 0, count: 0, members: [] };
+      cells.set(key, cell);
+    }
+    cell.lon += rec.lon;
+    cell.lat += rec.lat;
+    cell.count += 1;
+    cell.members.push(rec);
+  }
+  const clusters = Array.from(cells.values(), (c) => ({
+    lon: c.lon / c.count,
+    lat: c.lat / c.count,
+    count: c.count,
+    members: c.members,
+  }));
+  const result = { clusters, labelled: clusters.filter((c) => c.count > 1) };
+  entry.clusters.set(level, result);
+  return result;
+}
+
+function clusterRadius(count) {
+  if (count <= 1) return 3.5;
+  return Math.min(20, 7 + 1.6 * Math.sqrt(count));
+}
+
+function compactCount(n) {
+  return n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n);
+}
+
+/** Numbered cluster bubbles for one layer: a ScatterplotLayer under `${id}-cluster`
+ * and its count labels as a TextLayer under `${id}-cluster-label`. `aggregateOf` tells
+ * the tooltip and the click handler this is a summary (click zooms in), not a record. */
+// `ring` draws a dark bubble with a coloured rim and coloured count instead of a filled
+// one, so two layers that share a hue family (311 red, elevator outages red) stay
+// distinguishable when both are on.
+function clusterLayers(id, records, color, noun, ring) {
+  return clusterLayersFrom(id, gridClusters(records, currentZoom), color, noun, ring, null);
+}
+
+/** The drawing half of clusterLayers, shared with the server-side 311 grid: `binned` is
+ * `{clusters, labelled}`; `extra` adds props (e.g. the grid's freshness) the tooltip reads. */
+function clusterLayersFrom(id, binned, color, noun, ring, extra) {
+  const { clusters, labelled } = binned;
+  const ink = ring ? color : contrastInk(color);
+  return [
+    new deck.ScatterplotLayer({
+      ...(extra || {}),
+      id: `${id}-cluster`,
+      markerKey: `${id}-cluster`,
+      aggregateOf: id,
+      aggregateNoun: noun,
+      data: clusters,
+      pickable: true,
+      autoHighlight: true,
+      highlightColor: HOVER_HIGHLIGHT,
+      radiusUnits: "pixels",
+      getPosition: (d) => [d.lon, d.lat],
+      getRadius: (d) => clusterRadius(d.count),
+      getFillColor: ring ? [16, 20, 26, 235] : [...color, 210],
+      stroked: true,
+      getLineColor: ring ? [...color, 230] : [...color, 60],
+      lineWidthUnits: "pixels",
+      getLineWidth: ring ? 2 : 3,
+    }),
+    new deck.TextLayer({
+      id: `${id}-cluster-label`,
+      data: labelled,
+      pickable: false,
+      getPosition: (d) => [d.lon, d.lat],
+      getText: (d) => compactCount(d.count),
+      getSize: 11,
+      getColor: ink,
+      fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+      fontWeight: 600,
+      getTextAnchor: "middle",
+      getAlignmentBaseline: "center",
+    }),
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Street-tier markers: a disc in the record's own colour with its pictogram knocked
+// out of it.
+// ---------------------------------------------------------------------------
 let iconAtlas = null;
 let iconAtlasPending = false;
 
@@ -237,46 +413,22 @@ function ensureIconAtlas() {
   });
 }
 
-// Zoom the markers grow with: a pictogram needs more pixels than a dot to read as a
-// shape, but at city-wide zoom thousands of large glyphs would be mush, so they stay
-// small until you are actually looking at a neighbourhood.
-// Zoom at which a marker earns a filled backing disc; see markerLayer.
-const DISC_MIN_ZOOM = 12.5;
-
-const ICON_MIN_PX = 15;
+const ICON_MIN_PX = 20;
 const ICON_MAX_PX = 30;
-const ICON_GROWTH_START_ZOOM = 10;
-const ICON_GROWTH_END_ZOOM = 16;
+const ICON_GROWTH_END_ZOOM = 18;
 
 function iconSizeForZoom(zoom) {
-  const span = ICON_GROWTH_END_ZOOM - ICON_GROWTH_START_ZOOM;
-  const t = Math.max(0, Math.min(1, (zoom - ICON_GROWTH_START_ZOOM) / span));
+  const span = ICON_GROWTH_END_ZOOM - TIER_STREET_ZOOM;
+  const t = Math.max(0, Math.min(1, (zoom - TIER_STREET_ZOOM) / span));
   return ICON_MIN_PX + t * (ICON_MAX_PX - ICON_MIN_PX);
 }
 
-/** Build a point layer as icons, falling back to the plain dot until the atlas loads.
- *
- * Takes a ScatterplotLayer config plus `iconKey` and translates the radius/fill props
- * to their IconLayer equivalents, so each builder keeps expressing itself in one
- * vocabulary and the fallback is guaranteed to be the exact layer we shipped before.
- * `updateTriggers.getFillColor` is renamed with the accessor it guards -- miss that and
- * the colours silently freeze at whatever they were on first paint.
- */
-// Glyph ink. A flat tinted glyph on the light basemap washed out badly -- pale route
-// colours (N/Q/R/W yellow, the L's grey) all but vanished against pale streets. Each
-// marker is now a filled disc in the record's own colour with the glyph knocked out of
-// it, which is legible over any basemap and reads as a map marker rather than a smudge.
 const MARKER_INK_LIGHT = [255, 255, 255];
 const MARKER_INK_DARK = [10, 12, 16];
-const MARKER_DISC_EDGE = [10, 12, 16, 90];
+const MARKER_DISC_EDGE = [10, 12, 16, 200];
 
-/** Pick the glyph ink that actually contrasts with the disc under it.
- *
- * Neither a fixed white nor a fixed dark glyph works across this palette: white
- * disappears on the yellow lines, dark disappears on the blue ones. Deciding per record
- * from WCAG relative luminance keeps every marker readable without touching the hues,
- * which were validated for colourblind separation and are not ours to repaint.
- */
+/** Pick the glyph ink that actually contrasts with the disc under it (WCAG relative
+ * luminance): white disappears on the yellow lines, dark disappears on the blue ones. */
 function contrastInk(rgb) {
   const channel = (value) => {
     const c = value / 255;
@@ -289,278 +441,514 @@ function contrastInk(rgb) {
 
 const resolveAccessor = (accessor, d) => (typeof accessor === "function" ? accessor(d) : accessor);
 
-/** Build a point layer as a disc plus its glyph, falling back to the plain dot until
- * the atlas loads.
+// ---------------------------------------------------------------------------
+// Street-tier declutter.
+//
+// At street zoom every layer draws full disc + glyph markers, and with several layers on
+// they pile up on each other. A marker keeps its full form only where it does not overlap
+// a marker already placed; layers are placed in priority order (trains first, restaurant
+// grades last). A marker that loses is drawn as a small dot in its own colour, still
+// hoverable and clickable, so nothing is hidden and nothing is invented: zooming in
+// further frees the space and it grows back into a full marker.
+//
+// Placement is screen-space, so it is recomputed when a gesture ends (moveend) and when
+// data changes while idle. During a zoom or pan gesture the last placement is reused, so
+// the GPU attributes are not rebuilt every frame.
+// ---------------------------------------------------------------------------
+const STREET_PRIORITY = {
+  subway: 9,
+  elevators: 8,
+  ny511: 7,
+  nyc311: 6,
+  bus: 5,
+  airquality: 5,
+  citibike: 4,
+  cameras: 2,
+  dohmh: 1,
+};
+const OVERFLOW_DOT_PX = 3.5;
+// Background layers stay neighbourhood-style dots until well inside the street tier, so
+// the full markers at zoom ~15 are the things that change your trip (trains, outages,
+// incidents, 311); bikes, cameras and restaurant grades grow in as you zoom closer.
+const STREET_FULL_MARKER_ZOOM = { citibike: 15.75, cameras: 16.5, dohmh: 16.5 };
+const STREET_BACKGROUND_DOT_PX = 4.5;
+
+let mapGestureActive = false;
+let streetGrid = null; // Map<cellKey, [x, y][]> for the current placement pass
+const declutterCache = new Map(); // layer id -> { data, kept, overflow }
+
+function beginStreetPlacement(recompute) {
+  streetGrid = recompute ? new Map() : null;
+}
+
+/** Split `data` into records that get a full marker and records drawn as dots. */
+function placeMarkers(id, data, sizePx) {
+  const cached = declutterCache.get(id);
+  if (!streetGrid && cached && cached.data === data) return cached;
+  if (!map || !data.length) return { data, kept: data, overflow: [] };
+  const grid = streetGrid || new Map();
+  const minDist = sizePx * 1.15; // disc diameter is 1.2 x size; allow a hairline touch
+  const minDist2 = minDist * minDist;
+  const cell = minDist;
+  const canvas = map.getCanvas();
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  const kept = [];
+  const overflow = [];
+  for (const d of data) {
+    const p = map.project([d.lon, d.lat]);
+    if (p.x < -minDist || p.y < -minDist || p.x > w + minDist || p.y > h + minDist) {
+      kept.push(d); // off screen: nothing to collide with; placed properly once in view
+      continue;
+    }
+    const cx = Math.floor(p.x / cell);
+    const cy = Math.floor(p.y / cell);
+    let free = true;
+    for (let dx = -1; dx <= 1 && free; dx++) {
+      for (let dy = -1; dy <= 1 && free; dy++) {
+        const bucket = grid.get(`${cx + dx},${cy + dy}`);
+        if (!bucket) continue;
+        for (const [x, y] of bucket) {
+          const ex = x - p.x;
+          const ey = y - p.y;
+          if (ex * ex + ey * ey < minDist2) {
+            free = false;
+            break;
+          }
+        }
+      }
+    }
+    if (!free) {
+      overflow.push(d);
+      continue;
+    }
+    const key = `${cx},${cy}`;
+    const bucket = grid.get(key);
+    if (bucket) bucket.push([p.x, p.y]);
+    else grid.set(key, [[p.x, p.y]]);
+    kept.push(d);
+  }
+  const placed = { data, kept, overflow };
+  declutterCache.set(id, placed);
+  return placed;
+}
+
+/** Disc (ScatterplotLayer, id `${id}`, pickable) plus glyph (IconLayer, id
+ * `${id}-glyph`, not pickable so clicks fall through to the disc). Until the sprite
+ * atlas has loaded, the disc alone -- same id, same class.
  *
- * Takes a ScatterplotLayer config plus `iconKey` and translates the radius/fill props to
- * their IconLayer equivalents, so each builder keeps expressing itself in one vocabulary
- * and the fallback is exactly the layer we shipped before.
- *
- * The disc keeps the caller's `id` and stays the pickable one, so hover highlight lands
- * on the whole marker and `handleMapClick`'s `DETAIL_BUILDERS[info.layer.id]` lookup
- * still resolves. The glyph rides on top with a suffixed id and is not pickable, so
- * clicks fall through to the disc beneath it.
- *
- * `updateTriggers.getFillColor` is renamed to the accessor it guards on the glyph layer
- * -- miss that and the ink silently freezes at whatever it was on first paint.
- */
+ * `updateTriggers.getFillColor` is renamed to `getColor` on the glyph layer, the accessor
+ * it guards there. Never hand deck.gl `updateTriggers: undefined`: an explicit undefined
+ * overrides the default {} and layer matching throws, aborting the whole frame. */
 function markerLayer(config) {
-  const { iconKey, ...scatter } = config;
-  if (!iconAtlas) {
-    ensureIconAtlas();
-    return new deck.ScatterplotLayer(scatter);
+  const { id, iconKey, getFillColor, transitions, updateTriggers, ring, glyphText, ...rest } = config;
+  if (currentZoom < (STREET_FULL_MARKER_ZOOM[id] || 0)) {
+    return [
+      dotLayer(id, rest.data, {
+        getRadius: STREET_BACKGROUND_DOT_PX,
+        getFillColor,
+        ring,
+        updateTriggers: updateTriggers || {},
+      }),
+    ];
   }
-  const {
-    getFillColor,
-    getRadius,
-    radiusUnits,
-    radiusMinPixels,
-    radiusMaxPixels,
-    getLineColor,
-    lineWidthMinPixels,
-    stroked,
-    transitions,
-    updateTriggers,
-    ...shared
-  } = scatter;
-  const renamed = (obj) => {
-    if (!obj || !("getFillColor" in obj)) return obj;
-    const { getFillColor: trigger, ...rest } = obj;
-    return { ...rest, getColor: trigger };
-  };
   const size = iconSizeForZoom(currentZoom);
-  // Below this, skip the disc and draw the bare glyph in the record's own colour.
-  // A filled disc is a far heavier object than the dot it replaced, and at city-wide
-  // zoom 2,500 bike docks in one borough turn into a solid mass that buries the basemap
-  // and every other layer with it. Zoomed in there is room for the disc and it is worth
-  // it; zoomed out, legibility of the map as a whole matters more than legibility of one
-  // marker, so the glyph carries the meaning on its own.
-  if (currentZoom < DISC_MIN_ZOOM) {
-    return new deck.IconLayer({
-      ...shared,
-      iconAtlas: iconAtlas.url,
-      iconMapping: iconAtlas.mapping,
-      getIcon: () => iconKey,
-      getColor: getFillColor,
-      getSize: size,
-      sizeUnits: "pixels",
-      updateTriggers: renamed(updateTriggers),
-    });
-  }
+  const placed = placeMarkers(id, rest.data, size);
+  const shared = { ...rest, data: placed.kept };
+  const overflow = placed.overflow.length
+    ? dotLayer(id, placed.overflow, {
+        getRadius: OVERFLOW_DOT_PX,
+        getFillColor,
+        ring,
+        updateTriggers: updateTriggers || {},
+      })
+    : null;
+  const paint = ringProps(getFillColor, ring, MARKER_DISC_EDGE, 1.5, RING_LINE_PX.marker);
   const disc = new deck.ScatterplotLayer({
     ...shared,
-    getPosition: shared.getPosition,
-    getFillColor,
+    id,
+    markerKey: id,
+    pickable: true,
+    autoHighlight: true,
+    highlightColor: HOVER_HIGHLIGHT,
+    getPosition: (d) => [d.lon, d.lat],
     radiusUnits: "pixels",
     getRadius: size * 0.6,
     stroked: true,
-    getLineColor: MARKER_DISC_EDGE,
-    lineWidthMinPixels: 1,
-    transitions,
-    updateTriggers,
+    lineWidthUnits: "pixels",
+    ...paint,
+    ...(transitions ? { transitions } : {}),
+    updateTriggers: ringTriggers(updateTriggers, ring),
   });
+  const under = overflow ? [overflow] : [];
+  const glyphTriggers = {};
+  if (updateTriggers && "getFillColor" in updateTriggers) {
+    glyphTriggers.getColor = updateTriggers.getFillColor;
+  }
+  // Ink on a hollow disc is the status colour itself; on a filled disc it is whichever of
+  // dark or white contrasts with the fill.
+  const glyphInk = (d) => {
+    const fill = resolveAccessor(getFillColor, d);
+    return ring && ring(d) ? solidRgb(fill) : contrastInk(fill);
+  };
+  if (glyphText) {
+    // A record whose value IS its meaning (a restaurant's letter grade, an AQI number)
+    // shows that value in the disc instead of a pictogram: the reading no longer depends
+    // on telling green from amber.
+    glyphTriggers.getText = glyphTriggers.getColor;
+    const text = new deck.TextLayer({
+      id: `${id}-glyph-text`,
+      markerKey: id,
+      data: shared.data,
+      pickable: false,
+      getPosition: (d) => [d.lon, d.lat],
+      getText: glyphText,
+      getColor: glyphInk,
+      getSize: size * 0.5,
+      sizeUnits: "pixels",
+      fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+      fontWeight: 700,
+      characterSet: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-",
+      getTextAnchor: "middle",
+      getAlignmentBaseline: "center",
+      updateTriggers: glyphTriggers,
+    });
+    return [...under, disc, text];
+  }
+  if (!iconAtlas) {
+    ensureIconAtlas();
+    return [...under, disc];
+  }
   const glyph = new deck.IconLayer({
-    ...shared,
-    id: `${shared.id}-glyph`,
+    id: `${id}-glyph`,
+    markerKey: id,
+    data: shared.data,
     pickable: false,
-    autoHighlight: false,
+    getPosition: (d) => [d.lon, d.lat],
     iconAtlas: iconAtlas.url,
     iconMapping: iconAtlas.mapping,
     getIcon: () => iconKey,
-    getColor: (d) => contrastInk(resolveAccessor(getFillColor, d)),
+    getColor: glyphInk,
     // A plain number, not an accessor: deck.gl prop-diffs it, so the markers resize on
-    // zoom without needing an updateTrigger and without re-running per record.
-    getSize: size * 0.78,
+    // zoom without an updateTrigger and without re-running per record.
+    getSize: size * 0.72,
     sizeUnits: "pixels",
-    updateTriggers: renamed(updateTriggers),
+    updateTriggers: glyphTriggers,
   });
-  return [disc, glyph];
+  return [...under, disc, glyph];
 }
 
+/** The common tiered builder for a point layer: `city` picks the city-tier form
+ * ("cluster", "dot" or "hidden"); neighbourhood is always dots; street is markers. */
+function tieredPointLayer(spec) {
+  const { id, data, color, getFillColor, city, noun, iconKey, updateTriggers, dotProps, ring } = spec;
+  if (!data.length) return null;
+  const tier = zoomTier(currentZoom);
+  if (tier === "city") {
+    if (city === "hidden") return null;
+    // `ring` (a boolean) styles the whole cluster layer as ringed bubbles; `status`
+    // (a function) is the per-record hollow-ring status cue used at the finer tiers.
+    if (city === "cluster") return clusterLayers(id, data, color, noun, ring);
+  }
+  if (tier !== "street") {
+    return dotLayer(id, data, {
+      getRadius: DOT_PX[tier],
+      getFillColor,
+      ring: spec.status,
+      updateTriggers: updateTriggers || {},
+      ...(dotProps || {}),
+    });
+  }
+  return markerLayer({
+    id,
+    iconKey,
+    data,
+    getFillColor,
+    ring: spec.status,
+    glyphText: spec.glyphText,
+    updateTriggers: updateTriggers || {},
+    ...(spec.transitions ? { transitions: spec.transitions } : {}),
+  });
+}
+
+/** Which tier hides a layer outright, so the sidebar can say "zoom in to see" instead of
+ * leaving a switched-on layer silently blank. */
+function hiddenAtCurrentZoom(feed) {
+  return Boolean(feed.cityForm === "hidden") && zoomTier(currentZoom) === "city";
+}
+
+// ---------------------------------------------------------------------------
+// Layer builders.
+// ---------------------------------------------------------------------------
+
+// City and neighbourhood: one small route-coloured dot per train, at the stop it is next
+// due at (coordinates from the static stops feed; nothing is interpolated). Street: the
+// disc + train pictogram. Route colour is a categorical jump, never eased.
 function subwayLayer(envelope) {
   const data = subwayTrains(envelope.records);
   if (!data.length) return null;
+  const getFillColor = (d) => ROUTE_COLORS[d.route_id] || ROUTE_FALLBACK_COLOR;
+  const tier = zoomTier(currentZoom);
+  if (tier !== "street") {
+    return dotLayer("subway", data, {
+      getRadius: tier === "city" ? 3 : 4.5,
+      getFillColor,
+      updateTriggers: { getFillColor: envelope.fetched_at },
+    });
+  }
   return markerLayer({
     id: "subway",
     iconKey: "subway",
     data,
-    pickable: true,
-    autoHighlight: true,
-    highlightColor: HOVER_HIGHLIGHT,
-    radiusUnits: "meters",
-    getPosition: (d) => [d.lon, d.lat],
-    getRadius: 70,
-    radiusMinPixels: 3,
-    radiusMaxPixels: 12,
-    // Route color is a categorical jump (this train's next stop can put it on a
-    // different line entirely), not a value that eases -- no transition here.
-    getFillColor: (d) => ROUTE_COLORS[d.route_id] || ROUTE_FALLBACK_COLOR,
-    getLineColor: [10, 12, 16],
-    lineWidthMinPixels: 1,
-    stroked: true,
+    getFillColor,
     updateTriggers: { getFillColor: envelope.fetched_at },
   });
 }
 
+// A density surface at every zoom: it is already an aggregate of camera detections,
+// so it never turns into clutter. Not pickable -- background context for the layers above.
 function densityLayer(envelope) {
   const data = located(envelope.records);
   if (!data.length) return null;
   return new deck.HeatmapLayer({
     id: "density",
     data,
-    // Not pickable: this is the one purely-informational layer, so it should read as
-    // background context rather than compete with the clickable marker layers above it.
-    // A touch of extra transparency is enough to make that hierarchy legible at a glance.
-    opacity: 0.75,
+    opacity: 0.7,
     getPosition: (d) => [d.lon, d.lat],
     getWeight: (d) => (d.person_mean || 0) + (d.vehicle_mean || 0),
-    radiusPixels: 55,
+    radiusPixels: 50,
     intensity: 1,
     threshold: 0.05,
     aggregation: "SUM",
   });
 }
 
+// ---------------------------------------------------------------------------
+// 311 at city zoom: the whole feed, not the loaded page.
+//
+// The browser loads one page of 311 requests (FEEDS query, limit=1000) for the dots and
+// markers, but the cached snapshot holds every request the adapter fetched (~20,000).
+// Below the neighbourhood tier the clusters come from `GET /api/nyc_311/grid` (contract
+// §2), which bins that full snapshot server-side at the integer zoom, so the city view
+// counts every request. data-sync.js owns the fetch (sync311Grid); this file only reads
+// `grid311` and decides whether it may be drawn.
+//
+// If the endpoint is missing (404) or errors, the clusters fall back to the loaded page
+// and `nyc311GridInfo` says "N of M", so the sidebar never passes the page off as the city.
+// ---------------------------------------------------------------------------
+const GRID_311_MIN_ZOOM = 8;
+const GRID_311_MAX_ZOOM = 16;
+
+// Last good grid response: { zoom, borough, payload, clusters, labelled }. Kept across
+// zoom levels so a wheel zoom shows the previous level's clusters until the new level
+// arrives, instead of flickering to the page fallback. Never kept across a borough change.
+let grid311 = null;
+// Why the grid is not in use ("endpoint unavailable (HTTP 404)", the feed's own error...),
+// or null while it is.
+let grid311Problem = null;
+
+/** The integer zoom the grid endpoint is asked for at the current view. */
+function grid311Zoom() {
+  return Math.max(GRID_311_MIN_ZOOM, Math.min(GRID_311_MAX_ZOOM, Math.floor(currentZoom)));
+}
+
+/** The grid to draw right now, or null to fall back to the loaded page. */
+function usable311Grid() {
+  if (!grid311 || grid311.borough !== selectedBorough) return null;
+  return grid311;
+}
+
+/** What the sidebar's 311 row and the legend need to say about the city view.
+ * Published as `window.nyc311GridInfo` (read by status-panel.js / the legend):
+ *   source  "grid" (full snapshot) or "page" (client clusters over the loaded page)
+ *   total   requests in the feed (grid total_records, else the envelope's own total)
+ *   located requests with coordinates (grid located_records, else located page records)
+ *   shown   requests the city clusters actually count
+ *   problem why the grid is not in use, or null
+ *   clustered true when the map currently draws 311 as city clusters (below zoom 12);
+ *           false at neighbourhood/street zoom, where the loaded page is drawn as dots */
+function publish311GridInfo(envelope) {
+  const grid = usable311Grid();
+  let info;
+  if (grid) {
+    const p = grid.payload;
+    info = {
+      source: "grid",
+      total: p.total_records,
+      located: p.located_records,
+      shown: grid.clusters.reduce((sum, c) => sum + c.count, 0),
+      zoom: p.zoom,
+      borough: selectedBorough,
+      fetched_at: p.fetched_at,
+      status: p.status,
+      problem: null,
+    };
+  } else if (envelope) {
+    const page = boroughFiltered(located(envelope.records), "borough");
+    const total =
+      typeof envelope.total_before_filter === "number" && selectedBorough === "all"
+        ? Math.max(envelope.total_before_filter, envelope.records.length)
+        : envelope.records.length;
+    info = {
+      source: "page",
+      total,
+      located: page.length,
+      shown: page.length,
+      zoom: null,
+      borough: selectedBorough,
+      fetched_at: envelope.fetched_at,
+      status: envelope.status,
+      problem: grid311Problem,
+    };
+  } else {
+    info = null;
+  }
+  if (info) info.clustered = zoomTier(currentZoom) === "city";
+  window.nyc311GridInfo = info;
+  return info;
+}
+
+/** Store a grid response for (zoom, borough). Cells are binned once here, so the layer
+ * always gets the same arrays for the same response (deck.gl diffs `data` by identity). */
+function set311Grid(zoom, borough, payload) {
+  const clusters = payload.cells.map((c) => ({
+    lon: c.lon,
+    lat: c.lat,
+    count: c.count,
+    top_type: c.top_type,
+  }));
+  grid311 = { zoom, borough, payload, clusters, labelled: clusters.filter((c) => c.count > 1) };
+  grid311Problem = null;
+}
+
+function set311GridProblem(reason) {
+  grid311 = null;
+  grid311Problem = reason;
+}
+
+// City: numbered clusters. Requests pile up on the same blocks, and the count per area
+// is the signal at this scale; a dot per request was a red rash over the whole city.
 function layer311(envelope) {
   const data = boroughFiltered(located(envelope.records), "borough");
-  if (!data.length) return null;
-  return markerLayer({
+  if (zoomTier(currentZoom) === "city") {
+    if (typeof sync311Grid === "function") sync311Grid();
+    const grid = usable311Grid();
+    if (grid) {
+      if (!grid.clusters.length) return null;
+      return clusterLayersFrom(
+        "nyc311",
+        grid,
+        STATUS_CRITICAL,
+        ["311 request", "311 requests"],
+        false,
+        { aggregateSource: "grid", aggregateFetchedAt: grid.payload.fetched_at }
+      );
+    }
+  }
+  return tieredPointLayer({
     id: "nyc311",
     iconKey: "nyc_311",
+    noun: ["311 request", "311 requests"],
+    city: "cluster",
     data,
-    pickable: true,
-    autoHighlight: true,
-    highlightColor: HOVER_HIGHLIGHT,
-    radiusUnits: "meters",
-    getPosition: (d) => [d.lon, d.lat],
-    getRadius: 40,
-    radiusMinPixels: 2,
-    radiusMaxPixels: 8,
-    getFillColor: [...STATUS_CRITICAL, 200],
-    getLineColor: [255, 255, 255, 120],
-    lineWidthMinPixels: 1,
-    stroked: true,
+    color: STATUS_CRITICAL,
+    getFillColor: [...STATUS_CRITICAL, 235],
   });
 }
 
-// Below this zoom, all 2500 Citi Bike stations packed into a city-wide view read as
-// noise more than signal -- shrink dots further and fade out near-empty stations so the
-// stations that actually have bikes to offer stand out. Both knobs relax back to the
-// normal look by BIKE_DECLUTTER_ZOOM, so nothing looks thinned-out once zoomed in.
-const BIKE_DECLUTTER_ZOOM = 13;
+// Citi Bike: availability ramp for a dark basemap -- dark navy (empty) to pale sky (full),
+// single hue, monotone lightness, so "brighter = more bikes" reads without a legend.
+const BIKE_EMPTY = [24, 46, 84];
+const BIKE_FULL = [156, 198, 242];
+const BIKE_HEX_RANGE = [
+  [24, 46, 84],
+  [33, 70, 124],
+  [47, 103, 170],
+  [74, 136, 204],
+  [114, 168, 226],
+  [156, 198, 242],
+];
 
-// emptyStationAlpha below eases across a band of EMPTY_ALPHA_STEPS values instead of
-// varying continuously with zoom. It is the zoom half of getFillColor's updateTrigger for
-// a 2500-station accessor, so a continuous value marked every station's color dirty on
-// every frame of a zoom gesture; 12 bands step alpha by ~8/255 (~3% opacity) at a time --
-// under what anyone can see on a faded dot -- and cut those rebuilds to roughly one frame
-// in five. Both endpoints (70 at city-wide zoom, 160 past the threshold) are still hit
-// exactly, so the look at rest is unchanged. radiusMinPixels stays continuous: it is a
-// plain uniform, not a per-record attribute, so changing it every frame costs nothing.
-const EMPTY_ALPHA_STEPS = 12;
-
-function bikeLegibility(zoom) {
-  const t = Math.max(0, Math.min(1, (zoom - NYC.zoom) / (BIKE_DECLUTTER_ZOOM - NYC.zoom)));
-  return {
-    // 1.5px min at city-wide zoom, easing up to the normal 2px once zoomed past the
-    // declutter threshold.
-    radiusMinPixels: 1.5 + 0.5 * t,
-    // Near-empty stations (little to no supply) are the least actionable dots on the
-    // map; fading them at low zoom lets full/interesting stations read through the
-    // clutter without hiding any station outright (still visible, just quieter).
-    emptyStationAlpha: Math.round(70 + 90 * (Math.round(t * EMPTY_ALPHA_STEPS) / EMPTY_ALPHA_STEPS)),
-  };
+function bikeColor(d) {
+  const total = d.capacity || d.bikes_available + d.docks_available;
+  if (!total) return [...MUTED_INK, 200];
+  return [...lerpColor(BIKE_EMPTY, BIKE_FULL, d.bikes_available / total), 235];
 }
 
-function bikeLayer(envelope, zoom) {
+// City: hexagons shaded by the SUM of bikes available inside them -- "where can I get a
+// bike" is an area question at this scale, and ~2,500 docks as dots hid the map.
+// Neighbourhood: one dot per dock on the fill ramp. Street: disc + bike pictogram.
+function bikeLayer(envelope) {
   const data = located(envelope.records);
   if (!data.length) return null;
-  const { radiusMinPixels, emptyStationAlpha } = bikeLegibility(zoom);
-  return markerLayer({
+  if (zoomTier(currentZoom) === "city") {
+    return new deck.HexagonLayer({
+      id: "citibike-hex",
+      markerKey: "citibike-hex",
+      aggregateOf: "citibike",
+      aggregateNoun: ["Citi Bike dock", "Citi Bike docks"],
+      data,
+      pickable: true,
+      autoHighlight: true,
+      highlightColor: HOVER_HIGHLIGHT,
+      getPosition: (d) => [d.lon, d.lat],
+      radius: 420,
+      coverage: 0.86,
+      extruded: false,
+      opacity: 0.45,
+      colorRange: BIKE_HEX_RANGE,
+      colorAggregation: "SUM",
+      getColorWeight: (d) => d.bikes_available || 0,
+      updateTriggers: { getColorWeight: envelope.fetched_at },
+    });
+  }
+  return tieredPointLayer({
     id: "citibike",
     iconKey: "citibike",
+    city: "dot",
     data,
-    pickable: true,
-    autoHighlight: true,
-    highlightColor: HOVER_HIGHLIGHT,
-    radiusUnits: "meters",
-    getPosition: (d) => [d.lon, d.lat],
-    getRadius: (d) => 26 + 3 * Math.sqrt(d.capacity || d.bikes_available + d.docks_available || 1),
-    radiusMinPixels,
-    radiusMaxPixels: 14,
-    getFillColor: (d) => {
-      const total = d.capacity || d.bikes_available + d.docks_available;
-      if (!total) return [...MUTED_INK, 160];
-      const ratio = d.bikes_available / total;
-      const color = lerpColor(SEQUENTIAL_BLUE_LIGHT, SEQUENTIAL_BLUE_DARK, ratio);
-      // Near-zero supply is real information (worth knowing this station is out), so it
-      // is faded, never hidden -- just deprioritized visually at low zoom.
-      const alpha = ratio < 0.05 ? emptyStationAlpha : 190;
-      return [...color, alpha];
-    },
-    getLineColor: [255, 255, 255, 140],
-    lineWidthMinPixels: 1,
-    stroked: true,
-    // Bike-fill ratio and station size both move continuously between refreshes (a few
-    // bikes checked in or out), so easing them reads as "the count updated" rather than
-    // a flicker -- unlike the categorical jumps on subway/grade colors below.
-    transitions: {
-      getFillColor: UPDATE_TRANSITION_MS,
-      getRadius: UPDATE_TRANSITION_MS,
-    },
-    // getFillColor's alpha term depends on zoom as well as the envelope, independent of
-    // either alone -- both still need to be in the trigger key or a refresh with no zoom
-    // change (or vice versa) would leave stale colors on the GPU. The zoom half is keyed
-    // on emptyStationAlpha rather than the raw zoom because that is *exactly* what the
-    // accessor reads: raw zoom changes on every frame of a gesture, so it invalidated all
-    // ~2500 station colors every frame even though the alpha they resolve to had not
-    // moved. Same colors on screen, a fraction of the rebuilds.
-    // radiusMinPixels is a plain (non-accessor) prop, so ordinary prop diffing on the
-    // freshly-constructed layer already picks up its change; it needs no trigger here.
-    updateTriggers: {
-      getFillColor: [envelope.fetched_at, emptyStationAlpha],
-    },
+    color: BIKE_FULL,
+    getFillColor: bikeColor,
+    // Fill ratio moves continuously between refreshes, so easing reads as "the count
+    // updated" rather than a flicker.
+    transitions: { getFillColor: UPDATE_TRANSITION_MS },
+    updateTriggers: { getFillColor: envelope.fetched_at },
   });
 }
 
+const CAMERA_COLOR = [141, 153, 174];
+
+// City: hidden. Camera positions say nothing at city scale (they line the arterials
+// fairly evenly); the camera-derived signal at that scale is the density surface.
 function cameraLayer(envelope) {
   const data = boroughFiltered(located(envelope.records), "area");
-  if (!data.length) return null;
-  return markerLayer({
+  return tieredPointLayer({
     id: "cameras",
     iconKey: "dot_cameras",
+    city: "hidden",
     data,
-    pickable: true,
-    autoHighlight: true,
-    highlightColor: HOVER_HIGHLIGHT,
-    radiusUnits: "meters",
-    getPosition: (d) => [d.lon, d.lat],
-    getRadius: 25,
-    radiusMinPixels: 2,
-    radiusMaxPixels: 6,
-    getLineColor: [255, 255, 255, 120],
-    lineWidthMinPixels: 1,
-    stroked: true,
-    // Online/offline only ever fades between two closely related grays, so easing this
-    // (a camera coming back up) reads as a status change settling in, not a muddy blend.
-    getFillColor: (d) => (d.is_online ? [141, 153, 174, 200] : [90, 96, 110, 140]),
-    transitions: { getFillColor: UPDATE_TRANSITION_MS },
+    color: MUTED_INK,
+    getFillColor: [...CAMERA_COLOR, 235],
+    // Offline is a hollow ring, not a dimmer grey: two greys were the only cue before.
+    status: (d) => !d.is_online,
+    updateTriggers: { getFillColor: envelope.fetched_at },
   });
 }
 
-// When search.js sets `highlightedBusRoute` (state.js) -- a bus-route search result was
-// selected -- that route's vehicles jump to full opacity and a larger radius while every
-// other bus dims, the same "bring the selected thing forward, mute the rest" treatment
-// subwayShapesLayer's route highlight above gives a subway line. Unlike that PathLayer
-// (whose path per route never changes), a bus is a point per vehicle and there can be
-// dozens on one route, so this dims/enlarges per-point via the accessors below rather
-// than swapping in a wholly different layer.
-const BUS_DEFAULT_ALPHA = 210;
-const BUS_DIM_ALPHA = 70; // some other route is highlighted instead
-const BUS_HIGHLIGHT_ALPHA = 230;
-const BUS_DEFAULT_RADIUS = 45;
-const BUS_DIM_RADIUS = 25;
-const BUS_HIGHLIGHT_RADIUS = 140;
+// When search.js sets `highlightedBusRoute` (state.js), that route's vehicles grow and
+// go opaque while every other bus dims, the same "bring the selection forward" idea as
+// the subway route highlight. Radii are in pixels, scaled by the tier's dot size.
+const BUS_DEFAULT_ALPHA = 200;
+const BUS_DIM_ALPHA = 60; // some other route is highlighted instead
+const BUS_HIGHLIGHT_ALPHA = 245;
+const BUS_DEFAULT_RADIUS = 1;
+const BUS_DIM_RADIUS = 0.75;
+const BUS_HIGHLIGHT_RADIUS = 2;
+
+// One hue for every bus. Bus route codes (M15, Q30, B46) never matched a subway colour,
+// so the old "coloured by the subway line it parallels" lookup painted the whole fleet in
+// the fallback, which was the amber accent. Teal is used by no other layer.
+const BUS_COLOR = [45, 190, 180];
 
 function busAlpha(routeId) {
   if (!highlightedBusRoute) return BUS_DEFAULT_ALPHA;
@@ -572,63 +960,42 @@ function busRadius(routeId) {
   return busRouteLabel(routeId) === highlightedBusRoute ? BUS_HIGHLIGHT_RADIUS : BUS_DIM_RADIUS;
 }
 
+// City and neighbourhood: small route-coloured dots, like the trains -- vehicles are
+// moving objects whose spread is the information, and 2px dots do not occlude.
 function busLayer(envelope) {
   const data = located(envelope.records);
   if (!data.length) return null;
-  return markerLayer({
-    id: "bus",
-    iconKey: "bus",
-    data,
-    pickable: true,
-    autoHighlight: true,
-    highlightColor: HOVER_HIGHLIGHT,
-    radiusUnits: "meters",
-    getPosition: (d) => [d.lon, d.lat],
-    getRadius: (d) => busRadius(d.route_id),
-    radiusMinPixels: 2,
-    // Raised only while a route is highlighted, so the highlighted route's much larger
-    // meter radius (BUS_HIGHLIGHT_RADIUS) actually reads bigger on screen instead of
-    // being clamped down to the same 8px every other bus already uses -- a plain
-    // (non-accessor) prop like bikeLayer's zoom-dependent radiusMinPixels above, so
-    // ordinary prop diffing on the freshly-built layer picks it up with no trigger.
-    radiusMaxPixels: highlightedBusRoute ? 16 : 8,
-    // Same categorical-jump reasoning as subwayLayer above (a bus's route is a jump,
-    // not something that eases): ROUTE_COLORS is keyed by subway line, so most bus
-    // route codes fall through to the same neutral fallback subwayLayer uses for an
-    // unrecognized route -- reusing that palette, not inventing a bus-specific one.
-    getFillColor: (d) => [
-      ...(ROUTE_COLORS[busRouteLabel(d.route_id)] || ROUTE_FALLBACK_COLOR),
-      busAlpha(d.route_id),
-    ],
-    getLineColor: [10, 12, 16],
-    lineWidthMinPixels: 1,
-    stroked: true,
-    updateTriggers: {
-      getFillColor: [envelope.fetched_at, highlightedBusRoute],
-      getRadius: highlightedBusRoute,
-    },
-  });
+  const tier = zoomTier(currentZoom);
+  const getFillColor = (d) => [...BUS_COLOR, busAlpha(d.route_id)];
+  const updateTriggers = {
+    getFillColor: [envelope.fetched_at, highlightedBusRoute],
+    getRadius: highlightedBusRoute,
+  };
+  if (tier !== "street") {
+    return dotLayer("bus", data, {
+      radiusScale: tier === "city" ? 2 : 3.5,
+      getRadius: (d) => busRadius(d.route_id),
+      stroked: tier !== "city",
+      getFillColor,
+      updateTriggers,
+    });
+  }
+  return markerLayer({ id: "bus", iconKey: "bus", data, getFillColor, updateTriggers });
 }
 
-// Static GTFS route polylines (SubwayRouteShape), drawn as a faint, always-on backdrop
-// under the train dots -- not one of the toggleable FEEDS entries below, since a 24h-TTL
-// static reference layer isn't really a "live feed" a user would switch on and off, and
-// pushing hundreds of routes at full opacity would read as spaghetti rather than context.
-// Low alpha keeps this legible as "the physical track" without competing with the
-// (pickable, brighter) marker layers drawn on top of it.
+// Static GTFS route polylines (SubwayRouteShape): the always-on backdrop the trains ride
+// on. Not a FEEDS entry -- a 24h-TTL reference layer, not a live feed to switch off.
 //
-// When alerts-banner.js sets `highlightedRoute` (a route chip was clicked), that one
-// route's shapes jump to full opacity and a thicker stroke while every other route dims
-// further, so a rider reading "the 2 train skips Jackson Av" can see the 2 train's
-// actual path. getColor/getWidth read `highlightedRoute` directly (a plain global, same
-// as bikeLayer's zoom argument below), and updateTriggers is keyed on it so deck.gl
-// re-renders on a click alone -- this layer's own `data` never changes when that
-// happens, so ordinary prop diffing would otherwise leave the old colors on the GPU.
-const SHAPE_DIM_ALPHA = 80;
+// When alerts-banner.js sets `highlightedRoute` (a line was opened in Service alerts),
+// that route's shapes jump to full opacity and a thicker stroke while every other route
+// dims further. getColor/getWidth read `highlightedRoute` directly, and updateTriggers
+// is keyed on it so deck.gl re-renders on that change alone.
+const SHAPE_DIM_ALPHA = 120;
 const SHAPE_ECLIPSED_ALPHA = 35; // dimmer still: some other route is highlighted instead
-const SHAPE_HIGHLIGHT_ALPHA = 230;
-const SHAPE_DIM_WIDTH = 1.4;
-const SHAPE_HIGHLIGHT_WIDTH = 4;
+const SHAPE_HIGHLIGHT_ALPHA = 255;
+const SHAPE_DIM_WIDTH = 1;
+const SHAPE_HIGHLIGHT_WIDTH = 2.6;
+const SHAPE_WIDTH_SCALE = { city: 1.6, neighbourhood: 2.2, street: 3 };
 
 function shapeAlpha(routeId) {
   if (!highlightedRoute) return SHAPE_DIM_ALPHA;
@@ -648,6 +1015,11 @@ function subwayShapesLayer(envelope) {
     data,
     pickable: false,
     widthUnits: "pixels",
+    // A plain prop, not an accessor: thicker lines as you zoom in, with no per-record
+    // rebuild on every zoom frame.
+    widthScale: SHAPE_WIDTH_SCALE[zoomTier(currentZoom)],
+    capRounded: true,
+    jointRounded: true,
     getPath: (d) => d.points.map(([lat, lon]) => [lon, lat]),
     getColor: (d) => [...(ROUTE_COLORS[d.route_id] || ROUTE_FALLBACK_COLOR), shapeAlpha(d.route_id)],
     getWidth: (d) => shapeWidth(d.route_id),
@@ -658,98 +1030,77 @@ function subwayShapesLayer(envelope) {
   });
 }
 
+// City: hidden. A letter grade only means something per restaurant.
 function inspectionsLayer(envelope) {
   const data = boroughFiltered(located(envelope.records), "boro");
-  if (!data.length) return null;
-  return markerLayer({
+  return tieredPointLayer({
     id: "dohmh",
     iconKey: "dohmh_inspections",
+    city: "hidden",
     data,
-    pickable: true,
-    autoHighlight: true,
-    highlightColor: HOVER_HIGHLIGHT,
-    radiusUnits: "meters",
-    getPosition: (d) => [d.lon, d.lat],
-    getRadius: 30,
-    radiusMinPixels: 2,
-    radiusMaxPixels: 8,
-    // A/B/C is a categorical jump (like subway route color): easing red into green
-    // through the palette would show a false intermediate grade, so no transition here.
-    getFillColor: (d) => [...gradeColor(d.grade), 200],
-    getLineColor: [255, 255, 255, 100],
-    lineWidthMinPixels: 1,
-    stroked: true,
+    color: GRADE_A,
+    // A/B/C is a categorical jump: no transition, or red would ease into green.
+    getFillColor: (d) => [...gradeColor(d.grade), 235],
+    // The letter itself in the disc at street zoom; "-" for ungraded (the grade field is
+    // empty upstream, and a blank disc would read as a rendering fault).
+    glyphText: (d) => (d.grade === "A" || d.grade === "B" || d.grade === "C" ? d.grade : "-"),
     updateTriggers: { getFillColor: envelope.fetched_at },
   });
 }
 
-// 511NY ranks almost nothing: 823 of ~894 live NYC events come back `unknown`, because
-// the feed carries three different publishers and only some of them grade severity.
-// Grey therefore means "upstream did not rank this", NOT "this is fine" -- inventing a
-// rank for an unranked incident would be fabricating the one field a reader would act on.
+// 511NY ranks almost nothing: most live NYC events come back `unknown`, because the feed
+// carries publishers that do not grade severity. Grey means "upstream did not rank
+// this", NOT "this is fine" -- inventing a rank would fabricate the field a reader acts on.
 function incidentColor(severity) {
   if (severity === "major" || severity === "moderate") return STATUS_CRITICAL;
   if (severity === "minor") return GRADE_B;
   return MUTED_INK;
 }
 
+// City: numbered clusters (several hundred events, bunched on the highways).
 function ny511Layer(envelope) {
   const data = located(envelope.records);
-  if (!data.length) return null;
-  return markerLayer({
+  return tieredPointLayer({
     id: "ny511",
     iconKey: "incident",
+    noun: ["traffic incident", "traffic incidents"],
+    city: "cluster",
     data,
-    pickable: true,
-    autoHighlight: true,
-    highlightColor: HOVER_HIGHLIGHT,
-    radiusUnits: "meters",
-    getPosition: (d) => [d.lon, d.lat],
-    getRadius: 40,
-    radiusMinPixels: 2,
-    radiusMaxPixels: 9,
-    // Severity is a category, not a scale that eases -- no transition.
-    getFillColor: (d) => [...incidentColor(d.severity), 210],
-    getLineColor: [255, 255, 255, 100],
-    lineWidthMinPixels: 1,
-    stroked: true,
+    color: GRADE_B,
+    getFillColor: (d) => [...incidentColor(d.severity), 235],
+    // Unranked by the publisher: hollow, so "not graded" never reads as "minor".
+    status: (d) => incidentColor(d.severity) === MUTED_INK,
     updateTriggers: { getFillColor: envelope.fetched_at },
   });
 }
 
-// An outage scheduled for tonight is not a broken elevator now. Colouring both the same
-// would tell a rider the lift is out when it is working, which is the distinction the
-// feed exists to carry, so the two states never share a colour.
+// An outage scheduled for tonight is not a broken elevator now; the two never share a
+// colour.
 function outageColor(record) {
   return record.is_upcoming ? GRADE_B : STATUS_CRITICAL;
 }
 
+// City: numbered clusters. Outages are station-anchored, so several share one point and
+// stacked dots would undercount; the cluster number does not.
 function elevatorLayer(envelope) {
   const data = located(envelope.records);
-  if (!data.length) return null;
-  return markerLayer({
+  return tieredPointLayer({
     id: "elevators",
     iconKey: "elevator",
+    noun: ["elevator / escalator outage", "elevator / escalator outages"],
+    city: "cluster",
+    ring: true,
     data,
-    pickable: true,
-    autoHighlight: true,
-    highlightColor: HOVER_HIGHLIGHT,
-    radiusUnits: "meters",
-    getPosition: (d) => [d.lon, d.lat],
-    getRadius: 40,
-    radiusMinPixels: 2,
-    radiusMaxPixels: 9,
-    getFillColor: (d) => [...outageColor(d), 215],
-    getLineColor: [255, 255, 255, 100],
-    lineWidthMinPixels: 1,
-    stroked: true,
+    color: STATUS_CRITICAL,
+    getFillColor: (d) => [...outageColor(d), 235],
+    // Scheduled (not yet out) is a hollow ring; out of service now is filled.
+    status: (d) => Boolean(d.is_upcoming),
     updateTriggers: { getFillColor: envelope.fetched_at },
   });
 }
 
-// The EPA publishes six AQI bands. These are mapped onto the three steps the validated
-// palette can express honestly rather than inventing three more hues for bands NYC
-// rarely reaches -- the exact number is in the tooltip and the detail panel either way.
+// The EPA publishes six AQI bands, mapped onto the three steps the validated palette can
+// express honestly; the exact number is in the tooltip and the detail panel.
 const AQI_MODERATE = 51;
 const AQI_UNHEALTHY = 101;
 
@@ -760,9 +1111,7 @@ function aqiColor(aqi) {
   return STATUS_CRITICAL;
 }
 
-// The EPA's own band names, kept verbatim so the wording matches what a reader will find
-// on airnow.gov rather than a paraphrase of it. Above 150 the bands keep going
-// (Very Unhealthy, Hazardous); those are named too rather than lumped into one ceiling.
+// The EPA's own band names, verbatim, so the wording matches airnow.gov.
 function aqiBand(aqi) {
   if (aqi == null) return "no reading";
   if (aqi < AQI_MODERATE) return "Good";
@@ -773,27 +1122,27 @@ function aqiBand(aqi) {
   return "Hazardous";
 }
 
+// Five sparse readings: a band-coloured dot with a soft halo below street zoom (never
+// more than five marks on the map), disc + glyph at street zoom.
 function airQualityLayer(envelope) {
   const data = located(envelope.records);
   if (!data.length) return null;
+  const getFillColor = (d) => [...aqiColor(d.us_aqi), 235];
+  if (zoomTier(currentZoom) !== "street") {
+    return dotLayer("airquality", data, {
+      getRadius: 5,
+      getFillColor,
+      getLineColor: (d) => [...aqiColor(d.us_aqi), 70],
+      getLineWidth: 5,
+      updateTriggers: { getFillColor: envelope.fetched_at, getLineColor: envelope.fetched_at },
+    });
+  }
   return markerLayer({
     id: "airquality",
     iconKey: "air_quality",
     data,
-    pickable: true,
-    autoHighlight: true,
-    highlightColor: HOVER_HIGHLIGHT,
-    radiusUnits: "meters",
-    getPosition: (d) => [d.lon, d.lat],
-    getRadius: 300,
-    radiusMinPixels: 4,
-    radiusMaxPixels: 16,
-    // AQI does move continuously hour to hour, so this one earns an eased transition.
-    getFillColor: (d) => [...aqiColor(d.us_aqi), 215],
-    transitions: { getFillColor: UPDATE_TRANSITION_MS },
-    getLineColor: [255, 255, 255, 120],
-    lineWidthMinPixels: 1,
-    stroked: true,
+    getFillColor,
+    glyphText: (d) => (d.us_aqi == null ? "-" : String(d.us_aqi)),
     updateTriggers: { getFillColor: envelope.fetched_at },
   });
 }
@@ -801,147 +1150,290 @@ function airQualityLayer(envelope) {
 /** "N of M placed" whenever a feed carries records it could not put on the map.
  *
  * Elevator outages join a station *name* to GTFS stops, and a few never match
- * confidently (two stations really do share a name). Those rows are real and still
- * count, so the sidebar says so rather than quietly reporting the smaller number as
- * though it were the whole feed. */
+ * confidently. Those rows are real and still count, so the sidebar says so rather than
+ * reporting the smaller number as though it were the whole feed. */
 function placedCountLabel(records, noun) {
   const placed = located(records).length;
   if (placed === records.length) return `${placed} ${noun}`;
   return `${placed} of ${records.length} ${noun} mapped`;
 }
 
+function trainCount(records) {
+  return subwayTrains(records).length;
+}
+
+// Sidebar order (and digit shortcuts 1-9) is the order below: the default-on layers
+// first, then the opt-in ones roughly by how often a rider wants them. `z` is the draw
+// order on the map (higher draws on top): surfaces, then aggregates, then points, with
+// the trains always on top.
+//
+// `query` is each feed's request page. subway_arrivals asks for 10,000 arrivals in the
+// next 20 minutes: the full live set is ~4,300 (measured), so every train is drawn; the
+// old 800 cut the map to the soonest fifth. If it ever overflows, the layer row says
+// "N of M loaded (page limit)" from the envelope's own `truncated` flag.
 const FEEDS = [
   {
     key: "subway_arrivals",
-    label: "Subway (next stop)",
-    query: "limit=800&horizon_s=1200",
+    label: "Subway trains",
+    query: "limit=10000&horizon_s=1200",
     defaultVisible: true,
+    z: 90,
     build: subwayLayer,
-    count: (env) => `${new Set(env.records.map((r) => r.trip_id)).size} trains`,
+    count: (env) => `${trainCount(env.records).toLocaleString()} trains`,
   },
   {
-    key: "density",
-    label: "Camera density",
-    query: "limit=500&window_s=900",
-    defaultVisible: true,
-    build: densityLayer,
-    count: (env) => `${env.records.length} cameras`,
+    key: "air_quality",
+    label: "Air quality",
+    defaultVisible: true, // five sparse readings; unobtrusive and genuinely useful
+    z: 80,
+    build: airQualityLayer,
+    count: (env) => {
+      const values = env.records.map((r) => r.us_aqi).filter((v) => v != null);
+      if (!values.length) return `${env.records.length} readings`;
+      return `${env.records.length} readings · AQI ${Math.min(...values)}–${Math.max(...values)}`;
+    },
+  },
+  {
+    key: "citibike",
+    label: "Citi Bike",
+    query: "limit=3000", // 2,519 docks live (measured); 2,500 cut the last 19
+    defaultVisible: false,
+    z: 20,
+    build: bikeLayer,
+    count: (env) => `${env.records.length.toLocaleString()} docks`,
   },
   {
     key: "nyc_311",
     label: "311 requests",
     query: "limit=1000",
-    defaultVisible: true,
+    defaultVisible: false,
+    z: 40,
     build: layer311,
-    count: (env) => boroughCountLabel(env.records, "borough", "requests"),
+    // At city zoom the clusters may count the full feed (the 311 grid), not the page.
+    count: (env) => {
+      const info = window.nyc311GridInfo;
+      if (zoomTier(currentZoom) === "city" && info && info.source === "grid") {
+        return `${info.located.toLocaleString()} located requests on map · full feed`;
+      }
+      return boroughCountLabel(env.records, "borough", "requests");
+    },
   },
   {
-    key: "citibike",
-    label: "Citi Bike",
-    query: "limit=2500",
-    defaultVisible: true,
-    build: bikeLayer,
-    count: (env) => `${env.records.length} stations`,
+    key: "density",
+    label: "Crowd density",
+    query: "limit=500&window_s=900",
+    defaultVisible: false,
+    z: 10,
+    build: densityLayer,
+    count: (env) => `${env.records.length} cameras`,
   },
   {
     key: "dot_cameras",
-    label: "DOT cameras",
+    label: "Traffic cameras",
     query: "limit=2000",
     defaultVisible: false,
+    cityForm: "hidden",
+    z: 30,
     build: cameraLayer,
     count: (env) => boroughCountLabel(env.records, "area", "cameras"),
-  },
-  {
-    key: "dohmh_inspections",
-    label: "Restaurant inspections",
-    query: "limit=1000",
-    defaultVisible: false, // dense data; opt-in like DOT cameras
-    build: inspectionsLayer,
-    count: (env) => boroughCountLabel(env.records, "boro", "inspections"),
-  },
-  {
-    key: "mta_bus",
-    label: "Buses",
-    query: "limit=3000", // covers today's live fleet (~2400 vehicles) with headroom
-    defaultVisible: false, // dense data; opt-in like DOT cameras
-    build: busLayer,
-    count: (env) => `${env.records.length} buses`,
-  },
-  {
-    key: "ny511_events",
-    label: "Traffic incidents",
-    query: "limit=1000", // ~893 NYC events today, of ~2400 statewide
-    defaultVisible: false, // dense data; opt-in like DOT cameras
-    build: ny511Layer,
-    count: (env) => `${env.records.length} incidents`,
   },
   {
     key: "mta_elevator_outages",
     label: "Elevator outages",
     query: "limit=500",
     defaultVisible: false,
+    z: 60,
     build: elevatorLayer,
     // Both halves matter to a rider planning a trip, and they are not the same claim.
     count: (env) => {
       const out = env.records.filter((r) => !r.is_upcoming).length;
       const soon = env.records.length - out;
-      return `${placedCountLabel(env.records, "outages")} · ${out} out now, ${soon} scheduled`;
+      return `${placedCountLabel(env.records, "outages")} · ${out} now, ${soon} scheduled`;
     },
   },
   {
-    key: "air_quality",
-    label: "Air quality",
-    defaultVisible: true, // five sparse readings; costs nothing and is genuinely useful
-    build: airQualityLayer,
-    count: (env) => {
-      const values = env.records.map((r) => r.us_aqi).filter((v) => v != null);
-      if (!values.length) return `${env.records.length} readings`;
-      return `${env.records.length} readings · AQI ${Math.min(...values)}-${Math.max(...values)}`;
-    },
+    key: "mta_bus",
+    label: "Buses",
+    query: "limit=3000", // covers today's live fleet (~2400 vehicles) with headroom
+    defaultVisible: false,
+    z: 70,
+    build: busLayer,
+    count: (env) => `${env.records.length.toLocaleString()} buses`,
+  },
+  {
+    key: "ny511_events",
+    label: "Traffic incidents",
+    query: "limit=1000", // ~893 NYC events today, of ~2400 statewide
+    defaultVisible: false,
+    z: 50,
+    build: ny511Layer,
+    count: (env) => `${env.records.length} incidents`,
+  },
+  {
+    key: "dohmh_inspections",
+    label: "Restaurant grades",
+    query: "limit=1000",
+    defaultVisible: false,
+    cityForm: "hidden",
+    z: 35,
+    build: inspectionsLayer,
+    count: (env) => boroughCountLabel(env.records, "boro", "inspections"),
   },
 ];
 
 const WEATHER_KEY = "weather";
 // Static GTFS route shapes (24h TTL): fetched once at boot via the same
 // fetchFeed/applyEnvelope machinery every other feed uses (see data-sync.js), but kept
-// out of FEEDS/STREAM_KEYS -- it is a background map decoration, not a layer the user
-// toggles or a value that needs re-polling every REFRESH_S while unchanged for a day.
+// out of FEEDS/STREAM_KEYS -- a background map decoration, not a toggle.
 const SUBWAY_SHAPES_KEY = "mta_subway_shapes";
 let subwayShapesEnvelope = null;
 const STREAM_KEYS = FEEDS.map((f) => f.key).concat([WEATHER_KEY]);
+const FEEDS_BY_Z = [...FEEDS].sort((a, b) => a.z - b.z);
+// Feed key -> marker layer id, for STREET_PRIORITY.
+const FEED_LAYER_ID = {
+  subway_arrivals: "subway",
+  air_quality: "airquality",
+  citibike: "citibike",
+  nyc_311: "nyc311",
+  density: "density",
+  dot_cameras: "cameras",
+  mta_elevator_outages: "elevators",
+  mta_bus: "bus",
+  ny511_events: "ny511",
+  dohmh_inspections: "dohmh",
+};
+const FEEDS_BY_PRIORITY = [...FEEDS].sort(
+  (a, b) => (STREET_PRIORITY[FEED_LAYER_ID[b.key]] || 0) - (STREET_PRIORITY[FEED_LAYER_ID[a.key]] || 0)
+);
+
+let lastRenderedTier = null;
+
+// ---------------------------------------------------------------------------
+// Stable data across SSE ticks.
+//
+// The stream re-sends every feed every REFRESH_S, whether or not the server's cached
+// snapshot changed (stream.py: "polling faster than a TTL just re-serves the cached
+// snapshot"). Each push is freshly parsed JSON, so the records array is new even when
+// the snapshot is the same one -- and deck.gl diffs `data` by identity, so every tick
+// re-ran every accessor and re-uploaded every buffer for Citi Bike (2,500 docks, 10 min
+// of identical GBFS between station updates), cameras, 311, restaurant grades... and
+// re-binned the Citi Bike hexagons on the CPU.
+//
+// A snapshot is identified by its fetched_at: the same fetched_at with the same record
+// count and page is the same snapshot, so the layer keeps the array it already has on the
+// GPU. Feeds whose records are computed per request (subway arrivals carry eta_s relative
+// to now; density aggregates a sliding window) are never reused.
+// ---------------------------------------------------------------------------
+const VOLATILE_FEEDS = new Set(["subway_arrivals", "density"]);
+const stableSnapshots = new Map(); // feed key -> { signature, records }
+
+function snapshotSignature(envelope) {
+  return `${envelope.fetched_at}|${envelope.records.length}|${envelope.total_before_filter}|${envelope.truncated}`;
+}
+
+/** The envelope a builder should draw: the one given, but holding the previous records
+ * array when the snapshot is unchanged. Never alters what the sidebar or panel read. */
+function stableEnvelope(key, envelope) {
+  if (VOLATILE_FEEDS.has(key) || !envelope.fetched_at) return envelope;
+  const signature = snapshotSignature(envelope);
+  const previous = stableSnapshots.get(key);
+  if (previous && previous.signature === signature) {
+    if (previous.records === envelope.records) return envelope;
+    return { ...envelope, records: previous.records };
+  }
+  stableSnapshots.set(key, { signature, records: envelope.records });
+  return envelope;
+}
 
 function renderLayersNow() {
   if (!overlay) return;
-  // Only bikeLayer reads this second argument (for zoom-aware decluttering); every other
-  // builder's signature is (envelope) and simply ignores the extra positional arg.
   const zoom = map ? map.getZoom() : NYC.zoom;
   currentZoom = zoom;
+  const tier = zoomTier(zoom);
   const layers = [];
   // Drawn first (deck.gl stacks later array entries on top), so the route network
-  // always sits under every marker layer below.
+  // always sits under every data layer.
   const shapes = subwayShapesLayer(subwayShapesEnvelope);
   if (shapes) layers.push(shapes);
-  for (const feed of FEEDS) {
+  // Street tier places markers in priority order (see placeMarkers), but draws them in
+  // z order, so build into a map first.
+  beginStreetPlacement(tier === "street" && !mapGestureActive);
+  const order = tier === "street" ? FEEDS_BY_PRIORITY : FEEDS_BY_Z;
+  const built = new Map();
+  for (const feed of order) {
     const entry = state.get(feed.key);
     // status === "error" means there is no usable data: the layer is not drawn.
     if (!entry || !entry.visible || !entry.envelope) continue;
     if (entry.envelope.status === "error") continue;
-    const layer = feed.build(entry.envelope, zoom);
-    // A marker layer is a disc + its glyph (see markerLayer), so a builder may return a
-    // pair. Spread rather than nest: deck.gl wants a flat list, and the order inside the
-    // pair is what puts each glyph on top of its own disc.
+    built.set(feed.key, feed.build(stableEnvelope(feed.key, entry.envelope), zoom));
+  }
+  for (const feed of FEEDS_BY_Z) {
+    const layer = built.get(feed.key);
+    // Builders may return one layer or a list (disc + glyph, cluster + labels). Spread
+    // rather than nest: deck.gl wants a flat list, and list order is draw order.
     if (Array.isArray(layer)) layers.push(...layer);
     else if (layer) layers.push(layer);
   }
+  const selection = selectionLayer();
+  if (selection) layers.push(selection);
   overlay.setProps({ layers });
+  // Crossing a tier boundary changes which layers are held back until zoomed in; the
+  // sidebar's per-layer "zoom in to see" note follows it.
+  if (tier !== lastRenderedTier) {
+    lastRenderedTier = tier;
+    if (typeof refreshZoomHints === "function") refreshZoomHints();
+  }
+  announce311GridInfo();
+  // Cheap when nothing changed: legend.js diffs a signature of (tier, visible layers).
+  if (typeof refreshLegend === "function") refreshLegend();
+}
+
+// Publishes window.nyc311GridInfo and, when it changed, tells the sidebar: the 311 row
+// is re-rendered through setPill (status-panel.js) and a `nyc311gridinfo` event fires
+// on window for anything else that shows the count.
+let last311InfoSignature = "";
+
+function announce311GridInfo() {
+  const entry = state.get("nyc_311");
+  const envelope = entry && entry.envelope && entry.envelope.status !== "error" ? entry.envelope : null;
+  const info = publish311GridInfo(envelope);
+  const signature = JSON.stringify(info);
+  if (signature === last311InfoSignature) return;
+  last311InfoSignature = signature;
+  if (envelope && typeof setPill === "function") setPill("nyc_311", envelope);
+  window.dispatchEvent(new CustomEvent("nyc311gridinfo", { detail: info }));
+}
+
+// The entity whose detail drawer is open gets the page's one accent: an amber ring
+// around its marker, drawn on top of everything, so the drawer and the map point at the
+// same thing. Amber means "live" and "selected" on this page and nothing else. Reads
+// detail-panel.js's open record (refreshed in place as the feed updates, so a moving bus
+// keeps its ring).
+const SELECTION_RING = [244, 211, 94, 255];
+
+function selectionLayer() {
+  if (typeof openPanelRecord === "undefined" || !openPanelRecord) return null;
+  const record = openPanelRecord;
+  if (record.lat == null || record.lon == null) return null;
+  return new deck.ScatterplotLayer({
+    id: "selection-ring",
+    data: [record],
+    pickable: false,
+    filled: false,
+    stroked: true,
+    radiusUnits: "pixels",
+    getRadius: zoomTier(currentZoom) === "street" ? 17 : 11,
+    lineWidthUnits: "pixels",
+    getLineWidth: 2.5,
+    getLineColor: SELECTION_RING,
+    getPosition: (d) => [d.lon, d.lat],
+  });
 }
 
 let renderScheduled = false;
 
-// On first load, up to 5 feed fetches resolve within milliseconds of each other; without
-// coalescing, each would trigger its own full layer rebuild (rebuilding data for every
-// other already-loaded layer too) and re-upload to the GPU, competing with the basemap
-// for the first paint. One rAF per burst keeps startup to a single layer rebuild.
+// Feed fetches resolve within milliseconds of each other on load and zoom events fire
+// every frame; one rAF per burst keeps that to a single layer rebuild.
 function renderLayers() {
   if (renderScheduled) return;
   renderScheduled = true;
@@ -951,13 +1443,90 @@ function renderLayers() {
   });
 }
 
-function tooltip({ object, layer }) {
-  if (!object) return null;
-  if (layer.id === "subway") {
+/** The logical layer id ("subway", "cameras", ...) whichever deck.gl layer drew it. */
+function layerKey(layer) {
+  return (layer && layer.props && layer.props.markerKey) || (layer && layer.id);
+}
+
+/** Records inside a picked aggregate: a grid cluster's `members`, or a HexagonLayer
+ * bin's `points` (deck.gl 9.0 hands back either the source objects or {source, index}). */
+function aggregateMembers(object) {
+  if (!object) return [];
+  if (Array.isArray(object.members)) return object.members;
+  if (Array.isArray(object.points)) return object.points.map((p) => (p && p.source) || p);
+  return [];
+}
+
+function aggregateTooltip(object, layer) {
+  const members = aggregateMembers(object);
+  const [one, many] = layer.props.aggregateNoun || ["record", "records"];
+  if (layer.props.aggregateSource === "grid") {
+    // A server-side cell over the full 311 snapshot: no member records, just the count,
+    // the most common complaint and when the snapshot was fetched.
+    const n = object.count || 0;
+    const top = object.top_type ? `<br/>most common: ${escapeHtml(object.top_type)}` : "";
+    const asOf = layer.props.aggregateFetchedAt
+      ? ` · as of ${escapeHtml(mapClockLabel(layer.props.aggregateFetchedAt))}`
+      : "";
     return {
-      html: `<b>${escapeHtml(object.route_id)}</b> to ${escapeHtml(
+      html: `<b>${n.toLocaleString()}</b> ${escapeHtml(n === 1 ? one : many)}${top}<br/><span class="tt-hint">full feed${asOf} · click to zoom in</span>`,
+    };
+  }
+  const n = members.length;
+  let extra = "";
+  if (layer.props.aggregateOf === "citibike") {
+    const bikes = members.reduce((sum, d) => sum + (d.bikes_available || 0), 0);
+    extra = ` · ${bikes.toLocaleString()} bikes available`;
+  }
+  return {
+    html: `<b>${n.toLocaleString()}</b> ${escapeHtml(n === 1 ? one : many)}${extra}<br/><span class="tt-hint">click to zoom in</span>`,
+  };
+}
+
+/** Click on a cluster or hexagon: zoom in on it, by at least two levels and at least
+ * to the neighbourhood tier, where its records are drawn individually. */
+function zoomIntoAggregate(info) {
+  if (!map) return;
+  const object = info.object || {};
+  let center = null;
+  if (object.lon != null && object.lat != null) center = [object.lon, object.lat];
+  else if (Array.isArray(object.position)) center = object.position;
+  else if (info.coordinate) center = info.coordinate;
+  if (!center) return;
+  const zoom = Math.max(map.getZoom() + 2, TIER_NEIGHBOURHOOD_ZOOM + 0.5);
+  map.flyTo({ center, zoom, duration: 700 });
+}
+
+// Tooltip clock times in New York time, like every other clock on the page.
+const MAP_CLOCK_FORMAT = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
+function mapClockLabel(iso) {
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? `${MAP_CLOCK_FORMAT.format(new Date(ms))} ET` : "unknown time";
+}
+
+function tooltip({ object, layer: drawn }) {
+  if (!object || !drawn) return null;
+  if (drawn.props && drawn.props.aggregateOf) return aggregateTooltip(object, drawn);
+  const layer = { id: layerKey(drawn) };
+  if (layer.id === "subway") {
+    // The dot sits AT the train's next stop: the feed carries the next stop and its ETA,
+    // not the stop the train left or when, so a position between stops would be a guess.
+    // The minutes are counted from the predicted arrival time, so they stay true as the
+    // snapshot ages; the clock time is the prediction itself.
+    const due = Date.parse(object.arrival);
+    const mins = Number.isFinite(due) ? Math.max(0, Math.round((due - Date.now()) / 60000)) : null;
+    const when = mins == null ? "" : mins === 0 ? "due now" : `due in ${mins} min`;
+    const clock = Number.isFinite(due) ? ` (${escapeHtml(mapClockLabel(object.arrival))})` : "";
+    return {
+      html: `<b>${escapeHtml(object.route_id)} train</b> · next stop ${escapeHtml(
         object.stop_name || object.stop_id
-      )}<br/>in ${Math.round(object.eta_s / 60)} min · click for the full stop list`,
+      )}<br/>${when}${clock}<br/><span class="tt-hint">drawn at its next stop · click for the stop list</span>`,
     };
   }
   if (layer.id === "density") {
@@ -996,16 +1565,14 @@ function tooltip({ object, layer }) {
     };
   }
   if (layer.id === "bus") {
-    const nextStop = object.next_stop_name
-      ? ` → ${escapeHtml(object.next_stop_name)}`
-      : "";
+    const nextStop = object.next_stop_name ? ` → ${escapeHtml(object.next_stop_name)}` : "";
     return {
       html: `<b>${escapeHtml(busRouteLabel(object.route_id))} bus</b>${nextStop}<br/>click for details`,
     };
   }
   if (layer.id === "ny511") {
-    // Say "unranked" rather than printing the literal "unknown": upstream not grading an
-    // incident is a fact about the feed, not a severity a reader should weigh.
+    // "unranked" rather than the literal "unknown": upstream not grading an incident is
+    // a fact about the feed, not a severity a reader should weigh.
     const severity =
       object.severity && object.severity !== "unknown"
         ? `${escapeHtml(object.severity)} severity`
@@ -1015,42 +1582,68 @@ function tooltip({ object, layer }) {
     };
   }
   if (layer.id === "elevators") {
-    const state = object.is_upcoming ? "outage scheduled" : "out of service now";
+    const status = object.is_upcoming ? "outage scheduled" : "out of service now";
     return {
       html: `<b>${escapeHtml(object.station)}</b><br/>${escapeHtml(
         object.equipment_type
-      )} ${state} · click for details`,
+      )} ${status} · click for details`,
     };
   }
   if (layer.id === "airquality") {
     const aqi = object.us_aqi == null ? "—" : object.us_aqi;
-    return { html: `<b>AQI ${aqi}</b><br/>US EPA index · click for details` };
+    return { html: `<b>AQI ${aqi}</b> · ${escapeHtml(aqiBand(object.us_aqi))}<br/>US EPA index · click for details` };
   }
   return null;
 }
 
+// Map-control glyphs: inline 16px SVGs in the icons.js style (stroke = currentColor), so
+// the controls read as one family with the sidebar pictograms. RECENTER is a house: the
+// "home view" convention most map UIs use for "back to the default extent".
+const CONTROL_SVG = {
+  recenter:
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.4 8 2.8l5.5 4.6M4.2 6.2v6.6a.7.7 0 0 0 .7.7h2.2V10h1.8v3.5h2.2a.7.7 0 0 0 .7-.7V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  link:
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.9.9M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.9-.9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  check:
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  warn:
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.6 14 13H2L8 2.6Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 6.6v3M8 11.4v.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+};
+
+/** One labelled control button: `label` is the aria-label and title, `tip` the short
+ * visible label legend.css shows beside the control on hover and keyboard focus. */
+function controlButton(glyph, label, tip) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "map-ctrl-btn";
+  button.title = label;
+  button.dataset.tip = tip;
+  button.setAttribute("aria-label", label);
+  button.innerHTML = CONTROL_SVG[glyph];
+  return button;
+}
+
 // A MapLibre IControl (the same onAdd/onRemove contract NavigationControl already uses
-// in app.js): flies back to the city-wide default view on click. `map.addControl(
-// createRecenterControl(), "top-left")` puts it directly below the existing zoom control.
+// in app.js): returns to the five-borough framing on click -- the same view the page
+// opens on, from app.js's frameNyc(), so the home button and `H` can never disagree with
+// the initial view. `map.addControl(createRecenterControl(), "top-left")` puts it
+// directly below the existing zoom control.
 function createRecenterControl() {
   return {
     onAdd(controlMap) {
       const container = document.createElement("div");
       container.className = "maplibregl-ctrl maplibregl-ctrl-group";
-      const button = document.createElement("button");
-      button.type = "button";
-      button.title = "Recenter on NYC";
-      button.setAttribute("aria-label", "Recenter on NYC");
-      button.textContent = "⌖"; // target/position glyph, no icon sprite needed
+      const button = controlButton("recenter", "Show all five boroughs (H)", "Home: five boroughs · H");
       button.addEventListener("click", () => {
-        controlMap.flyTo({ center: [NYC.longitude, NYC.latitude], zoom: NYC.zoom });
+        if (typeof frameNyc === "function") frameNyc({ animate: true });
+        else controlMap.flyTo({ center: [NYC.longitude, NYC.latitude], zoom: NYC.zoom });
       });
       container.appendChild(button);
 
-      // Citi Bike's radiusMinPixels depends on the live zoom level (see bikeLegibility
-      // above), which changes continuously as the user zooms with no new envelope data
-      // to trigger a rebuild on its own. This is the first point in map-layers.js where a
-      // live map instance exists, so it is also the natural place to wire that up.
+      // Every layer's representation depends on the zoom tier (see zoomTier above),
+      // which changes as the user zooms with no new envelope data to trigger a rebuild.
+      // This is the first point in map-layers.js where a live map instance exists, so
+      // it is also the natural place to wire that up.
       controlMap.on("zoom", renderLayers);
 
       this._container = container;
@@ -1068,58 +1661,57 @@ function createRecenterControl() {
   };
 }
 
-// How long the copy-link button below shows its checkmark (success) or warning
-// (failure) glyph before reverting to the plain copy glyph -- long enough to notice,
-// short enough not to leave a stale-looking state on the control.
+// Set by the copy-link control once it is on the map; app.js's copyShareLink() calls it
+// with true/false so a keyboard copy flashes the same glyph a click does.
+let copyLinkFeedback = null;
+
+// How long the copy-link button below shows its check (success) or warning (failure)
+// glyph before reverting -- long enough to notice, short enough not to look stuck.
 const COPY_LINK_FEEDBACK_MS = 1500;
 
-// A MapLibre IControl (the same onAdd/onRemove contract createRecenterControl above
-// uses): copies the current shareable URL (`location.href`, already kept in sync with
-// the map's live view by writeHashView in app.js -- see the deep-linking comment at the
-// top of app.js) to the clipboard on click. `map.addControl(createCopyLinkControl(),
-// "top-left")` puts it in the same top-left stack, directly below the recenter control,
-// so all three map controls (zoom, recenter, copy link) read as one group.
-//
-// navigator.clipboard.writeText requires a secure context; if it's missing (older
-// browser, non-secure context) or the write itself is rejected, this shows the warning
-// glyph instead of throwing an unhandled promise rejection -- never a silent no-op and
-// never a crash.
+// A MapLibre IControl: copies the current shareable URL (map view in the hash, tab,
+// layers and selection in the query -- app.js keeps all of it current) through app.js's
+// copyShareLink(), which also confirms in the polite status region. Its visible label
+// follows the state: "Copy link to this view", then "Link copied" or "Copy failed".
 function createCopyLinkControl() {
-  const DEFAULT_GLYPH = "⎘"; // ⎘, a plain "copy" glyph -- no icon sprite needed
-  const SUCCESS_GLYPH = "✓"; // ✓
-  const ERROR_GLYPH = "⚠"; // ⚠
-
+  const LABEL = "Copy a link to this view (L)";
+  const TIP = "Copy link to this view · L";
+  const SUCCESS_GLYPH = "check";
+  const ERROR_GLYPH = "warn";
+  const FEEDBACK_TIP = { "is-copied": "Link copied", "is-error": "Copy failed: clipboard unavailable" };
   return {
     onAdd() {
       const container = document.createElement("div");
       container.className = "maplibregl-ctrl maplibregl-ctrl-group";
-      const button = document.createElement("button");
-      button.type = "button";
-      button.title = "Copy shareable link";
-      button.setAttribute("aria-label", "Copy shareable link");
-      button.className = "copy-link-btn";
-      button.textContent = DEFAULT_GLYPH;
+      const button = controlButton("link", LABEL, TIP);
+      button.classList.add("copy-link-btn");
 
       const showFeedback = (glyph, statusClass) => {
+        const tip = FEEDBACK_TIP[statusClass];
         clearTimeout(this._feedbackTimer);
         button.classList.remove("is-copied", "is-error");
         button.classList.add(statusClass);
-        button.textContent = glyph;
+        button.innerHTML = CONTROL_SVG[glyph];
+        button.dataset.tip = tip;
+        button.setAttribute("aria-label", tip);
         this._feedbackTimer = setTimeout(() => {
           button.classList.remove(statusClass);
-          button.textContent = DEFAULT_GLYPH;
+          button.innerHTML = CONTROL_SVG.link;
+          button.dataset.tip = TIP;
+          button.setAttribute("aria-label", LABEL);
         }, COPY_LINK_FEEDBACK_MS);
       };
 
+      // Exposed so the `L` shortcut shows the same glyph feedback as a click.
+      this._showResult = (ok) =>
+        ok ? showFeedback(SUCCESS_GLYPH, "is-copied") : showFeedback(ERROR_GLYPH, "is-error");
+      copyLinkFeedback = this._showResult;
       button.addEventListener("click", () => {
-        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+        if (typeof copyShareLink !== "function") {
           showFeedback(ERROR_GLYPH, "is-error");
           return;
         }
-        navigator.clipboard.writeText(location.href).then(
-          () => showFeedback(SUCCESS_GLYPH, "is-copied"),
-          () => showFeedback(ERROR_GLYPH, "is-error")
-        );
+        copyShareLink();
       });
       container.appendChild(button);
 
@@ -1129,6 +1721,7 @@ function createCopyLinkControl() {
     },
     onRemove() {
       clearTimeout(this._feedbackTimer);
+      if (copyLinkFeedback === this._showResult) copyLinkFeedback = null;
       if (this._container && this._container.parentNode) {
         this._container.parentNode.removeChild(this._container);
       }

@@ -21,6 +21,26 @@ CONVENTIONS
 * Geo filtering is done in the service layer over whole snapshots, so adapters
   stay parameterless and cacheable. Located records get `distance_m` set when a
   `GeoQuery` was applied.
+
+VERSIONS
+--------
+0.1.0  Phase 0 baseline.
+0.2.0  Upgrade Phase 2 (docs/upgrade-plan.md section 3). Additive only: nothing in
+       0.1.0 was renamed, removed or narrowed, so every 0.1.0 producer and consumer
+       keeps working unchanged.
+       * FeedName: LIRR, METRO_NORTH, NYC_FERRY, COMMUTER_RAIL_ALERTS, COLLISIONS,
+         PERMITTED_EVENTS, STREET_CLOSURES, BOUNDARIES (with DEFAULT_TTL entries).
+       * Records: TransitAgency, TransitStopTime, TransitTrip, TransitAlert,
+         Collision, PermittedEvent, StreetClosure, BoundaryKind, Boundary,
+         WeatherHourlyPeriod; WeatherReport.hourly (defaults to []).
+       * Envelope.upstream_generated_at (defaults to None): the data's own as-of
+         time, copied from the Snapshot, so publish lag reaches tools and the UI.
+       * DuckDB SCHEMA_VERSION 2: tables metric_samples and city_events_log, added
+         with CREATE TABLE IF NOT EXISTS; existing tables are untouched, so a v1
+         file upgrades in place by opening it writable.
+       Considered and deliberately NOT added (stale upstreams, see
+       docs/upgrade-log.md): DOT traffic speeds (i4gi-tjb9, no rows since
+       2026-12-11) and film permits (tg4x-b46p, newest entry 2026-09-14).
 """
 
 from __future__ import annotations
@@ -31,8 +51,8 @@ from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-CONTRACTS_VERSION = "0.1.0"
-SCHEMA_VERSION = 1
+CONTRACTS_VERSION = "0.2.0"
+SCHEMA_VERSION = 2
 
 
 def now_utc() -> datetime:
@@ -65,6 +85,15 @@ class FeedName(StrEnum):
     AIR_QUALITY = "air_quality"  # Open-Meteo US AQI, keyless
     DENSITY = "density"  # derived by nyc-vision, served from DuckDB
     WAREHOUSE = "warehouse"  # query_warehouse tool
+    # --- 0.2.0 ---
+    LIRR = "lirr"  # LIRR GTFS-rt trip updates + vehicle positions, keyless
+    METRO_NORTH = "metro_north"  # Metro-North GTFS-rt, keyless
+    NYC_FERRY = "nyc_ferry"  # NYC Ferry GTFS-rt trip updates + vehicle positions, keyless
+    COMMUTER_RAIL_ALERTS = "commuter_rail_alerts"  # LIRR + Metro-North service alerts merged
+    COLLISIONS = "collisions"  # NYPD motor vehicle collisions (Socrata h9gi-nx95), ~3 day lag
+    PERMITTED_EVENTS = "permitted_events"  # NYC permitted events (Socrata tvpp-9vvx)
+    STREET_CLOSURES = "street_closures"  # construction street closures (Socrata i6b5-j7bu)
+    BOUNDARIES = "boundaries"  # borough + NTA polygons (Socrata gthc-hcne, 9nt8-h7nd)
 
 
 DEFAULT_TTL: dict[FeedName, timedelta] = {
@@ -85,6 +114,14 @@ DEFAULT_TTL: dict[FeedName, timedelta] = {
     FeedName.AIR_QUALITY: timedelta(hours=1),  # upstream publishes hourly; see interval
     FeedName.DENSITY: timedelta(seconds=60),
     FeedName.WAREHOUSE: timedelta(seconds=0),
+    FeedName.LIRR: timedelta(seconds=30),
+    FeedName.METRO_NORTH: timedelta(seconds=30),
+    FeedName.NYC_FERRY: timedelta(seconds=30),
+    FeedName.COMMUTER_RAIL_ALERTS: timedelta(seconds=60),
+    FeedName.COLLISIONS: timedelta(hours=1),  # upstream publishes daily with a multi-day lag
+    FeedName.PERMITTED_EVENTS: timedelta(hours=1),
+    FeedName.STREET_CLOSURES: timedelta(hours=6),
+    FeedName.BOUNDARIES: timedelta(days=7),  # reference geometry, changes on redistricting
 }
 """Minimum poll interval AND the freshness window used to compute `stale_after`."""
 
@@ -241,6 +278,15 @@ class Envelope[RecordT: BaseModel](StrictModel):
         default=None, description="Snapshot size before geo/limit filtering."
     )
     truncated: bool = False
+    upstream_generated_at: AwareDatetime | None = Field(
+        default=None,
+        description=(
+            "The data's own as-of time (copied from Snapshot.upstream_generated_at), when "
+            "the upstream publishes one. `fetched_at` says when WE fetched; this says how "
+            "current the upstream's data was -- e.g. 311 rows can be a day or more behind "
+            "a fresh fetch. None means the upstream gives no such time, not 'now'."
+        ),
+    )
 
     @property
     def ok(self) -> bool:
@@ -576,12 +622,37 @@ class WeatherAlert(StrictModel):
     expires: AwareDatetime | None = None
 
 
+class WeatherHourlyPeriod(StrictModel):
+    """One hour of the NWS hourly forecast (`/gridpoints/{wfo}/{x},{y}/forecast/hourly`).
+
+    Distinct from WeatherForecastPeriod (12 h day/night periods): this is the series
+    that answers "is it about to rain". Units follow the rest of the contract (C,
+    km/h); upstream nulls stay None.
+    """
+
+    start: AwareDatetime
+    end: AwareDatetime
+    is_daytime: bool
+    temperature_c: float | None
+    short_forecast: str
+    precip_probability_pct: float | None = None
+    dewpoint_c: float | None = None
+    humidity_pct: float | None = None
+    wind_speed_kmh: float | None = Field(
+        default=None, description="Parsed from NWS strings like '3 mph'; None if unparseable."
+    )
+    wind_direction: str | None = Field(default=None, description="Compass point, e.g. 'SW'.")
+
+
 class WeatherReport(Located):
     station_id: str
     station_name: str
     observation: WeatherObservation
     forecast: list[WeatherForecastPeriod] = Field(default_factory=list)
     alerts: list[WeatherAlert] = Field(default_factory=list)
+    hourly: list[WeatherHourlyPeriod] = Field(default_factory=list)
+    """0.2.0. The next hours from the NWS hourly forecast, soonest first. Empty when the
+    hourly endpoint failed for this station -- the rest of the report is still real."""
 
 
 class AirQualityReading(Located):
@@ -667,6 +738,173 @@ class ElevatorOutage(MaybeLocated):
     estimated_return: AwareDatetime | None = None
     is_upcoming: bool = False
     is_maintenance: bool = False
+
+
+# ---------------------------------------------------------------------------
+# Record types: commuter rail and ferry (0.2.0)
+# ---------------------------------------------------------------------------
+
+
+class TransitAgency(StrEnum):
+    LIRR = "lirr"
+    METRO_NORTH = "metro_north"
+    NYC_FERRY = "nyc_ferry"
+
+
+class TransitStopTime(StrictModel):
+    """One stop of a TransitTrip's GTFS-rt StopTimeUpdate, joined to static GTFS stops."""
+
+    stop_id: str
+    stop_name: str | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    arrival: AwareDatetime | None = None
+    departure: AwareDatetime | None = None
+    delay_s: int | None = Field(
+        default=None,
+        description=(
+            "Upstream-published delay in seconds (positive = late) when the feed carries "
+            "one. LIRR publishes it on most stops; Metro-North on few; NYC Ferry on none. "
+            "None means 'not published', never 'on time'."
+        ),
+    )
+    track: str | None = None
+
+
+class TransitTrip(MaybeLocated):
+    """One active LIRR, Metro-North or NYC Ferry trip.
+
+    `lat`/`lon` are the vehicle's reported position when the upstream publishes one
+    (LIRR and NYC Ferry do; Metro-North vehicle positions carry no coordinates), and
+    None otherwise -- never interpolated from the schedule.
+    """
+
+    agency: TransitAgency
+    trip_id: str
+    route_id: str | None = None
+    route_name: str | None = Field(default=None, description="Static GTFS route long/short name.")
+    headsign: str | None = None
+    direction_id: int | None = None
+    start_date: str | None = None
+    vehicle_id: str | None = None
+    vehicle_status: VehicleStatus | None = None
+    current_stop_id: str | None = None
+    position_at: AwareDatetime | None = None
+    stop_times: list[TransitStopTime] = Field(default_factory=list)
+
+
+class TransitAlert(StrictModel):
+    """A service alert for LIRR or Metro-North. Same fields as SubwayAlert plus `agency`."""
+
+    agency: TransitAgency
+    id: str
+    header: str
+    description: str | None = None
+    active_from: AwareDatetime | None = None
+    active_until: AwareDatetime | None = None
+    routes: list[str] = Field(default_factory=list)
+    stop_ids: list[str] = Field(default_factory=list)
+    effect: str | None = None
+    updated_at: AwareDatetime | None = None
+
+
+# ---------------------------------------------------------------------------
+# Record types: collisions, permitted events, street closures (0.2.0)
+# ---------------------------------------------------------------------------
+
+
+class Collision(MaybeLocated):
+    """One NYPD-reported motor vehicle collision (Socrata h9gi-nx95).
+
+    Historical, not live: the dataset publishes with a multi-day lag (newest crash
+    2026-12-14 when fetched 2026-12-17). `crashed_at` combines `crash_date` and
+    `crash_time`, which NYPD records in America/New_York.
+    """
+
+    collision_id: str
+    crashed_at: AwareDatetime
+    borough: str | None = None
+    zip_code: str | None = None
+    on_street: str | None = None
+    cross_street: str | None = None
+    off_street: str | None = None
+    persons_injured: int = 0
+    persons_killed: int = 0
+    pedestrians_injured: int = 0
+    pedestrians_killed: int = 0
+    cyclists_injured: int = 0
+    cyclists_killed: int = 0
+    motorists_injured: int = 0
+    motorists_killed: int = 0
+    contributing_factors: list[str] = Field(default_factory=list)
+    vehicle_types: list[str] = Field(default_factory=list)
+
+
+class PermittedEvent(MaybeLocated):
+    """One NYC permitted event (Socrata tvpp-9vvx): parades, street fairs, sports, filming.
+
+    The dataset carries a borough and a free-text location but NO coordinates, so
+    `lat`/`lon` stay None unless an adapter resolves them from a real geocoder and
+    records that it did. Never place an event at a borough centroid to make it map.
+    """
+
+    event_id: str
+    name: str
+    event_type: str | None = None
+    agency: str | None = None
+    borough: str | None = None
+    location: str | None = None
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime | None = None
+    street_closure_type: str | None = Field(
+        default=None, description="Upstream's value; 'N/A' is normalised to None."
+    )
+    community_boards: list[str] = Field(default_factory=list)
+    police_precincts: list[str] = Field(default_factory=list)
+
+
+class StreetClosure(Located):
+    """One block closed for construction (Socrata i6b5-j7bu).
+
+    `lines` is the closed block's geometry as (lat, lon) polylines from the
+    upstream MultiLineString; `lat`/`lon` is a representative point on it.
+    """
+
+    id: str
+    segment_id: str | None = None
+    on_street: str | None = None
+    from_street: str | None = None
+    to_street: str | None = None
+    borough: str | None = None
+    purpose: str | None = None
+    work_starts: AwareDatetime | None = None
+    work_ends: AwareDatetime | None = None
+    lines: list[list[tuple[float, float]]] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Record types: reference boundaries (0.2.0)
+# ---------------------------------------------------------------------------
+
+
+class BoundaryKind(StrEnum):
+    BOROUGH = "borough"
+    NTA = "nta"  # Neighborhood Tabulation Area (2020), the city's neighborhood unit
+
+
+class Boundary(Located):
+    """A borough or NTA polygon, from the city's published boundary datasets.
+
+    `lat`/`lon` is a representative interior point. `polygons` is a list of
+    polygons, each a list of rings, each ring a list of (lat, lon); the first ring
+    of each polygon is the exterior. Fetched live and cached; never bundled.
+    """
+
+    kind: BoundaryKind
+    id: str = Field(description="Borough code (e.g. '3') or NTA 2020 code (e.g. 'BK0101').")
+    name: str
+    borough: str | None = None
+    polygons: list[list[list[tuple[float, float]]]] = Field(min_length=1)
 
 
 # ---------------------------------------------------------------------------
@@ -850,6 +1088,45 @@ DUCKDB_SCHEMA: tuple[str, ...] = (
         PRIMARY KEY (trip_id, ts)
     )
     """,
+    # --- SCHEMA_VERSION 2 (contracts 0.2.0) -----------------------------------
+    # Generic time series for time-travel questions ("normal for this hour",
+    # "worse than yesterday"). One row per metric, scope and timestamp. `n` is the
+    # number of underlying observations aggregated into `value`, so every
+    # baseline can report its sample count. Writers live in packages/nyc-collect.
+    """
+    CREATE TABLE IF NOT EXISTS metric_samples (
+        metric      VARCHAR NOT NULL,
+        scope_type  VARCHAR NOT NULL,
+        scope_id    VARCHAR NOT NULL,
+        ts          TIMESTAMPTZ NOT NULL,
+        value       DOUBLE NOT NULL,
+        n           INTEGER NOT NULL,
+        borough     VARCHAR,
+        nta         VARCHAR,
+        source_feed VARCHAR NOT NULL,
+        collector   VARCHAR NOT NULL,
+        PRIMARY KEY (metric, scope_type, scope_id, ts)
+    )
+    """,
+    # Appearance and clearance of discrete things (alerts, disruptions, closures,
+    # outages), which `what_changed` diffs. A row is opened on first sight and
+    # closed (cleared_at set) when a later complete snapshot no longer has it.
+    """
+    CREATE TABLE IF NOT EXISTS city_events_log (
+        source_feed VARCHAR NOT NULL,
+        item_id     VARCHAR NOT NULL,
+        first_seen  TIMESTAMPTZ NOT NULL,
+        last_seen   TIMESTAMPTZ NOT NULL,
+        cleared_at  TIMESTAMPTZ,
+        category    VARCHAR,
+        severity    VARCHAR,
+        title       VARCHAR,
+        borough     VARCHAR,
+        lat         DOUBLE,
+        lon         DOUBLE,
+        PRIMARY KEY (source_feed, item_id, first_seen)
+    )
+    """,
 )
 
 PARQUET_ARCHIVE_TABLES: tuple[str, ...] = (
@@ -859,6 +1136,7 @@ PARQUET_ARCHIVE_TABLES: tuple[str, ...] = (
     "bike_station_status",
     "weather_observations",
     "subway_positions",
+    "metric_samples",
 )
 """Append-only tables archived to Parquet by day under $NYC_LIVE_DATA_DIR/archive/<table>/."""
 
@@ -873,6 +1151,8 @@ WAREHOUSE_READ_ONLY_TABLES: tuple[str, ...] = tuple(
         "weather_observations",
         "service_requests_311",
         "subway_positions",
+        "metric_samples",
+        "city_events_log",
     )
 )
 """The only tables `query_warehouse` may reference. Queries are SELECT-only."""

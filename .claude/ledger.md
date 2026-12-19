@@ -160,3 +160,43 @@ Dead: DEP beach `8ndv-hxh2` → 404; harbor water `5uug-f49n` newest row **2006*
   residential street at 03:00 is effectively individual observation. Proposal:
   store the row, but have `services/density.py` return counts below k as `<k`.
   Needs a `docs/privacy.md` update. **Accepted in principle — not yet built.**
+
+## Current cycle checkpoint (rewrite each cycle)
+
+**Goal:** the user's /goal "Drive nyc-live to finished product", phases 2–8 of
+docs/upgrade-plan.md. The user is not to be asked anything; log decisions in
+docs/upgrade-log.md.
+
+- Phase 2: DONE, green at `76fd764`.
+- Phase 3: DONE, green at `25d68a4`. Pushed `563d777`; PR #2 comment posted.
+- Phase 4: interface committed at `4253e37`: store history writers plus the nyc-collect
+  scaffold.
+  In flight (sonnet; briefs reuse scratchpad/briefs/common.md):
+  - collect-A: events.py, tables.py, runner.py, retention.py and cli.py, with
+    tests/collect/test_{events,tables,runner,retention,cli}.py.
+  - collect-B: backfill.py, with tests/collect/test_backfill*.py and
+    tests/fixtures/collect/.
+- Next at the join:
+  1. Commit per lane.
+  2. Run a live backfill of 10 weeks into data/nyc_live.duckdb.
+  3. Start `nyc-collect run --duration 90m --interval 5m` in the background.
+  4. Answer 3 historical questions from the warehouse alone, with sample counts:
+     - 311 per borough per day (history_query)
+     - the latest crash day vs its weekday baseline (is_it_unusual collisions.crashes)
+     - Citi Bike and alerts over the collection run (history_query hourly)
+  5. Run the full gate, log it, push, and post on PR #2.
+- Phase 7 backlog: after a wheel zoom ALL marker layers vanish (subway, cameras, alerts, bikes) until a pan; reproduced 20:54Z 2026-12-17 with 4 wheel steps at viewport centre (Playwright). Also: subway layer caps at 800 of 4,189 (page limit).
+- Phase 8 backlog: README and docs/mcp.md still describe 15 tools.
+
+## Checkpoint 2026-12-17 22:40Z (before compaction)
+- Phase 4 green, logged (b50ff29). Phase 7 lanes all merged + integrated (606c283); dash 232/232; demo snapshot re-recorded with history.
+- Phase 5 in flight: webcams.nyctmc.org now reachable; `nyc-vision once --cameras 10` OK (10/10, 60 samples, 4.2s). Weights at data/models/yolo11n.pt (gitignored).
+- Vision run started 22:40Z: 60 cameras, interval 60s, timeout 110 min, DB data/runs/vision-2026-12-17.duckdb, log scratchpad/vision-run.log. After: `nyc-vision --db ... report` for frame-failure rate; chart.
+- Phase 5 code next (inline): compute.py `_density` -> add NTA rollups (generalize `_assign_boroughs` to kind NTA; BoundaryKind.NTA exists; MetricSample.nta field; density metrics scopes ("camera","nta")); `_feeds_for` density -> {BOUNDARIES}. Confidence from sample_count in density_now/density_history/crowd_level. docs/vision.md: 24h runbook + measured under-2h numbers.
+- Then Phase 6, Phase 7 gate, Phase 8. Upgrade-log needs Phase 7 lane decisions entry (no train motion: data lacks previous stop; alerts badge = disrupted now; ?tab= query; Shift+digit tabs).
+
+## Final checkpoint 2026-12-18 00:35Z
+- All phases closed. Clean gate green (1b724ec/53d0a49): check 1339 passed; smoke 19 OK/3 SKIP; test-live 68 passed.
+- Done-when stranger test passed (docs/evidence/). PR #2 title/body updated with per-phase summary + blocked list; comment posted.
+- Blocked (documented): 24 h vision gate (no persistent machine), MTA bus key not visible, 511NY key-gated, Docker unbuilt, not on PyPI.
+- PR #2 safety-net check-in re-armed (send_later, hourly).
