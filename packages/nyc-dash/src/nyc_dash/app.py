@@ -70,6 +70,7 @@ from nyc_dash.stream import (
     event_stream,
     parse_feed_overrides,
 )
+from nyc_dash.warmer import FeedWarmer
 from nyc_live import services as svc_api
 from nyc_live.config import Settings
 from nyc_live.contracts import Envelope, FeedName, GeoQuery
@@ -256,6 +257,7 @@ def create_app(  # noqa: PLR0915
     static_dir: Path | None = None,
     demo: demo_mod.DemoSnapshot | Path | str | None = None,
     density_sampler: bool | None = None,
+    warm_feeds: bool | None = None,
 ) -> FastAPI:
     """Build the dashboard app. Pass `services` to bypass the lifespan (tests).
 
@@ -266,6 +268,10 @@ def create_app(  # noqa: PLR0915
     `density_sampler` starts the in-process camera density sampler
     (`nyc_dash.density_sampler`). Default: on when the lifespan builds its own `Services`
     (a real run), off when tests inject them. It still obeys `NYC_DASH_DENSITY=off`.
+
+    `warm_feeds` starts `nyc_dash.warmer.FeedWarmer`, which refreshes expired feeds so they
+    recover without page traffic. Same default as the sampler; `NYC_DASH_WARM_INTERVAL_S=0`
+    switches it off.
     """
     state = _State(services, settings)
     snapshot = (
@@ -280,6 +286,7 @@ def create_app(  # noqa: PLR0915
             yield
             return
         sampler: DensitySampler | None = None
+        warmer: FeedWarmer | None = None
         try:
             svc = state.get()
             log.info(
@@ -291,8 +298,13 @@ def create_app(  # noqa: PLR0915
             if run_sampler:
                 sampler = DensitySampler(svc)
                 sampler.start()
+            if warm_feeds if warm_feeds is not None else state.owned:
+                warmer = FeedWarmer(svc)
+                warmer.start()
             yield
         finally:
+            if warmer is not None:
+                await warmer.stop()
             if sampler is not None:
                 await sampler.stop()
             await state.close()

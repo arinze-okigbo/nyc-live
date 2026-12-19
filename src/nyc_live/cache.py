@@ -39,6 +39,16 @@ from nyc_live.store import Store
 log = logging.getLogger(__name__)
 
 DEFAULT_MAX_STALE = timedelta(minutes=30)
+HEALTH_GRACE_MIN = timedelta(seconds=60)
+HEALTH_GRACE_MAX = timedelta(minutes=5)
+
+
+def health_grace(ttl: timedelta) -> timedelta:
+    """How long past `stale_after` health may still call a snapshot fresh.
+
+    One TTL, clamped to 60 s..5 min: room for a refresh cycle to land, never more.
+    """
+    return min(max(ttl, HEALTH_GRACE_MIN), HEALTH_GRACE_MAX)
 
 
 class CachedFeed[RecordT: BaseModel]:
@@ -67,6 +77,10 @@ class CachedFeed[RecordT: BaseModel]:
 
     def _is_fresh(self) -> bool:
         return self._snapshot is not None and now_utc() < self._snapshot.stale_after
+
+    def is_due(self) -> bool:
+        """True when a warm refresh should run: configured and no unexpired snapshot."""
+        return self.adapter.is_configured() and not self._is_fresh()
 
     async def get(self, *, force: bool = False) -> Envelope[RecordT]:
         if not force and self._is_fresh():
@@ -135,8 +149,14 @@ class CachedFeed[RecordT: BaseModel]:
             status = "never_fetched"
         elif self._snapshot is None:
             status = "error"
+        elif now_utc() < self._snapshot.stale_after + health_grace(self.ttl):
+            # Inside TTL plus grace. A failed refresh still downgrades it.
+            status = "fresh" if self._last_error is None else self._status_after_refresh()
+        elif self._last_error is not None:
+            status = self._status_after_refresh()
         else:
-            status = "fresh" if self._is_fresh() else self._status_after_refresh()
+            # Expired and nobody has refreshed it since: old data, not fresh data.
+            status = "stale"
         return FeedHealth(
             feed=self.name,
             configured=self.adapter.is_configured(),
@@ -194,6 +214,25 @@ class FeedRegistry:
 
     def health(self) -> list[FeedHealth]:
         return [f.health() for f in self._feeds.values()]
+
+    async def refresh_expired(self, *, timeout_s: float = 60.0) -> list[FeedName]:
+        """Refresh every configured feed whose snapshot is missing or past its TTL.
+
+        Used by a long-running process to keep feeds warm so health tracks the
+        upstream, not page traffic. One feed's failure or hang never blocks the rest.
+        """
+        due = [f for f in self._feeds.values() if f.is_due()]
+
+        async def one(f: CachedFeed[Any]) -> None:
+            try:
+                await asyncio.wait_for(f.get(), timeout=timeout_s)
+            except TimeoutError:
+                log.warning("feed %s refresh timed out after %.0f s", f.name.value, timeout_s)
+            except Exception:
+                log.exception("feed %s warm refresh crashed", f.name.value)
+
+        await asyncio.gather(*(one(f) for f in due))
+        return [f.name for f in due]
 
     async def refresh_all(self) -> dict[FeedName, Envelope[Any]]:
         results = await asyncio.gather(*(f.get(force=True) for f in self._feeds.values()))
