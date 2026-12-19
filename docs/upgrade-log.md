@@ -832,3 +832,64 @@ together with the earlier unpushed verification entry.
 smoke`: 20 OK, 2 SKIP (ny511_cameras, ny511_events). Pushed to
 `claude/confident-tesla-krwwhc`. It will be live within 10 minutes (VM auto-deploy), after
 the build window, which has been about 12 minutes of downtime per deploy today.
+
+## 2026-12-19 — Prod re-verification sweep; two fixes; layered image to shorten deploy outages
+
+**Re-verified on prod after the 19:04 push** (Playwright against live.arinzeokigbo.com, scripts
+in the session scratchpad):
+- Desktop hero renders on one line.
+- Keyboard: `/` focuses search, `?` opens the shortcut sheet, `Esc` closes it, `P` prints.
+  Every tab stop shows a visible focus ring, with one exception, fixed below.
+- Ledger: 20 feeds, each with a sparkline and a source URL. 511NY is hidden while its key is
+  pending (see "511NY disabled…").
+- Near me, with the location spoofed to Grand Central, returned the real station 110 m away
+  with its arrivals.
+- URL hash state (layer, zoom, selection) round-trips.
+- Mobile sheet: swiping up snaps to full and swiping down snaps to peek. No console errors.
+
+**Fix 1: silent tab stop.**
+- deck.gl's overlay wrapper `<div tabindex=0>` had no name and no role, so keyboard users
+  landed on an invisible stop.
+- It is now `tabindex=-1 aria-hidden=true`. Map keyboard control stays on MapLibre's
+  labelled canvas.
+- Regression test: `test_deck_wrapper_is_not_a_silent_tab_stop`.
+
+**Fix 2: sheet "half" snap.**
+- On a 390×664 viewport, Enter on the sheet handle moved the sheet from peek 409 to 381.
+  That is a 28 px step, which reads as broken.
+- Half is now at least 50% of the available height, and at least the midpoint between peek
+  and full: 409 to 261 on the same viewport.
+- Tests assert that half is ≥ 50%, at least 100 px above peek, and at least 50 px below
+  full.
+
+**Deploy outages: layered Docker image.**
+- Today's evidence: each deploy took the site down for about 12 minutes. Outages started
+  with the VM's image build, not the app.
+- Cause: the Dockerfile copied all source before `uv sync`, so every code change reinstalled
+  every dependency (onnxruntime, numpy, duckdb and others) on a 1 GB machine.
+- The image now has two install layers:
+  1. Lockfile and package manifests only, with `uv sync --no-install-workspace`.
+  2. Source, then a workspace-only sync.
+- Measured here, building through the proxy-CA scratch copy described in the file header:
+  - Full build: 32 s.
+  - Rebuild after a code-only change: 4.8 s. Layer 1 came from cache; the code-layer sync
+    took 3.1 s.
+  - The container serves `/api/health` 200 within 2 s under
+    `nyc-dash --host 0.0.0.0 --port 8080`.
+  - torch and nyc_vision are absent.
+  - Image size: 756 MB.
+- Not yet verified: the VM's deploy script is not in this repo. The saving only shows up if
+  the VM keeps Docker's build cache between deploys (no `--no-cache`, no
+  `docker builder prune`). The first deploy after this change still rebuilds layer 1 once.
+  The deploy after that shows the real effect.
+- Rejected:
+  - Building on the VM with `--memory` limits: slower and no less downtime.
+  - Moving builds to CI with a registry: the right next step, but it needs registry
+    credentials on the VM and changes to the deploy script outside this repo.
+
+**Accepted exceptions (unchanged):**
+- **511NY:** needs the NYSDOT key.
+- **Hourly "unusual" baselines:** need six same-hour-of-week samples, so about six weeks of
+  collection. Collection is running; daily baselines already grade.
+- **20k-point frame timing on real GPUs:** not measurable in this container. Our JavaScript
+  measures about 0.13 s per 37 s.

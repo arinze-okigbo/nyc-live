@@ -24,18 +24,31 @@ ENV UV_LINK_MODE=copy \
 
 WORKDIR /app
 
-# The root pyproject sets readme = "README.md", so hatchling needs it at build time.
+# Two install layers, so a code-only deploy does not reinstall every dependency.
+# On the 1 GB e2-micro a full install (onnxruntime, numpy, duckdb, ...) took the VM down for
+# about 12 minutes per deploy while the old container still served (docs/upgrade-log.md,
+# 2026-12-19). Layer 1 depends only on the lockfile and the package manifests; layer 2 is
+# the source and installs only the workspace packages themselves.
+
+# Layer 1: third-party dependencies. Every workspace member's pyproject.toml must be present
+# for uv to resolve the workspace (nyc-vision included, though it is never installed).
 COPY pyproject.toml uv.lock README.md ./
+COPY packages/nyc-mcp/pyproject.toml packages/nyc-mcp/
+COPY packages/nyc-dash/pyproject.toml packages/nyc-dash/
+COPY packages/nyc-collect/pyproject.toml packages/nyc-collect/
+COPY packages/nyc-vision/pyproject.toml packages/nyc-vision/
+# --package installs one member and its dependencies; --inexact stops each sync removing
+# what the previous one installed, so the three runs accumulate into one environment.
+RUN uv sync --frozen --no-dev --no-install-workspace --package nyc-mcp \
+ && uv sync --frozen --no-dev --no-install-workspace --inexact --package nyc-dash \
+ && uv sync --frozen --no-dev --no-install-workspace --inexact --package nyc-collect
+
+# Layer 2: the code, then the workspace packages only (dependencies are already present).
 COPY src ./src
-# Every workspace member must be present for uv to resolve the workspace, including
-# nyc-vision, but only the packages named below are installed.
 COPY packages ./packages
 # YOLO11n ONNX for the in-dashboard density sampler (no torch); see models/README.md.
 COPY models ./models
-
-# --package installs one workspace member and its dependencies. --inexact stops each sync from
-# removing what the previous one installed, so the three runs accumulate into one environment.
-RUN uv sync --frozen --no-dev --package nyc-mcp \
+RUN uv sync --frozen --no-dev --inexact --package nyc-mcp \
  && uv sync --frozen --no-dev --inexact --package nyc-dash \
  && uv sync --frozen --no-dev --inexact --package nyc-collect
 

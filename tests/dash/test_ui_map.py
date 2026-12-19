@@ -255,3 +255,10 @@ def test_drawer_fits_a_390px_phone_above_the_sheet(app: FastAPI) -> None:
             assert box["sw"] <= 390, box
         finally:
             browser.close()
+
+
+def test_deck_wrapper_is_not_a_silent_tab_stop() -> None:
+    app_js = (STATIC_DIR / "js" / "app.js").read_text()
+    assert "function removeDeckTabStop()" in app_js
+    assert 'wrapper.setAttribute("tabindex", "-1")' in app_js
+    assert 'map.once("idle", removeDeckTabStop)' in app_js

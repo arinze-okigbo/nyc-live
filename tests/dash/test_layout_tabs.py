@@ -309,12 +309,17 @@ def test_phone_bottom_sheet_snaps_and_opens_for_keyboard_focus(app: FastAPI) -> 
         page.wait_for_timeout(400)
         half = sheet()
         assert half["snap"] == "half"
-        assert abs(half["h"] - half["main"] * 0.5) <= 2
+        # Half is at least half the screen and at least halfway from peek to full, so the
+        # middle snap is always a real step (it was 28 px above peek on a 390x844 phone).
+        assert half["h"] >= half["main"] * 0.5 - 2, (half, peek)
+        assert half["h"] - peek["h"] >= 100, (half, peek)
         assert page.get_attribute("#sheet-handle", "aria-expanded") == "true"
         page.focus("#sheet-handle")
         page.keyboard.press("ArrowUp")
         page.wait_for_timeout(400)
-        assert sheet()["snap"] == "full"
+        full = sheet()
+        assert full["snap"] == "full"
+        assert full["h"] - half["h"] >= 50, (full, half)
         page.keyboard.press("End")
         page.wait_for_timeout(400)
         assert sheet()["snap"] == "peek"
@@ -363,11 +368,11 @@ def test_dragging_the_handle_snaps_to_the_nearest_height(app: FastAPI) -> None:
         box = page.locator("#sheet-handle").bounding_box()
         assert box is not None
         x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-        # Slow drag (no flick) until the sheet is about half the space under the header.
+        # Slow drag (no flick) until the sheet is at the half snap's height.
         # The distance is computed from the layout (the header height belongs to another
         # lane and changed), instead of a fixed 200 px.
         distance = page.evaluate(
-            "() => document.querySelector('main').clientHeight * 0.5"
+            "() => sheetHeightFor('half')"
             " - document.getElementById('panel').getBoundingClientRect().height"
         )
         page.mouse.move(x, y)

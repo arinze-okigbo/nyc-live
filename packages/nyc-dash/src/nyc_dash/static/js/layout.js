@@ -190,8 +190,15 @@ function sheetHeightFor(snap) {
   const available = sheetAvailablePx();
   const full = Math.max(available - SHEET_FULL_GAP_PX, 0);
   if (snap === "full") return full;
-  if (snap === "half") return Math.min(Math.round(available * SHEET_HALF_RATIO), full);
-  return Math.min(measureSheetPeek(), full);
+  const peek = Math.min(measureSheetPeek(), full);
+  if (snap === "half") {
+    // Half the screen, but always a real step between peek and full: on a 390x844 phone
+    // the peek content (search, tabs, the now-grid) was within 28 px of half, so the middle
+    // snap did nothing. Never less than halfway from peek to full.
+    const ratio = Math.round(available * SHEET_HALF_RATIO);
+    return Math.min(Math.max(ratio, Math.round((peek + full) / 2)), full);
+  }
+  return peek;
 }
 
 function applySheetHeight(px) {

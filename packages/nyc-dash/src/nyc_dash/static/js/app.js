@@ -489,6 +489,9 @@ function initMap() {
     onClick: handleMapClick,
   });
   map.addControl(overlay);
+  // deck.gl 9 creates its canvas asynchronously: try now, and again once the map is idle.
+  removeDeckTabStop();
+  map.once("idle", removeDeckTabStop);
 
   // Reveal the map once its first full set of tiles has actually painted, instead of
   // showing a blank/half-loaded frame while a city-wide vector basemap streams in. The
@@ -497,6 +500,18 @@ function initMap() {
   map.once("idle", reveal);
   setTimeout(reveal, 4000);
   return true;
+}
+
+// deck.gl wraps its canvas in a div with tabindex="0" and no name: a silent keyboard stop
+// (WCAG 2.4.3, 4.1.2) that does nothing, since pointer events pass through it to the
+// map. MapLibre's own canvas is the named, keyboard-operable map; take deck's out of the
+// tab order and the accessibility tree. Its canvas draws the same data the panels list.
+function removeDeckTabStop() {
+  const canvas = document.querySelector('#map canvas[id^="deckgl"]');
+  const wrapper = canvas && canvas.parentElement;
+  if (!wrapper || wrapper.id === "map") return;
+  wrapper.setAttribute("tabindex", "-1");
+  wrapper.setAttribute("aria-hidden", "true");
 }
 
 // MapLibre's own zoom buttons already carry title/aria-label "Zoom in"/"Zoom out"; this
