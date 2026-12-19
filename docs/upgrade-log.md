@@ -660,6 +660,55 @@ smoke`: 20 OK, 2 SKIP (ny511_cameras, ny511_events). Pushed to
 live within 10 minutes (VM auto-deploy). The metric sampler's first tick runs 3 minutes
 after start, and the backfill a few minutes after that.
 
+## 2026-12-19: Feed warm-up fix (never-fetched static feeds, stale 30 s feeds)
+
+- **Symptom, 16:43 to 16:49 UTC (the deploy window above):** `mta_subway_stops` and
+  `mta_elevator_outages` read `never_fetched` with zero attempts in `/api/ledger`; the 30 s feeds
+  (subway, bus, LIRR, ferry) and Citi Bike went stale; fetch latencies were 13 to 62 s.
+- **Root cause, in code:** the deploy contention was the trigger; these defects made it stick.
+  - The warmer gathered every due feed, waited for the slowest under a 60 s `wait_for`, then
+    slept 30 s. A round took 90 s or more, longer than a 30 s TTL plus the 60 s health grace.
+  - The static GTFS stops parse runs in a worker thread and took over 60 s on the starved VM.
+    The timeout cancelled the await but not the thread, left no error or history (so health said
+    `never_fetched`), and the next round started another parse of the same zip. The elevator
+    station index started one more. The piled-up parse threads starved the event loop.
+  - A cancelled static GTFS download left the 24 h rate-limit stamp in place, so the next
+    attempt would sleep for a day holding the per-URL lock.
+- **Fix:**
+  - Static GTFS stops and shapes parses are single-flight and cancellation-proof (`ParseMemo`),
+    shared by the stops feed and the elevator index. A cancelled download releases its stamp.
+  - The warmer schedules each feed on its own on a 5 s tick, with one refresh per feed in flight.
+    Short-TTL (2 min or less) and long-TTL feeds use separate lanes (4 and 3 slots). A failed feed
+    backs off one TTL, clamped to 30 s to 5 min. Startup delay is 5 s. Timeout is 180 s.
+  - A warm timeout is recorded as an `upstream_timeout` error, never swallowed.
+  - This is not the throttle rejected above: the cadence stays each feed's TTL and the 30 s
+    feeds refresh at least as often as before.
+- **Local run (sandbox, real upstreams):** every configured feed warmed within about 55 s of
+  start; the 30 s feeds refreshed every 34 to 35 s; the stops feed reused the elevator index's
+  parse (2 ms).
+- **Gate** (clean worktree, code identical to `b0cf052`): `just check` exit 0, 1432 passed,
+  86 skipped. `just smoke` 18 OK, 3 SKIP (no 511NY or Bus Time key in the sandbox), 1 FAIL:
+  `dot_cameras`, because the sandbox cannot reach webcams.nyctmc.org at all (plain curl gets no
+  response); prod serves it fresh. Pushed to `claude/confident-tesla-krwwhc` together with this
+  entry, as one deploy: live within 10 minutes of the push (VM auto-deploy).
+
+## 2026-12-19: 511NY disabled until NYSDOT issues the key
+
+- **Owner request:** switch the 511NY features off while the key is pending, and turn them on
+  when the key arrives, with no code change.
+- **Design:** `nyc_live.feeds.KEY_PENDING_FEEDS` = `ny511_cameras`, `ny511_events`. While
+  `NY511_API_KEY` is unset, both are disabled: left out of `/api/health`, `/api/ledger`, MCP
+  `feed_health` and warm-up, so they never read as an error and never make a fetch attempt.
+  The adapters stay registered. A direct request (`/api/ny511_events`, the MCP tool) still
+  returns an honest `not_configured` envelope without touching the upstream. The sidebar hides
+  the "Traffic incidents" toggle and forces the layer off while its envelope says
+  `not_configured`. Bus Time keeps its existing "awaiting key" behaviour.
+- **Re-enable:** add `NY511_API_KEY=<key>` to the VM's environment file used by nyc-dash, then
+  restart the dashboard (or let the next deploy restart it). Both feeds then appear in health,
+  warm on the next tick and the toggle comes back. No code change.
+- **Tests (offline, network blocked):** `tests/services/test_key_pending_feeds.py` covers key
+  absent and key present; the integration health tests now expect 511NY absent without a key.
+
 ## 2026-12-19 — Incident: prod unresponsive after the baseline push; metric sampler now opt-in
 
 **What happened** (`9414577`, pushed 17:31 UTC):

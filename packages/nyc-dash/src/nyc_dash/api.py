@@ -216,7 +216,7 @@ def ledger_payload(svc: Services) -> dict[str, Any]:
     read-only deploy still has one). Never fetches anything.
     """
     feeds: list[dict[str, Any]] = []
-    for name in svc.registry.names():
+    for name in svc.registry.enabled_names():
         cached = svc.registry[name]
         health = _redacted_health(cached.health().model_dump(mode="json"))
         snap = cached.snapshot

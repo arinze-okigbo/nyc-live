@@ -103,6 +103,12 @@ FRAME_SOURCE_SPEC = ("nyc_live.feeds.cameras", "CameraFrameSource")
 """Owned by feed-cameras. Implements contracts.FrameSource."""
 
 
+KEY_PENDING_FEEDS: frozenset[FeedName] = frozenset({FeedName.NY511_CAMERAS, FeedName.NY511_EVENTS})
+"""Feeds disabled (left out of health, the ledger, warm-up and the dashboard toggles) while
+their key is unset, instead of reading as a permanent error. 511NY: waiting on NYSDOT to
+issue `NY511_API_KEY`. Set the key on the host and restart to enable them; no code change."""
+
+
 def load_adapters(
     client: httpx.AsyncClient, settings: Settings, *, strict: bool = False
 ) -> list[FeedAdapter[Any]]:

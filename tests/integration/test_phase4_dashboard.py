@@ -45,7 +45,7 @@ from nyc_live.contracts import (
     WeatherObservation,
     WeatherReport,
 )
-from nyc_live.feeds import ADAPTER_SPECS
+from nyc_live.feeds import ADAPTER_SPECS, KEY_PENDING_FEEDS
 from nyc_live.services import Services, build_services
 from tests.integration.conftest import (
     CAM_A,
@@ -109,9 +109,11 @@ def test_health_endpoint_reports_every_feed(client: TestClient) -> None:
     feeds = {f["feed"]: f for f in body["feeds"]}
     # The exact registered set, not a magic count -- stronger (catches a swap, not just
     # a drop) and it does not need editing every time a feed is added.
-    assert set(feeds) == {spec.feed.value for spec in ADAPTER_SPECS}, sorted(feeds)
+    # 511NY is disabled (absent from health) while NY511_API_KEY is unset.
+    expected = {s.feed.value for s in ADAPTER_SPECS if s.feed not in KEY_PENDING_FEEDS}
+    assert set(feeds) == expected, sorted(feeds)
     assert feeds[FeedName.MTA_BUS.value]["configured"] is False
-    assert feeds[FeedName.NY511_CAMERAS.value]["configured"] is False
+    assert FeedName.NY511_CAMERAS.value not in feeds
     for entry in body["feeds"]:
         assert entry["status"] in {"fresh", "stale", "error", "never_fetched"}
 
@@ -131,7 +133,7 @@ def test_key_gated_endpoints_degrade_to_not_configured(client: TestClient) -> No
         assert payload["error"]["kind"] == ErrorKind.NOT_CONFIGURED.value, payload["error"]
     health = {f["feed"]: f for f in client.get("/api/health").json()["feeds"]}
     assert health[FeedName.MTA_BUS.value]["configured"] is False
-    assert health[FeedName.NY511_CAMERAS.value]["configured"] is False
+    assert FeedName.NY511_CAMERAS.value not in health  # disabled until the key is set
 
 
 def test_density_endpoint_serves_the_seeded_store_rows(client: TestClient) -> None:

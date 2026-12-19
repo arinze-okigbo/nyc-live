@@ -1,9 +1,11 @@
 """Build the shared `FeedRegistry` (+ frame source, + store) that nyc-mcp and nyc-dash consume.
 
 One `httpx.AsyncClient` is shared by every adapter and by the camera frame source.
-Key-gated adapters (`MTA_BUS`, `NY511_CAMERAS`) are registered too; their
-`CachedFeed` reports `status="error"` with `kind=not_configured` until the env
-var is set, so consumers can show "not configured" instead of "missing".
+Key-gated adapters (`MTA_BUS`, `NY511_CAMERAS`, `NY511_EVENTS`) are registered too.
+Without its key `MTA_BUS` reports `status="error"` with `kind=not_configured`. The
+511NY feeds (`KEY_PENDING_FEEDS`) are instead disabled while `NY511_API_KEY` is unset:
+left out of health, the ledger and warm-up. A direct request still returns an honest
+`not_configured` envelope and never reaches the upstream.
 
 Store policy for readers
 ------------------------
@@ -31,7 +33,7 @@ import httpx
 from nyc_live.cache import DEFAULT_MAX_STALE, CachedFeed, FeedRegistry
 from nyc_live.config import Settings, get_settings
 from nyc_live.contracts import FeedAdapter, FrameSource
-from nyc_live.feeds import load_adapters, load_frame_source
+from nyc_live.feeds import KEY_PENDING_FEEDS, load_adapters, load_frame_source
 from nyc_live.http import make_client
 from nyc_live.store import Store
 
@@ -46,7 +48,15 @@ def build_registry(
 ) -> FeedRegistry:
     """Wrap every adapter in a `CachedFeed`. Telemetry goes to `store` only if it is writable."""
     telemetry = store if store is not None and not store.read_only else None
-    return FeedRegistry(CachedFeed(a, store=telemetry, max_stale=max_stale) for a in adapters)
+    return FeedRegistry(
+        CachedFeed(
+            a,
+            store=telemetry,
+            max_stale=max_stale,
+            disabled_without_key=a.name in KEY_PENDING_FEEDS,
+        )
+        for a in adapters
+    )
 
 
 def open_store_for_reader(settings: Settings) -> Store | None:

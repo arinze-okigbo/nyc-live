@@ -34,6 +34,8 @@ function layerIconHtml(key) {
 // How often the relative ages ("12s", "4m") re-render between data arrivals. Ages are
 // computed from each envelope's own fetched_at, never from when the page received it.
 const AGE_TICK_MS = 5000;
+// Layers whose feed is disabled server-side until its key is set (nyc_live.feeds.KEY_PENDING_FEEDS).
+const KEY_PENDING_LAYERS = new Set(["ny511_events"]);
 
 function buildPanel() {
   const list = el("layers");
@@ -248,6 +250,20 @@ function setPill(key, envelope) {
     flashPill(pill);
   }
   refreshZoomHints();
+  // 511NY is disabled while NYSDOT issues its key: no toggle, no row, layer forced off.
+  // The row comes back on its own once the key is set and the envelope stops saying
+  // not_configured.
+  if (row && KEY_PENDING_LAYERS.has(key)) {
+    const pending = st === "awaiting";
+    row.hidden = pending;
+    if (pending) {
+      const entry = state.get(key);
+      const toggle = el(`toggle-${key}`);
+      if (entry) entry.visible = false;
+      if (toggle) toggle.checked = false;
+      row.classList.remove("is-on");
+    }
+  }
   // The not_configured message is already plain English and says what is missing (a
   // key for 511NY, the vision pipeline for density), so it is the detail line itself.
   if (st === "awaiting") {
