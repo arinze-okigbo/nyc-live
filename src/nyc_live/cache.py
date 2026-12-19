@@ -15,7 +15,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import deque
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
@@ -51,6 +53,21 @@ def health_grace(ttl: timedelta) -> timedelta:
     return min(max(ttl, HEALTH_GRACE_MIN), HEALTH_GRACE_MAX)
 
 
+HISTORY_LEN = 240
+"""Refresh attempts kept in memory per feed: at a 30 s TTL about two hours, at 5 min 20 hours."""
+
+
+@dataclass(frozen=True, slots=True)
+class FetchAttempt:
+    """One refresh attempt, kept in memory so a read-only process still has a history."""
+
+    at: str  # ISO-8601 UTC
+    ok: bool
+    count: int | None
+    latency_ms: float
+    error_kind: str | None = None
+
+
 class CachedFeed[RecordT: BaseModel]:
     def __init__(
         self,
@@ -68,6 +85,7 @@ class CachedFeed[RecordT: BaseModel]:
         self._last_error: FeedError | None = None
         self._consecutive_failures = 0
         self._refresh_lock = asyncio.Lock()
+        self._history: deque[FetchAttempt] = deque(maxlen=HISTORY_LEN)
 
     # -- reads -------------------------------------------------------------
 
@@ -143,6 +161,10 @@ class CachedFeed[RecordT: BaseModel]:
             upstream_generated_at=snap.upstream_generated_at if snap else None,
         )
 
+    def history(self) -> list[FetchAttempt]:
+        """Refresh attempts since this process started, oldest first (at most HISTORY_LEN)."""
+        return list(self._history)
+
     def health(self) -> FeedHealth:
         status: Any
         if self._snapshot is None and self._last_error is None:
@@ -176,6 +198,15 @@ class CachedFeed[RecordT: BaseModel]:
         count: int | None = None,
         error: FeedError | None = None,
     ) -> None:
+        self._history.append(
+            FetchAttempt(
+                at=now_utc().isoformat(),
+                ok=ok,
+                count=count,
+                latency_ms=round((time.perf_counter() - started) * 1000, 1),
+                error_kind=error.kind.value if error is not None else None,
+            )
+        )
         if self.store is None:
             return
         try:

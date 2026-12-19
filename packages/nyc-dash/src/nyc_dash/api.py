@@ -134,6 +134,53 @@ def health_payload(svc: Services) -> dict[str, Any]:
     }
 
 
+PROCESS_STARTED_AT = now_utc().isoformat()
+
+
+def ledger_payload(svc: Services) -> dict[str, Any]:
+    """Every registered feed with its state, provenance and in-memory refresh history.
+
+    History is what this process saw since `process_started_at` (it is not persisted, so a
+    read-only deploy still has one). Never fetches anything.
+    """
+    feeds: list[dict[str, Any]] = []
+    for name in svc.registry.names():
+        cached = svc.registry[name]
+        health = cached.health().model_dump(mode="json")
+        snap = cached.snapshot
+        health.update(
+            {
+                "source_url": snap.source_url if snap is not None else None,
+                "stale_after": snap.stale_after.isoformat() if snap is not None else None,
+                "upstream_generated_at": (
+                    snap.upstream_generated_at.isoformat()
+                    if snap is not None and snap.upstream_generated_at is not None
+                    else None
+                ),
+                "history": [
+                    {
+                        "at": a.at,
+                        "ok": a.ok,
+                        "count": a.count,
+                        "latency_ms": a.latency_ms,
+                        "error_kind": a.error_kind,
+                    }
+                    for a in cached.history()
+                ],
+            }
+        )
+        feeds.append(health)
+    return {
+        "checked_at": now_utc().isoformat(),
+        "process_started_at": PROCESS_STARTED_AT,
+        "history_note": (
+            "refresh attempts seen by this dashboard process since process_started_at; "
+            "kept in memory only"
+        ),
+        "feeds": feeds,
+    }
+
+
 def _plain(feed: FeedName) -> Handler:
     async def handler(svc: Services, p: Params) -> Envelope[Any]:
         return svc_api.nearby(await cached(svc, feed), p.query, limit=p.limit)

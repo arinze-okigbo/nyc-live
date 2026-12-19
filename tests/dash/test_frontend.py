@@ -25,6 +25,8 @@ JS_FILES = [
     "detail-panel.js",
     "search.js",
     "legend.js",
+    "hero.js",
+    "ledger.js",
     "insights.js",
     "layout.js",
     "data-sync.js",
@@ -39,8 +41,11 @@ CSS_FILES = [
     "alerts-banner.css",
     "legend.css",
     "insights.css",
+    "hero.css",
+    "ledger.css",
     "layout.css",
 ]
+PRINT_CSS = "print.css"  # loaded with media="print", so not part of STYLE
 
 APP_JS = "\n".join((STATIC_DIR / "js" / name).read_text() for name in JS_FILES)
 STYLE = "\n".join((STATIC_DIR / "css" / name).read_text() for name in CSS_FILES)
@@ -82,7 +87,8 @@ def test_single_page_assets_only() -> None:
     served_js = sorted(p.name for p in (STATIC_DIR / "js").iterdir())
     served_css = sorted(p.name for p in (STATIC_DIR / "css").iterdir())
     assert served_js == sorted(JS_FILES)
-    assert served_css == sorted(CSS_FILES)
+    assert f'<link rel="stylesheet" href="/css/{PRINT_CSS}" media="print" />' in INDEX
+    assert served_css == sorted([*CSS_FILES, PRINT_CSS])
     top_level = sorted(p.name for p in STATIC_DIR.iterdir() if not p.name.startswith("."))
     assert top_level == ["css", "index.html", "js"]
 

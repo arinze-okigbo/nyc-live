@@ -23,7 +23,10 @@
     <link rel="stylesheet" href="/css/alerts-banner.css" />
     <link rel="stylesheet" href="/css/legend.css" />
     <link rel="stylesheet" href="/css/insights.css" />
+    <link rel="stylesheet" href="/css/hero.css" />
+    <link rel="stylesheet" href="/css/ledger.css" />
     <link rel="stylesheet" href="/css/layout.css" />
+    <link rel="stylesheet" href="/css/print.css" media="print" />
     <!-- Pinned CDN versions. No API key is used or needed: the basemap style is
          OpenFreeMap's keyless "dark" style. -->
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
@@ -43,6 +46,8 @@
     <script defer src="/js/detail-panel.js"></script>
     <script defer src="/js/search.js"></script>
     <script defer src="/js/legend.js"></script>
+    <script defer src="/js/hero.js"></script>
+    <script defer src="/js/ledger.js"></script>
     <script defer src="/js/insights.js"></script>
     <script defer src="/js/layout.js"></script>
     <script defer src="/js/data-sync.js"></script>
@@ -54,6 +59,12 @@
          per-feed state live in the sidebar's "Right now" summary and layer list. -->
     <header id="topbar">
       <h1 class="brand"><span class="brand-mark" aria-hidden="true"></span>nyc-live</h1>
+      <!-- Hero strip (hero.js): the NYC clock and one sentence about the city built only
+           from live or stale envelopes, plus how fresh they are. Static text until data. -->
+      <div id="hero" class="hero">
+        <time id="hero-clock" class="hero-clock" aria-label="Time in New York"></time>
+        <p id="hero-summary" class="hero-summary">Reading the city's feeds…</p>
+      </div>
       <!-- Demo mode label (layout.js fills it from GET /api `demo`); hidden on live data.
            A button, so the recorded time and the server's note are one click away. -->
       <button
@@ -74,6 +85,11 @@
         <span id="connection-badge" class="badge" data-mode="connecting">connecting…</span>
         <span id="health-badge" class="badge" data-status="loading">feeds…</span>
       </div>
+      <!-- WCAG 2.2.2: one global control that stops every automatic update (hero.js +
+           data-sync.js). Resuming fetches the current data, never the paused state. -->
+      <button type="button" id="pause-button" class="badge pause-button" aria-pressed="false">
+        <span class="pause-button-label">Pause updates</span>
+      </button>
       <!-- The one always-visible affordance for help, the legend and the whole
            keyboard layer. -->
       <button
@@ -161,6 +177,9 @@
               id="tab-alerts-count" class="tab-count" hidden></span></button>
           <button type="button" role="tab" class="panel-tab" id="tab-layers" data-tab="layers"
             aria-selected="false" aria-controls="tabpanel-layers" tabindex="-1">Layers</button>
+          <button type="button" role="tab" class="panel-tab" id="tab-feeds" data-tab="feeds"
+            aria-selected="false" aria-controls="tabpanel-feeds" tabindex="-1">Feeds<span
+              id="tab-feeds-count" class="tab-count" hidden></span></button>
         </div>
 
         <div class="panel-tabpanel" id="tabpanel-now" role="tabpanel" aria-labelledby="tab-now" tabindex="0">
@@ -218,6 +237,13 @@
                 <button type="button" class="borough-chip" data-borough="Staten Island" aria-pressed="false" title="Staten Island">SI</button>
               </div>
             </div>
+          </section>
+        </div>
+        <div class="panel-tabpanel" id="tabpanel-feeds" role="tabpanel" aria-labelledby="tab-feeds" tabindex="0" hidden>
+          <!-- Feed ledger (ledger.js, GET /api/ledger): every feed, its state, records, age,
+               TTL, source and refresh history. A real table: also the print/a11y view. -->
+          <section class="panel-section" id="ledger-section" aria-labelledby="ledger-heading">
+            <h2 id="ledger-heading">Feeds</h2>
           </section>
         </div>
         <p class="panel-foot" id="updated">no data yet</p>
@@ -287,6 +313,7 @@
           <li><span class="shortcut-keys"><kbd>Shift</kbd><kbd>1</kbd></span><span class="shortcut-desc">Show the Now tab</span></li>
           <li><span class="shortcut-keys"><kbd>Shift</kbd><kbd>2</kbd></span><span class="shortcut-desc">Show the Alerts tab</span></li>
           <li><span class="shortcut-keys"><kbd>Shift</kbd><kbd>3</kbd></span><span class="shortcut-desc">Show the Layers tab</span></li>
+          <li><span class="shortcut-keys"><kbd>Shift</kbd><kbd>4</kbd></span><span class="shortcut-desc">Show the Feeds tab</span></li>
           <li><span class="shortcut-keys"><kbd>←</kbd><span class="shortcut-key-sep">/</span><kbd>→</kbd></span><span class="shortcut-desc">Move between tabs while a tab has focus (<kbd>Home</kbd> / <kbd>End</kbd> jump to the first / last)</span></li>
         </ul>
         <p class="shortcuts-foot">

@@ -13,6 +13,7 @@ Endpoints
   a bad request (unknown feed key, lat without lon, geo filter on a feed whose
   records have no coordinates).
 * `GET /api/health` — `FeedRegistry.health()` plus the DuckDB store state.
+* `GET /api/ledger` — every feed's state, provenance and in-memory refresh history.
 * `GET /api/stream` — Server-Sent Events. Takes the same arguments as the feed
   endpoints, flatly (applying to every streamed feed) or prefixed per feed as
   `<feed_key>.<name>=<value>` — `?feeds=mta_bus,density&mta_bus.limit=3000&
@@ -339,6 +340,7 @@ def create_app(  # noqa: PLR0915
                     for r in ROUTES
                 ],
                 "health": "/api/health",
+                "ledger": "/api/ledger",
                 "stream": "/api/stream",
                 "stream_default_feeds": list(api.DEFAULT_STREAM_KEYS),
                 "demo": snapshot.info() if snapshot is not None else None,
@@ -352,6 +354,14 @@ def create_app(  # noqa: PLR0915
                 raise HTTPException(status_code=404, detail="no health in the demo snapshot")
             return _recorded(snapshot.health)
         return JSONResponse(api.health_payload(state.get()), headers={"cache-control": "no-store"})
+
+    @app.get("/api/ledger", summary="Every feed's state, provenance and refresh history")
+    async def ledger() -> Response:
+        if snapshot is not None:
+            if snapshot.health is None:
+                raise HTTPException(status_code=404, detail="no health in the demo snapshot")
+            return _recorded(snapshot.health)  # recorded health: same feeds, no history
+        return JSONResponse(api.ledger_payload(state.get()), headers={"cache-control": "no-store"})
 
     @app.get(
         "/api/stream",

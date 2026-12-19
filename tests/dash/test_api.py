@@ -258,3 +258,14 @@ def test_index_and_assets_are_served(client: TestClient) -> None:
     assert "nyc-live" in index.text
     assert client.get("/js/app.js").status_code == 200
     assert client.get("/css/tokens.css").status_code == 200
+
+
+def test_ledger_lists_every_feed_with_history(client: TestClient) -> None:
+    client.get("/api/subway_alerts")  # one refresh attempt
+    body = client.get("/api/ledger").json()
+    assert body["process_started_at"] and "memory" in body["history_note"]
+    by_feed = {f["feed"]: f for f in body["feeds"]}
+    assert len(by_feed) == len(body["feeds"])
+    alerts = by_feed["mta_subway_alerts"]
+    assert alerts["history"] and alerts["history"][-1]["ok"] in (True, False)
+    assert {"source_url", "stale_after", "upstream_generated_at", "ttl_s"} <= set(alerts)

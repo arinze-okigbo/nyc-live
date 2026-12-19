@@ -12,7 +12,7 @@
  *   setSheetSnap(snap)             "peek" | "half" | "full"; a no-op on desktop
  */
 
-const SIDEBAR_TABS = ["now", "alerts", "layers"];
+const SIDEBAR_TABS = ["now", "alerts", "layers", "feeds"];
 const DEFAULT_TAB = "now";
 // The selected tab lives in the query string (`?tab=alerts`), not in the hash: the hash
 // is app.js's `#zoom/lat/lon` map deep link, whose parser is anchored (`^#z/lat/lon$`)

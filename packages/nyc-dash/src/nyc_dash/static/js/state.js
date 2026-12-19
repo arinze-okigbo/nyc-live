@@ -47,3 +47,7 @@ let selectedBorough = "all";
 // conceptually distinct selections a user could want independently, so one write site
 // must never clobber the other's. null means "no bus route highlighted".
 let highlightedBusRoute = null;
+
+// WCAG 2.2.2 "Pause updates" (hero.js owns the button). While true, data-sync.js stops
+// applying pushes and polls; on resume it refetches current data instead of replaying.
+let updatesPaused = false;
