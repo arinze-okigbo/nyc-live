@@ -585,3 +585,77 @@ The new build (`/api/ledger` present) went live at 16:32 UTC.
 - **Rejected: a warmer throttle** (5-minute floor, 2 refreshes at once), drafted during the slow window.
   - The warmer ran 15:35–16:19 with 0.4 s homepage loads, so the evidence pointed at the deploys, not the warmer.
   - Not shipped. Revisit if CPU-credit throttling shows up outside a deploy.
+
+## 2026-12-19 — Baseline history on prod, neighbourhood search, jank measured
+
+Closing the "still dark" items from the UI upgrade.
+
+**Verified first:** the previous push (`dab5c9d`, docs only) deployed at about 17:16 UTC.
+There were about 2.5 minutes of 502s and timeouts during the restart. It has been 200 since,
+with 20 feeds fresh and the two 511NY feeds reading `not_configured`.
+
+**Unusual vs baseline: now answers.**
+- **Why it was dark:** baselines read `metric_samples`. Prod runs nyc-dash alone with the
+  DuckDB file read-only and no nyc-collect, so the table never gained a row.
+- **Fix:** a metric sampler in nyc-dash. Every 10 minutes it computes the catalog metrics
+  from the dashboard's own cached feeds (no extra upstream traffic). It writes changed rows
+  to a lock-free Parquet spool (`nyc_live.metric_spool`, same design as the density spool).
+- **Readers:** `is_it_unusual`, `history` and the catalog read
+  `Store.metric_relation()`, which is the table plus the spool, one row per key. The table
+  wins, then the newest file.
+- **Seeding:** once per data directory it runs the collector's Socrata backfill (server-side
+  day aggregates). Live run: 6,035 rows over 72 days from 22 requests in about 130 s, peak RSS
+  292 MB.
+- **Result:** daily 311 and collision figures are graded today against 8 same-weekday
+  samples. Example from the live check: Staten Island had 13 crashes against a usual 4.7 to
+  11.6, so it reads "above usual".
+- **Still waiting:** hourly metrics (trains, alerts, bikes, weather) need 6 same-hour-of-week
+  samples, which is six weeks of uptime. Until then they stay an honest
+  `insufficient_history`, and the panel says how many figures are waiting.
+- **Bug caught in the live check:** parts written in the same tick shared a filename, so
+  the backfill's parts were overwritten by the live tick's part. Names now carry a
+  per-process sequence. Regression tests cover this in the spool and the sampler.
+- **Rejected:**
+  - Writing every tick unconditionally: 4x the rows for no information. Only changed rows
+    are written.
+  - Opening the store writable in the dashboard: it would block the MCP server's reads.
+  - Lowering `MIN_BASELINE_SAMPLES` to light up hourly metrics sooner: that would weaken
+    the claim, not the wait.
+
+**Neighbourhood search.**
+- `GET /api/places/neighborhoods` serves the 262 NTA 2020 neighbourhoods with name,
+  borough, interior point and bbox. Polygons stay on the server.
+- Size: 38 KB raw, 10 KB gzip. It is cached for an hour in the browser when fresh, and
+  carries the boundaries feed's status, timestamps and source.
+- Search loads it lazily on first focus, so first paint never waits for it.
+- Matching: prefix first, then word start, at most 5 results. Selecting one frames the map
+  on the bbox.
+- Each result shows "NYC Planning NTA 2020 · fetched …". A down feed means no
+  neighbourhood results, never a bundled list.
+- Browser check: "astoria" returns 5 neighbourhoods, then stations. No console errors and
+  no overflow at 390 px.
+
+**Jank, measured as far as this container allows.**
+- Setup: all layers on (about 10,400 points: 2,608 subway, 2,521 Citi Bike, 2,192 buses,
+  974 cameras, 1,000 311, 1,000 inspections, and the rest), panning while SSE updates
+  arrived.
+- In 37 s of CPU profile, our own scripts took about 134 ms and deck.gl plus MapLibre about
+  570 ms.
+- The remaining ~27.7 s was native `(program)` time: headless Chromium's software WebGL
+  rasteriser.
+- So JavaScript cost is not the bottleneck. Real frame timing at 20k points needs a GPU
+  device, and remains an accepted exception for this container.
+
+**Accepted exceptions (still dark, with reason)**
+- **511NY:** needs NYSDOT key approval. The feeds read `not_configured` and "awaiting key".
+- **Hourly baselines:** need six weeks of uptime by construction (see above).
+- **Frame timing on a GPU:** cannot be measured in this container; JavaScript cost is
+  measured and small.
+- **Phone header, about 160 px:** shrinking it either truncated "awaiting key" or broke
+  the zoom alternative (rejected earlier). A collapsible hero is the next candidate.
+
+**Gate** (clean worktree at `b320e65`): `just check` exit 0, 1452 passed, 74 skipped. `just
+smoke`: 20 OK, 2 SKIP (ny511_cameras, ny511_events). Pushed to
+`claude/confident-tesla-krwwhc` together with this entry, so there is one deploy. It will be
+live within 10 minutes (VM auto-deploy). The metric sampler's first tick runs 3 minutes
+after start, and the backfill a few minutes after that.
