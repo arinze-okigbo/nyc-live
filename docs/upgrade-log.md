@@ -513,3 +513,55 @@ only input, timelines over data we do not hold, gradient KPI cards.
 
 The orchestrator owns `index.html`, the backend (`/api/ledger`, `CachedFeed.history()`) and
 integration.
+
+## 2026-12-19 — UI upgrade shipped (`f57ef3d`..`bf4a980`)
+
+Built in four parallel lanes against `docs/design-brief.md`, then integrated and critiqued over
+three screenshot rounds (desktop 1440×900 and 390 px phone).
+
+**Shipped**
+- **Hero strip:** the New York clock and one sentence built only from live or stale envelopes
+  ("357 trains on 24 lines · 3 lines disrupted · 4°C mostly clear · AQI 67 moderate · 2,049
+  buses · 32,381 bikes available"). Every segment has its source and time. The freshness line is
+  honest: "20 of 20 feeds current · 511NY awaiting key"; 511NY is never counted as down.
+- **Pause updates** (button and `P`): WCAG 2.2.2. Resuming refetches current data. One polite
+  live region speaks at most once a minute, and only on a material change.
+- **Feeds tab:** all 22 feeds in a real table. Each row shows state as text plus a glyph, record
+  count, age, TTL, and a sparkline of in-memory refresh history from the new `GET /api/ledger`. A
+  detail row adds source URL, publish lag, the verbatim error and latency. Fewer than 2 points
+  reads "collecting since", never a drawn line.
+- **Answers:** four questions on the Now tab.
+  - Happening now: verbatim MTA and NWS alerts.
+  - Changed in the last hour: ledger record counts, labelled with the real window.
+  - Unusual vs baseline: says exactly what history is missing.
+  - Near me: geolocation only on click, nothing stored.
+- **Map:**
+  - Opens framed on the five boroughs.
+  - `?layers=` and `?sel=` URL state, copy link (`L`), home (`H`).
+  - MTA GTFS line colours; amber reserved for live and selection.
+  - Status shown by shape as well as colour.
+  - A provenance footer (source, fetched, stale after, published) on every entity drawer.
+  - Search covers stations, lines and boroughs.
+  - Unchanged SSE ticks no longer rebuild layer data.
+- **Phone:** 2×2 Now grid (no sideways scroller), sheet gestures without scroll fights, safe-area
+  insets, the legend moved clear of the map controls, 44 px tabs. No overflow at 320 or 390 px.
+- **Accessibility:** a white focus ring with a dark halo (not amber), contrast tokens checked
+  (muted text ≥5:1), global reduced motion, New York times throughout.
+- **Print:** a light, dated record (hero, Now, alerts, the full ledger with source URLs), with no
+  map chrome.
+- **Security:** key-like query parameters are redacted in `/api/health` and `/api/ledger` URLs.
+
+**Measured** (local, warm cache): first contentful paint 640 ms desktop, 404 ms on an iPhone 13
+emulation. No horizontal overflow. Console: no errors; only deck.gl/luma.gl deprecation and
+headless-GPU warnings remain, and the basemap "wood-pattern" warning is fixed. Frame timing
+cannot be judged here (software WebGL). Main-thread render work is under 3 ms per SSE tick
+per feed.
+
+**Rejected while integrating**
+- Shrinking the phone hero by putting the freshness line on the clock row: at 390 px it either
+  truncated "awaiting key" (dishonest) or orphaned it.
+- Hiding the zoom buttons on phones: pinch needs a single-pointer alternative (WCAG 2.5.1).
+
+**Gate** (clean worktree at `bf4a980`): `just check` exit 0, 1433 passed, 74 skipped; `just
+smoke` 20 OK, 2 SKIP (ny511_cameras, ny511_events). Pushed to `claude/confident-tesla-krwwhc`
+at 16:19 UTC: live within 10 minutes (VM auto-deploy).
